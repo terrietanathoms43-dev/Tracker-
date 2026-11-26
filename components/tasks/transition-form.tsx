@@ -3,6 +3,7 @@
 import { Flag, MessageSquareText, MessageSquareWarning } from "lucide-react";
 import { useState, useTransition } from "react";
 import { changeStatus } from "@/actions/tasks";
+import { EvidenceFields, emptyEvidence, evidenceToSend, type EvidenceDraft } from "@/components/tasks/evidence-fields";
 import { Field } from "@/components/field";
 import { NativeSelect } from "@/components/native-select";
 import { Button } from "@/components/ui/button";
@@ -41,8 +42,7 @@ export function TransitionForm({ context, status, onDone }: { context: UpdateCon
    const [blockedBy, setBlockedBy] = useState("");
    const [approverId, setApproverId] = useState(context.defaultApprover ?? "");
    const [summary, setSummary] = useState("");
-   const [evidenceUrl, setEvidenceUrl] = useState("");
-   const [evidenceLabel, setEvidenceLabel] = useState("");
+   const [evidence, setEvidence] = useState<EvidenceDraft[]>([emptyEvidence]);
    const [errors, setErrors] = useState<Record<string, string[] | undefined>>({});
    const [pending, startTransition] = useTransition();
    const heldByComments = kind === "completed" && task.openComments > 0;
@@ -82,8 +82,7 @@ export function TransitionForm({ context, status, onDone }: { context: UpdateCon
                   blockedBy,
                   approverId,
                   summary,
-                  evidenceUrl: evidenceUrl.trim(),
-                  evidenceLabel,
+                  evidence: evidenceToSend(evidence),
                });
                if (!result.ok) setErrors(result.fieldErrors ?? {});
                if (toastResult(result)) onDone();
@@ -204,27 +203,9 @@ export function TransitionForm({ context, status, onDone }: { context: UpdateCon
                      autoFocus
                   />
                </Field>
-               <div className="grid items-start gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-                  <Field id="transition-evidence" label="Evidence link" hint="Optional." error={errors.evidenceUrl?.[0]}>
-                     <Input
-                        id="transition-evidence"
-                        value={evidenceUrl}
-                        onChange={(event) => setEvidenceUrl(event.target.value)}
-                        placeholder="https://…"
-                        inputMode="url"
-                        maxLength={LIMITS.url}
-                     />
-                  </Field>
-                  <Field id="transition-evidence-label" label="Label" count={{ value: evidenceLabel, max: LIMITS.evidenceLabel }}>
-                     <Input
-                        id="transition-evidence-label"
-                        value={evidenceLabel}
-                        onChange={(event) => setEvidenceLabel(event.target.value)}
-                        placeholder="Optional"
-                        maxLength={LIMITS.evidenceLabel}
-                     />
-                  </Field>
-               </div>
+               <Field id="transition-evidence" label="Evidence links" hint="Optional.">
+                  <EvidenceFields links={evidence} onChange={setEvidence} error={errors.evidence?.[0]} />
+               </Field>
             </>
          ) : null}
          <div className="flex justify-end gap-2">

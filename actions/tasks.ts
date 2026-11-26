@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { LIMITS } from "@/lib/limits";
-import { cappedText, optionalLink, optionalText, requiredLink, requiredText } from "@/lib/sanitize";
+import { cappedText, optionalText, requiredLink, requiredText } from "@/lib/sanitize";
 import { db, type Tx } from "@/db";
 import { notifications, taskLinks, taskUpdates, tasks, users } from "@/db/schema";
 import { fail, GuardError, guardMessage, ok, runAction, type ActionResult } from "@/lib/action-result";
@@ -71,7 +71,9 @@ import { requireViewer, requireViewerContext } from "@/lib/viewer";
 
 const id = z.string().min(1).max(64);
 const idList = z.array(id).max(50).default([]);
-const httpUrl = optionalLink();
+/** Evidence: one http(s) url + an optional label; several per save (2026-11-26), each its own task_links row. */
+const evidenceItem = z.object({ url: requiredLink(), label: optionalText(LIMITS.evidenceLabel) });
+const evidenceList = z.array(evidenceItem).max(LIMITS.evidenceLinks).default([]);
 const day = z.union([z.literal(""), z.iso.date({ error: "Pick a date." })]).default("");
 const clock = z.union([z.literal(""), z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Pick a time.")]).default("");
 /** A repeat rule as the forms send it: null (or anything unreadable) means it doesn't repeat. */
@@ -111,12 +113,16 @@ async function resolvePlacement(tx: Tx, orgId: string, input: { projectId: strin
   return { projectId, goalId };
 }
 
-/** Adds an evidence link in the caller's transaction and returns its audit row (nothing for an empty url). */
-async function insertLink(tx: Tx, taskId: string, userId: string, url: string, label: string, at: Date): Promise<ActivityDraft[]> {
-  if (url === "") return [];
-  const clean = label === "" ? null : label;
-  await tx.insert(taskLinks).values({ taskId, url, label: clean, addedBy: userId, createdAt: at });
-  return [{ kind: "link_added", after: { url, label: clean } }];
+/** Adds evidence links in the caller's transaction and returns their audit rows (nothing for an empty url). */
+async function insertLinks(tx: Tx, taskId: string, userId: string, links: { url: string; label: string }[], at: Date): Promise<ActivityDraft[]> {
+  const drafts: ActivityDraft[] = [];
+  for (const { url, label } of links) {
+    if (url === "") continue;
+    const clean = label === "" ? null : label;
+    await tx.insert(taskLinks).values({ taskId, url, label: clean, addedBy: userId, createdAt: at });
+    drafts.push({ kind: "link_added", after: { url, label: clean } });
+  }
+  return drafts;
 }
 
 /** Who may move a task: finishing an approval is the approver's, closing without completing needs edit rights, the rest is progress. */
@@ -592,8 +598,7 @@ const statusSchema = z.object({
   approverId: z.string().max(64).default(""),
   summary: optionalText(LIMITS.completionSummary),
   note: optionalText(LIMITS.sendBackNote),
-  evidenceUrl: httpUrl,
-  evidenceLabel: optionalText(LIMITS.evidenceLabel),
+  evidence: evidenceList,
   via: z.enum(["status", "approve", "send_back"]).default("status"),
 });
 
@@ -627,7 +632,7 @@ export async function changeStatus(input: z.input<typeof statusSchema>): Promise
       // achieved goal reopens it (lib/dal/goal-achievement.ts).
       const goal = await applyGoalRules(tx, viewer, task, data.status, now);
       if (goal?.achieved) notices.push(...goalAchievedNotice(viewer, goal.goal, goal.notify));
-      const evidence = toDef.kind === "completed" ? await insertLink(tx, task.id, viewer.userId, data.evidenceUrl, data.evidenceLabel, now) : [];
+      const evidence = toDef.kind === "completed" ? await insertLinks(tx, task.id, viewer.userId, data.evidence, now) : [];
       await tx.update(tasks).set({ ...plan.patch, updatedAt: now }).where(eq(tasks.id, task.id));
       await recordActivity(tx, { orgId: viewer.orgId, taskId: task.id, actorId: viewer.userId }, [...plan.activities, ...evidence], now);
       notices.push(...(await noticesFor(tx, viewer, noticeTask(task), assignment, plan.activities, data.approverId || task.approverId, data.note || null)));
@@ -660,8 +665,7 @@ const progressSchema = z.object({
   status: z.string().regex(/^[a-z0-9_]{0,64}$/).default(""),
   reason: optionalText(LIMITS.blockedReason),
   blockedBy: optionalText(LIMITS.blockedBy),
-  evidenceUrl: httpUrl,
-  evidenceLabel: optionalText(LIMITS.evidenceLabel),
+  evidence: evidenceList,
   handOverTo: z.string().max(64).default(""),
   approverId: z.string().max(64).default(""),
   summary: optionalText(LIMITS.completionSummary),
@@ -750,7 +754,7 @@ export async function updateProgress(input: z.input<typeof progressSchema>): Pro
         });
       }
       notices.push(...(await noticesFor(tx, viewer, noticeTask(task), after, drafts, data.approverId || task.approverId, null)));
-      drafts.push(...(await insertLink(tx, task.id, viewer.userId, data.evidenceUrl, data.evidenceLabel, now)));
+      drafts.push(...(await insertLinks(tx, task.id, viewer.userId, data.evidence, now)));
 
       await tx.insert(taskUpdates).values({
         taskId: task.id,
@@ -902,11 +906,10 @@ export async function setCommentResolved(input: z.input<typeof resolveSchema>): 
 
 const linkSchema = z.object({
   taskId: id,
-  url: requiredLink(),
-  label: optionalText(LIMITS.evidenceLabel),
+  links: z.array(evidenceItem).min(1, "Add a link first.").max(LIMITS.evidenceLinks),
 });
 
-/** Evidence on its own (outside an update): anyone who may update progress may add a link. */
+/** Evidence on its own (outside an update): anyone who may update progress may add links. */
 export async function addLink(input: z.input<typeof linkSchema>): Promise<ActionResult> {
   return runAction("tasks.link_add", linkSchema, input, async (data) => {
     const viewer = await requireViewer();
@@ -915,13 +918,13 @@ export async function addLink(input: z.input<typeof linkSchema>): Promise<Action
       const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
       if (locked === null) throw new GuardError("not_found");
       if (!canUpdateProgress(viewer, locked.scope)) throw new GuardError("forbidden");
-      const drafts = await insertLink(tx, locked.task.id, viewer.userId, data.url, data.label, now);
+      const drafts = await insertLinks(tx, locked.task.id, viewer.userId, data.links, now);
       await tx.update(tasks).set({ updatedAt: now }).where(eq(tasks.id, locked.task.id));
       await recordActivity(tx, { orgId: viewer.orgId, taskId: locked.task.id, actorId: viewer.userId }, drafts, now);
     });
     log.info("tasks.link_added", { orgId: viewer.orgId, taskId: data.taskId, by: viewer.userId });
     refresh();
-    return ok(undefined, "Link added.");
+    return ok(undefined, data.links.length === 1 ? "Link added." : `${data.links.length} links added.`);
   });
 }
 

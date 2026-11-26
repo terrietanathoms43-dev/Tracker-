@@ -3,6 +3,7 @@
 import { Flag, Link2, MessageSquareText, MessageSquareWarning, Repeat } from "lucide-react";
 import { useState, useTransition, type RefObject } from "react";
 import { updateProgress } from "@/actions/tasks";
+import { EvidenceFields, emptyEvidence, evidenceToSend, type EvidenceDraft } from "@/components/tasks/evidence-fields";
 import { CharacterCounter } from "@/components/character-counter";
 import { NativeSelect } from "@/components/native-select";
 import { StatusIcon } from "@/components/status-badge";
@@ -50,8 +51,7 @@ export function UpdateProgressForm({
   const [reason, setReason] = useState(statusDef(statuses, task.status).kind === "blocked" ? (task.blockedReason ?? "") : "");
   const [blockedBy, setBlockedBy] = useState(statusDef(statuses, task.status).kind === "blocked" ? (task.blockedBy ?? "") : "");
   const [showEvidence, setShowEvidence] = useState(false);
-  const [evidenceUrl, setEvidenceUrl] = useState("");
-  const [evidenceLabel, setEvidenceLabel] = useState("");
+  const [evidence, setEvidence] = useState<EvidenceDraft[]>([emptyEvidence]);
   const [handOverTo, setHandOverTo] = useState("");
   const [approverId, setApproverId] = useState(context.defaultApprover ?? "");
   const [summary, setSummary] = useState("");
@@ -110,8 +110,7 @@ export function UpdateProgressForm({
         status,
         reason: blockedFields || closingWithReason ? reason : "",
         blockedBy: blockedFields ? blockedBy : "",
-        evidenceUrl: showEvidence ? evidenceUrl.trim() : "",
-        evidenceLabel: showEvidence ? evidenceLabel : "",
+        evidence: showEvidence ? evidenceToSend(evidence) : [],
         handOverTo,
         approverId: status !== "" && statusDef(statuses, status).kind === "awaiting_approval" ? approverId : "",
         summary: completing ? summary : "",
@@ -125,8 +124,7 @@ export function UpdateProgressForm({
       setErrors({});
       setProgress("");
       setNextAction("");
-      setEvidenceUrl("");
-      setEvidenceLabel("");
+      setEvidence([emptyEvidence]);
       setShowEvidence(false);
       setHandOverTo("");
       setSummary("");
@@ -368,29 +366,7 @@ export function UpdateProgressForm({
         </div>
       ) : null}
 
-      {showEvidence ? (
-        <div className="grid items-start gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <div className="grid gap-1.5">
-            <Input
-              aria-label="Evidence link"
-              placeholder="https://…"
-              value={evidenceUrl}
-              onChange={(event) => setEvidenceUrl(event.target.value)}
-              inputMode="url"
-              maxLength={LIMITS.url}
-              autoFocus
-              aria-invalid={errors.evidenceUrl ? true : undefined}
-            />
-            {error("evidenceUrl")}
-          </div>
-          <div className="grid gap-1.5">
-            <Input aria-label="Evidence label" placeholder="Label (optional)" value={evidenceLabel} onChange={(event) => setEvidenceLabel(event.target.value)} maxLength={LIMITS.evidenceLabel} />
-            <div className="flex justify-end">
-              <CharacterCounter value={evidenceLabel} max={LIMITS.evidenceLabel} />
-            </div>
-          </div>
-        </div>
-      ) : null}
+      {showEvidence ? <EvidenceFields links={evidence} onChange={setEvidence} autoFocus error={errors.evidence?.[0]} /> : null}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         {!showEvidence ? (
