@@ -206,6 +206,9 @@ export const HOME_TABS_COOKIE = "trackwise.homeTabs";
 /** Cookie holding the project every work screen is narrowed to ("" = all projects; written client-side). */
 export const PROJECT_SCOPE_COOKIE = "trackwise.project";
 
+/** Cookie holding which entries a task page's Comments and history card shows (absent = everything; written client-side, 2026-11-30). */
+export const HISTORY_FILTER_COOKIE = "trackwise.historyFilter";
+
 export const INVITE_TTL_DAYS = 7;
 
 /** "Recently finished" and the board's Completed column look back this far. */

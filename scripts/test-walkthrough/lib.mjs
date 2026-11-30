@@ -154,6 +154,18 @@ export async function pickChoice(browser, trigger, choice, { search = choice, wa
   return picked;
 }
 
+/**
+ * Opens the task page's Update progress area (folded away under the title since 2026-11-30) unless it is open already,
+ * and waits for its form. False when the page has no such area (a proposal, a local task, a reader).
+ */
+export async function openUpdateForm(browser) {
+  if (!(await browser.waitForSelector("[data-update-progress]", 6000))) return false;
+  if ((await browser.evaluate(`document.querySelector("[data-update-progress]")?.dataset.updateProgress`)) !== "open") {
+    await browser.clickSelector("[data-update-progress-toggle]", { wait: 800 });
+  }
+  return browser.waitForSelector('#update-progress textarea[id^="progress-"]', 6000);
+}
+
 /** The chosen value of a picker trigger (its data-value) or of a plain input / select. */
 export const pickedValue = (browser, selector) =>
   browser.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; return el.tagName === "BUTTON" ? (el.dataset.value ?? null) : (el.value ?? null) })()`);

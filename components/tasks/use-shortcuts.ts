@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { toggleSidebar } from "@/components/shell/sidebar-toggle";
 
-// The global keys (apex-ux §9): N new task, U update progress on a task page, ⌘K / Ctrl+K the palette,
+// The global keys (apex-ux §9): N new task, U update progress and S add a sub-task on a task page, ⌘K / Ctrl+K the palette,
 // / focuses the list search, [ minimizes or shows the sidebar (desktop). None of them fire while typing in a field or while a dialog or menu is open.
 
 /** True when a key press belongs to whatever has focus (a field, an open dialog or menu), not to the app. */
@@ -17,6 +17,8 @@ export type ShortcutHandlers = {
   onCreate: () => void;
   /** Called for U; does nothing when no task page is open. */
   onUpdate: () => void;
+  /** Called for S; true when the page had a + for a sub-task and its dialog opened (otherwise the key is left alone). */
+  onSubTask: () => boolean;
   onPalette: () => void;
 };
 
@@ -42,6 +44,8 @@ export function useShortcuts(handlers: ShortcutHandlers) {
       } else if (key === "u") {
         event.preventDefault();
         latest.current.onUpdate();
+      } else if (key === "s") {
+        if (latest.current.onSubTask()) event.preventDefault();
       } else if (key === "[") {
         if (toggleSidebar()) event.preventDefault();
       } else if (key === "/") {

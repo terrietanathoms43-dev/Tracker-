@@ -55,7 +55,7 @@ import { parseFilters } from "@/lib/tasks/filters";
 import { isClosedStatusKey, reopenTarget, requiresEditToEnter, statusDef, statusLabel, statusOf, statusToast, statusWord, type StatusCatalog, type TaskStatusDef } from "@/lib/statuses";
 import { asksReason, MERGE_NEEDS_PARENT, planTransition, reasonPrompt, SUMMARY_REQUIRED, type ActivityDraft, type TransitionInput, type TransitionVia } from "@/lib/tasks/transitions";
 import { createPolicyChecklist } from "@/lib/tasks/policy-checklist";
-import type { HistoryPage, TaskFormOptions, TaskListItem, TaskPage, UpdateContext } from "@/lib/tasks/types";
+import { HISTORY_FILTERS, type HistoryPage, type TaskFormOptions, type TaskListItem, type TaskPage, type UpdateContext } from "@/lib/tasks/types";
 import { dayKey, formatDay } from "@/lib/time";
 import { requireViewer, requireViewerContext } from "@/lib/viewer";
 
@@ -979,15 +979,15 @@ export async function loadMoreTasks(input: z.input<typeof moreSchema>): Promise<
   });
 }
 
-const historySchema = z.object({ taskId: id, cursor: id });
+const historySchema = z.object({ taskId: id, cursor: id.nullable(), show: z.enum(HISTORY_FILTERS).default("all") });
 
-/** Earlier entries of a task's comments and history. */
+/** A page of a task's comments and history: the first (no cursor) or the next one, of everything or of one kind. */
 export async function loadHistory(input: z.input<typeof historySchema>): Promise<ActionResult<HistoryPage>> {
-  return runAction("tasks.history", historySchema, input, async ({ taskId, cursor }) => {
+  return runAction("tasks.history", historySchema, input, async ({ taskId, cursor, show }) => {
     const viewer = await requireViewer();
     const task = await getTaskBasics(viewer, taskId);
     if (task === null || !canReadTask(viewer, task.scope)) throw new GuardError("not_found");
-    return ok(await listHistory(viewer, taskId, cursor));
+    return ok(await listHistory(viewer, taskId, cursor, new Date(), show));
   });
 }
 
