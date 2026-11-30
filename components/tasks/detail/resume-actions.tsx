@@ -168,15 +168,17 @@ export function ApprovalActions({ taskId, openComments = 0, commentsWaitingOnTas
   );
 }
 
-/** Clears a blocker: the task goes back to In progress and the history records who unblocked it. */
+/**
+ * Clears a blocker: the task goes back to In progress and the history records who unblocked it. Filled: while a task
+ * is blocked this is the page's main action, ahead of Update progress (2026-11-30).
+ */
 export function UnblockButton({ taskId }: { taskId: string }) {
   const [pending, startTransition] = useTransition();
   const statuses = useStatusCatalog();
   return (
     <Button
       size="sm"
-      variant="outline"
-      className="w-full bg-background sm:w-auto"
+      className="w-full sm:w-auto"
       disabled={pending}
       onClick={() => startTransition(async () => void toastResult(await changeStatus({ taskId, status: backToWorkTarget(statuses) })))}
     >

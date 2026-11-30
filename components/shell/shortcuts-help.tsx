@@ -12,6 +12,7 @@ export const SHORTCUTS_EVENT = "trackwise:shortcuts";
 const SHORTCUTS = [
   { keys: ["N"], does: "New task (jumps to the add bar where there is one)" },
   { keys: ["U"], does: "Update progress, on a task page" },
+  { keys: ["S"], does: "Add a sub-task, on a task page" },
   { keys: ["⌘", "K"], does: "Search tasks and commands (Ctrl+K on Windows)" },
   { keys: ["/"], does: "Focus the list search" },
   { keys: ["["], does: "Minimize or show the sidebar" },

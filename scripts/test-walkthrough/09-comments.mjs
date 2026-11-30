@@ -5,7 +5,7 @@
 // can be reopened; a stakeholder never sees a Resolve button.
 //
 // Usage: node scripts/test-walkthrough/09-comments.mjs [--base=http://localhost:3021]
-import { closePool, finish, openBrowser, query, sleep, step, stoppedOn, tidy } from "./lib.mjs";
+import { closePool, finish, openBrowser, openUpdateForm, query, sleep, step, stoppedOn, tidy } from "./lib.mjs";
 
 const browsers = {};
 const org = "select id from organizations where slug = 'trackwise-demo'";
@@ -27,11 +27,12 @@ try {
   // --- 1. the task says it is held ---------------------------------------------------------------------------------
   const jordan = (browsers.jordan = await openBrowser({ role: "member", width: 1280, height: 900 }));
   await jordan.goto(taskPath, 4000);
-  step("the Resume card counts the open comments", await jordan.waitFor(`${task.open} open comments to resolve before this task can be completed`));
-  step("so does the history heading", await jordan.waitForNear("Comments and history", `${task.open} open comments`));
+  step("the header's warning counts the open comments", await jordan.waitFor(`${task.open} open comments to resolve before this task can be completed`));
+  step("so does the history heading", await jordan.waitForNear("Comments/Updates", `${task.open} open comments`));
   await jordan.shot("09-task-with-open-comments", { full: true });
 
   // --- 2. the Update progress form refuses to complete ---------------------------------------------------------------
+  await openUpdateForm(jordan);
   await jordan.type(`#progress-${task.id}`, "Switched the policy on in production.");
   await jordan.select(`#status-${task.id}`, "completed");
   await sleep(500);
@@ -70,6 +71,7 @@ try {
   await jordan.click("Resolve", { exact: true, wait: 2500 });
   await jordan.waitFor("Comment resolved.");
   await jordan.waitForGone("Comment resolved.", 8000);
+  await openUpdateForm(jordan);
   await jordan.type(`#progress-${task.id}`, "Policy enabled in production; test page delivered to the secondary.");
   await jordan.select(`#status-${task.id}`, "completed");
   await sleep(500);
