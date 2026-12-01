@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { RelativeTime } from "@/components/relative-time";
 import { AiConfigCard } from "@/components/settings/admin-ai-config";
+import { LimitsCard } from "@/components/settings/admin-limits";
 import { StatusesCard } from "@/components/settings/admin-statuses";
 import { PermissionsCard } from "@/components/settings/admin-permissions";
 import { TabOrderCard } from "@/components/settings/admin-tab-order";
@@ -73,6 +74,7 @@ export default async function WorkspaceSettingsPage() {
           <TabOrderCard orders={config.homeTabOrder ?? {}} />
           <StatusesCard statuses={viewer.statuses} usage={statusUsage} />
           <PermissionsCard overrides={config.permissionOverrides} />
+          <LimitsCard limits={config.limits} />
         </>
       ) : null}
 

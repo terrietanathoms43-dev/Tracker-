@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { RelativeTime } from "@/components/relative-time";
 import { StatusIcon } from "@/components/status-badge";
+import { LIMITS } from "@/lib/limits";
 import { isClosedWithoutCompletion, statusDef, TONE_CLASSES, type StatusCatalog } from "@/lib/statuses";
 import { closerHeldMessage, closerReadyMessage } from "@/lib/tasks/closer";
 import { incompletePolicyCount } from "@/lib/tasks/policy-checklist";
@@ -181,7 +182,7 @@ export function ResumeCard({
               "No updates yet."
             )}
           </p>
-          {abilities.progress ? <AddLink taskId={detail.id} /> : null}
+          {abilities.progress ? <AddLink taskId={detail.id} max={updateContext?.evidenceLimit ?? LIMITS.evidenceLinks} /> : null}
         </div>
       </div>
       {updateContext && !proposal && !local ? <InlineUpdate context={updateContext} fresh={detail.lastUpdate === null} /> : null}

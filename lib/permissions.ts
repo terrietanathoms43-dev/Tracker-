@@ -1,4 +1,5 @@
 import { ORG_ROLES, type OrgRole, type ProposalStatus } from "@/lib/constants";
+import type { ConfigurableLimit } from "@/lib/limits";
 import type { StatusCatalog } from "@/lib/statuses";
 
 /**
@@ -15,6 +16,8 @@ export type Viewer = {
   timezone: string;
   /** Admin-set switches for this workspace (org_config); absent means every toggle is off. */
   toggles?: PermissionToggles;
+  /** Admin-tuned limits for this workspace (org_config.limits); absent means every LIMITS default. */
+  limits?: Partial<Record<ConfigurableLimit, number>>;
   /** The workspace's task statuses, resolved (task_statuses over the defaults). Travels with the viewer to every screen. */
   statuses: StatusCatalog;
 };

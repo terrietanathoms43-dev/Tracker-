@@ -204,7 +204,7 @@ export function TransitionForm({ context, status, onDone }: { context: UpdateCon
                   />
                </Field>
                <Field id="transition-evidence" label="Evidence links" hint="Optional.">
-                  <EvidenceFields links={evidence} onChange={setEvidence} error={errors.evidence?.[0]} />
+                  <EvidenceFields links={evidence} onChange={setEvidence} max={context.evidenceLimit} error={errors.evidence?.[0]} />
                </Field>
             </>
          ) : null}

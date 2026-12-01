@@ -220,6 +220,8 @@ export type UpdateContext = {
   abilities: TaskAbilities;
   /** The workspace's statuses, so the form offers and prompts by them. */
   statuses: StatusCatalog;
+  /** How many evidence links one save may carry (org_config.limits over LIMITS.evidenceLinks). */
+  evidenceLimit: number;
 };
 
 /** One entry of a task's comments and history, already phrased and timed in the viewer's timezone. */

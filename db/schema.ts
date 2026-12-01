@@ -26,6 +26,7 @@ import {
   TASK_PRIORITIES,
   TASK_UPDATE_KINDS,
 } from "@/lib/constants";
+import type { ConfigurableLimit } from "@/lib/limits";
 import type { Recurrence } from "@/lib/recurrence";
 import type { DueChangeKind, DueChangeStatus } from "@/lib/tasks/due-change";
 import type { TaskPolicyItem } from "@/lib/tasks/policy-checklist";
@@ -201,6 +202,8 @@ export const orgConfig = pgTable("org_config", {
   aiApiKeyTail: text("ai_api_key_tail"),
   /** Admin-set permission switches: toggle key → boolean (lib/permissions.ts PERMISSION_TOGGLES). */
   permissionOverrides: jsonb("permission_overrides").$type<Record<string, boolean>>(),
+  /** Admin-tuned limits (2026-11-26): a ConfigurableLimit key → its value; absent keys keep the LIMITS default. */
+  limits: jsonb("limits").$type<Partial<Record<ConfigurableLimit, number>>>(),
   updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: updatedAt(),
 });

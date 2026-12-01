@@ -3,7 +3,7 @@
 import { and, eq } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
-import { LIMITS } from "@/lib/limits";
+import { LIMIT_BOUNDS, LIMITS, limitOf } from "@/lib/limits";
 import { cappedText, optionalText, requiredLink, requiredText } from "@/lib/sanitize";
 import { db, type Tx } from "@/db";
 import { notifications, taskLinks, taskUpdates, tasks, users } from "@/db/schema";
@@ -73,7 +73,14 @@ const id = z.string().min(1).max(64);
 const idList = z.array(id).max(50).default([]);
 /** Evidence: one http(s) url + an optional label; several per save (2026-11-26), each its own task_links row. */
 const evidenceItem = z.object({ url: requiredLink(), label: optionalText(LIMITS.evidenceLabel) });
-const evidenceList = z.array(evidenceItem).max(LIMITS.evidenceLinks).default([]);
+/** The wire's absolute ceiling; the workspace's own cap (limitOf "evidenceLinks") is enforced in the action. */
+const evidenceList = z.array(evidenceItem).max(LIMIT_BOUNDS.evidenceLinks.max).default([]);
+
+/** Field error when a save carries more links than the workspace allows (Settings → Workspace → Limits). */
+function evidenceCapError(viewer: Viewer, count: number) {
+  const cap = limitOf(viewer.limits, "evidenceLinks");
+  return count > cap ? { evidence: [`Keep it to ${cap} ${cap === 1 ? "link" : "links"} at a time — an admin can raise it in Settings → Workspace.`] } : null;
+}
 const day = z.union([z.literal(""), z.iso.date({ error: "Pick a date." })]).default("");
 const clock = z.union([z.literal(""), z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Pick a time.")]).default("");
 /** A repeat rule as the forms send it: null (or anything unreadable) means it doesn't repeat. */
@@ -608,6 +615,8 @@ const statusSchema = z.object({
 export async function changeStatus(input: z.input<typeof statusSchema>): Promise<ActionResult> {
   return runAction("tasks.status", statusSchema, input, async (data) => {
     const viewer = await requireViewer();
+    const overCap = evidenceCapError(viewer, data.evidence.length);
+    if (overCap !== null) return fail("Check the fields below.", overCap);
     const now = new Date();
     const notices: Notice[] = [];
     const outcome = await db.transaction(async (tx): Promise<{ error: string } | { nextDue: string | null; goal: GoalOutcome | null; linked: LinkedOutcome } | null> => {
@@ -695,8 +704,8 @@ function progressFieldErrors(statuses: StatusCatalog, data: z.infer<typeof progr
 export async function updateProgress(input: z.input<typeof progressSchema>): Promise<ActionResult> {
   return runAction("tasks.progress", progressSchema, input, async (data) => {
     const viewer = await requireViewer();
-    const fieldErrors = progressFieldErrors(viewer.statuses, data);
-    if (fieldErrors !== null) return fail("Check the fields below.", fieldErrors);
+    const fieldErrors = { ...progressFieldErrors(viewer.statuses, data), ...evidenceCapError(viewer, data.evidence.length) };
+    if (Object.keys(fieldErrors).length > 0) return fail("Check the fields below.", fieldErrors);
     const now = new Date();
     const notices: Notice[] = [];
     const outcome = await db.transaction(async (tx): Promise<{ error: string } | { nextDue: string | null; goal: GoalOutcome | null; linked: LinkedOutcome | null }> => {
@@ -913,6 +922,8 @@ const linkSchema = z.object({
 export async function addLink(input: z.input<typeof linkSchema>): Promise<ActionResult> {
   return runAction("tasks.link_add", linkSchema, input, async (data) => {
     const viewer = await requireViewer();
+    const overCap = evidenceCapError(viewer, data.links.length);
+    if (overCap !== null) return fail("Check the fields below.", { links: overCap.evidence });
     const now = new Date();
     await db.transaction(async (tx) => {
       const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
@@ -1038,6 +1049,7 @@ export async function getUpdateContext(input: { taskId: string }): Promise<Actio
       people,
       defaultApprover: defaultApproverFor(people, task.approverId, task.assigneeIds),
       statuses: viewer.statuses,
+      evidenceLimit: limitOf(viewer.limits, "evidenceLinks"),
       abilities: {
         edit: canEditTask(viewer, task.scope),
         progress: canUpdateProgress(viewer, task.scope),

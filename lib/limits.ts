@@ -62,3 +62,12 @@ export const LIMITS = {
   // Transient text (filters and the command palette) — never stored, capped to keep URLs and queries sane.
   search: 100,
 } as const;
+
+/** A LIMITS key an admin may tune for their workspace (org_config.limits; Settings → Workspace → Limits). */
+export type ConfigurableLimit = "evidenceLinks";
+
+/** Each configurable limit's allowed range: the admin form's min/max and the action's clamp. */
+export const LIMIT_BOUNDS: Record<ConfigurableLimit, { min: number; max: number }> = { evidenceLinks: { min: 1, max: 20 } };
+
+/** The value a screen or action enforces: the workspace's override, else the default in LIMITS. */
+export const limitOf = (overrides: Partial<Record<ConfigurableLimit, number>> | null | undefined, key: ConfigurableLimit): number => overrides?.[key] ?? LIMITS[key];

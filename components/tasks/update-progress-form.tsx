@@ -366,7 +366,7 @@ export function UpdateProgressForm({
         </div>
       ) : null}
 
-      {showEvidence ? <EvidenceFields links={evidence} onChange={setEvidence} autoFocus error={errors.evidence?.[0]} /> : null}
+      {showEvidence ? <EvidenceFields links={evidence} onChange={setEvidence} max={context.evidenceLimit} autoFocus error={errors.evidence?.[0]} /> : null}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         {!showEvidence ? (

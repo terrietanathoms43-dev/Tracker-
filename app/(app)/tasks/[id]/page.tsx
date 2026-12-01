@@ -17,6 +17,7 @@ import { pendingDueChangeForTask } from "@/lib/dal/due-changes";
 import { listHistory } from "@/lib/dal/history";
 import { pinnedProjectIds } from "@/lib/dal/projects";
 import { activePlanning, getTask, listLinks, taskPeople, tasksForGroup, tasksForParent } from "@/lib/dal/tasks";
+import { limitOf } from "@/lib/limits";
 import { canApproveTask, canEditTask, canGroupTask, canReadTask, canRejectTask, canUpdateProgress, isAdmin, isWorker } from "@/lib/permissions";
 import { describeRecurrence } from "@/lib/recurrence";
 import { statusDef } from "@/lib/statuses";
@@ -100,6 +101,7 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
         people,
         defaultApprover: defaultApproverFor(people, detail.approver?.id ?? null, scope.assigneeIds),
         abilities,
+        evidenceLimit: limitOf(viewer.limits, "evidenceLinks"),
       }
     : null;
 

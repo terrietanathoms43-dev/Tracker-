@@ -5,12 +5,13 @@ import { useState, useTransition } from "react";
 import { addLink } from "@/actions/tasks";
 import { EvidenceFields, emptyEvidence, evidenceToSend, type EvidenceDraft } from "@/components/tasks/evidence-fields";
 import { Button } from "@/components/ui/button";
+import { LIMITS } from "@/lib/limits";
 import { toastResult } from "@/lib/toast-result";
 
 // Adding evidence links on the task page without writing an update.
 
 /** "Add link": evidence without writing an update (a commit, a ticket, a document) — several at a time. */
-export function AddLink({ taskId }: { taskId: string }) {
+export function AddLink({ taskId, max = LIMITS.evidenceLinks }: { taskId: string; max?: number }) {
   const [open, setOpen] = useState(false);
   const [links, setLinks] = useState<EvidenceDraft[]>([emptyEvidence]);
   const [error, setError] = useState<string | null>(null);
@@ -45,7 +46,7 @@ export function AddLink({ taskId }: { taskId: string }) {
         if (event.key === "Escape") close();
       }}
     >
-      <EvidenceFields links={links} onChange={setLinks} autoFocus error={error ?? undefined} />
+      <EvidenceFields links={links} onChange={setLinks} max={max} autoFocus error={error ?? undefined} />
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" onClick={close}>
           Cancel

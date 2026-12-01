@@ -20,9 +20,9 @@ export function evidenceToSend(links: EvidenceDraft[]): EvidenceDraft[] {
 
 /**
  * One row per link (url + optional label + a remove "×" once there is more than one) and an "Add another link"
- * button up to LIMITS.evidenceLinks. The server checks the same cap and that every url is http(s).
+ * button up to `max` — the workspace's evidenceLinks limit (the server checks the same cap, and every url is http(s)).
  */
-export function EvidenceFields({ links, onChange, autoFocus = false, error }: { links: EvidenceDraft[]; onChange: (links: EvidenceDraft[]) => void; autoFocus?: boolean; error?: string }) {
+export function EvidenceFields({ links, onChange, max = LIMITS.evidenceLinks, autoFocus = false, error }: { links: EvidenceDraft[]; onChange: (links: EvidenceDraft[]) => void; max?: number; autoFocus?: boolean; error?: string }) {
   const set = (index: number, field: keyof EvidenceDraft, value: string) => onChange(links.map((link, i) => (i === index ? { ...link, [field]: value } : link)));
   return (
     <div className="grid gap-3">
@@ -56,7 +56,7 @@ export function EvidenceFields({ links, onChange, autoFocus = false, error }: { 
           ) : null}
         </div>
       ))}
-      {links.length < LIMITS.evidenceLinks ? (
+      {links.length < max ? (
         <div>
           <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" onClick={() => onChange([...links, emptyEvidence])}>
             <Link2 aria-hidden />
