@@ -79,6 +79,7 @@ export type GoalOption = { id: string; title: string; projectId: string; signOff
 
 /** What the New task form needs: who you are, who can own work, and what it can belong to. */
 export type TaskFormOptions = {
+  workflowPolicies?: { id: string; name: string }[];
   viewerId: string;
   people: Person[];
   /** `signOff`: a task the viewer adds to the project starts local (its sign-off is on and they don't skip the queue). */
@@ -251,6 +252,14 @@ export type HistoryItem = {
 };
 
 export type HistoryPage = { items: HistoryItem[]; nextCursor: string | null };
+
+/**
+ * Which entries the Comments and history card shows (2026-11-30): everything, the comments alone (with the lines
+ * about them), or the updates alone: everything that happened to the task, progress notes, status changes,
+ * assignment, approvals, dates and the rest. The filter runs in the query, so a comment ten pages back is still found.
+ */
+export const HISTORY_FILTERS = ["all", "comments", "updates"] as const;
+export type HistoryFilter = (typeof HISTORY_FILTERS)[number];
 
 /** An important change for the Home and Members feeds: "Jordan Dev completed Fix nightly backup". */
 export type ActivityFeedItem = {

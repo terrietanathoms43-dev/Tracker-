@@ -150,7 +150,7 @@ export function TransitionForm({ context, status, onDone }: { context: UpdateCon
             <p className="flex items-start gap-2 rounded-md border border-status-amber-dot/30 bg-status-amber-bg px-3 py-2 text-[13px] text-status-amber-fg" role="status">
                <MessageSquareWarning className="mt-0.5 size-4 shrink-0" aria-hidden />
                <span>
-                  {openCommentsMessage(task.openComments, task.commentsWaitingOnTasks)} {task.openComments === 1 ? "It is" : "They are"} under Comments and history on the task page.
+                  {openCommentsMessage(task.openComments, task.commentsWaitingOnTasks)} {task.openComments === 1 ? "It is" : "They are"} under Comments/Updates on the task page.
                </span>
             </p>
          ) : null}

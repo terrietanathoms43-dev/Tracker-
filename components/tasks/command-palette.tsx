@@ -3,7 +3,7 @@
 import { useStatusCatalog } from "@/components/status-catalog";
 import { statusDef } from "@/lib/statuses";
 
-import { AudioLines, BarChart3, ClipboardCheck, Clock, Columns3, FolderKanban, House, ListChecks, NotebookPen, Plus, Search, SquareCheckBig, Target, Users, type LucideIcon } from "lucide-react";
+import { AudioLines, BarChart3, ClipboardCheck, Clock, Columns3, FolderKanban, GitMerge, House, ListChecks, NotebookPen, Plus, Search, SquareCheckBig, Target, Users, type LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { getPaletteContext, paletteSearch } from "@/actions/tasks";
@@ -15,7 +15,7 @@ import type { NavKey } from "@/lib/permissions";
 import { taskLabel } from "@/lib/tasks/closer";
 import { tasksHref } from "@/lib/tasks/filters";
 import type { TaskListItem } from "@/lib/tasks/types";
-import { useTaskActions } from "./task-actions";
+import { ADD_SUB_TASK_EVENT, canAddSubTaskHere, useTaskActions } from "./task-actions";
 
 // The ⌘K palette: task search by title and description, the tasks you were just looking at, the task actions,
 // and the places the viewer's role can go.
@@ -120,6 +120,9 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const showCreate = caps?.canCreate === true && (term === "" || "new task".includes(term));
   const showCapture = caps?.canCapture === true && (term === "" || "capture from a meeting".includes(term));
   const showUpdate = currentTaskId !== null && (term === "" || "update progress".includes(term));
+  // Looked up each time the palette opens: the task page shows a + for a sub-task only where one may be added.
+  const subTaskHere = useMemo(() => open && canAddSubTaskHere(), [open]);
+  const showSubTask = subTaskHere && (term === "" || "add a sub-task".includes(term) || "subtask".includes(term.replace(/[\s-]/g, "")));
   const showAll = term !== "" && caps?.worker === true;
 
   return (
@@ -170,7 +173,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                 ) : null}
               </CommandGroup>
             ) : null}
-            {showCreate || showUpdate || showCapture ? (
+            {showCreate || showUpdate || showSubTask || showCapture ? (
               <CommandGroup heading="Actions">
                 {showCreate ? (
                   <CommandItem
@@ -202,6 +205,20 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                     <NotebookPen />
                     Update progress
                     <CommandShortcut>U</CommandShortcut>
+                  </CommandItem>
+                ) : null}
+                {showSubTask ? (
+                  <CommandItem
+                    value="add-sub-task"
+                    onSelect={() => {
+                      close();
+                      // After the palette has closed, so the sub-task dialog isn't opened under it.
+                      window.setTimeout(() => window.dispatchEvent(new Event(ADD_SUB_TASK_EVENT)), 0);
+                    }}
+                  >
+                    <GitMerge />
+                    Add a sub-task
+                    <CommandShortcut>S</CommandShortcut>
                   </CommandItem>
                 ) : null}
               </CommandGroup>

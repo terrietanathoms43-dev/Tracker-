@@ -115,11 +115,11 @@ export function DecideButtons({ taskId, seen, size = "sm", onDone }: { taskId: s
   );
 }
 
-/** "Send again" for the proposer of a declined proposal. */
-export function ResubmitButton({ taskId }: { taskId: string }) {
+/** "Send again" for the proposer of a declined proposal: filled on the task page, where it is the main action; an outline in lists. */
+export function ResubmitButton({ taskId, variant = "outline" }: { taskId: string; variant?: "default" | "outline" }) {
   const [pending, startTransition] = useTransition();
   return (
-    <Button size="sm" variant="outline" className="bg-background" disabled={pending} onClick={() => startTransition(async () => void toastResult(await resubmitProposal({ taskId })))}>
+    <Button size="sm" variant={variant} className={variant === "outline" ? "bg-background" : undefined} disabled={pending} onClick={() => startTransition(async () => void toastResult(await resubmitProposal({ taskId })))}>
       <Send aria-hidden />
       {pending ? "Sending…" : "Send again"}
     </Button>
@@ -162,7 +162,7 @@ export function ProposalStrip({
           </p>
           <p className="mt-0.5 text-[13px] opacity-80">{canResubmit ? "Change what was asked, then send it for sign-off again." : "The proposer can change it and send it again."}</p>
         </div>
-        {canResubmit ? <ResubmitButton taskId={taskId} /> : null}
+        {canResubmit ? <ResubmitButton taskId={taskId} variant="default" /> : null}
       </div>
     );
   }

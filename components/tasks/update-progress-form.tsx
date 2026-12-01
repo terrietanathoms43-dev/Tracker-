@@ -306,7 +306,7 @@ export function UpdateProgressForm({
           <MessageSquareWarning className="mt-0.5 size-4 shrink-0" aria-hidden />
           <span>
             {openCommentsMessage(task.openComments, task.commentsWaitingOnTasks)}{" "}
-            {task.commentsWaitingOnTasks > 0 ? `${task.openComments === 1 ? "It is" : "They are"} under Comments and history; keep the task open for now.` : "Resolve them under Comments and history, or keep the task open for now."}
+            {task.commentsWaitingOnTasks > 0 ? `${task.openComments === 1 ? "It is" : "They are"} under Comments/Updates; keep the task open for now.` : "Resolve them under Comments/Updates, or keep the task open for now."}
           </span>
         </p>
       ) : null}
