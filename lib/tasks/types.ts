@@ -277,6 +277,8 @@ export type HistoryItem = {
   tasks: TaskRef[];
   /** Comments only: the members tagged in it; a task made from the comment starts assigned to them. */
   mentions: Person[];
+  /** Comments only: the task's evidence links referenced in it. */
+  links: { id: string; label: string | null; url: string }[];
   at: string;
   day: string;
   dayLabel: string;

@@ -1,33 +1,69 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
+import { Link2Icon } from "lucide-react";
 import { addComment } from "@/actions/tasks";
 import { CharacterCounter } from "@/components/character-counter";
-import { AssigneePicker } from "@/components/tasks/assignee-picker";
 import { useTaskFormOptions } from "@/components/tasks/use-task-form-options";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import {
+  Mention,
+  MentionContent,
+  MentionEmpty,
+  MentionGroup,
+  MentionGroupLabel,
+  MentionInput,
+  MentionItem,
+  MentionItemIcon,
+  MentionList,
+  MentionStatus,
+  type MentionTrigger,
+} from "@/components/ui/mention";
 import { LIMITS } from "@/lib/limits";
+import { nameOf } from "@/lib/tasks/people";
 import { toastResult } from "@/lib/toast-result";
 
-// The inline Add a comment box above a task's history. Tagging members in a comment tells them they were tagged
-// and puts the task in their Needs attention while the comment stays open.
+// The inline Add a comment box above a task's history. Typing @ tags a member (they're notified and the comment
+// sits on their My Work while open); typing + references one of the task's evidence links. Both stay as marked-up
+// text in the body, and the stored ids survive a label edit or rename.
+
+type LinkOption = { id: string; label: string | null; url: string };
+type PersonOption = { value: string; label: string; email: string | null; image: string | null };
+type LinkMentionOption = { value: string; label: string; url: string };
 
 /** "Add a comment": a question or a note for the people on the task, without changing where it stands. */
-export function CommentForm({ taskId }: { taskId: string }) {
+export function CommentForm({ taskId, links }: { taskId: string; links: LinkOption[] }) {
   const [body, setBody] = useState("");
-  const [mentionIds, setMentionIds] = useState<string[]>([]);
+  const [mentionValues, setMentionValues] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const { options } = useTaskFormOptions();
 
+  const people = useMemo<PersonOption[]>(
+    () => (options?.people ?? []).map((person) => ({ value: person.id, label: nameOf(person), email: person.email, image: person.image })),
+    [options],
+  );
+  const linkItems = useMemo<LinkMentionOption[]>(() => links.map((link) => ({ value: link.id, label: link.label ?? link.url, url: link.url })), [links]);
+  const triggers = useMemo<MentionTrigger[]>(
+    () => [
+      { char: "@", items: people, spaces: true },
+      { char: "+", items: linkItems, spaces: true },
+    ],
+    [people, linkItems],
+  );
+
   function submit() {
+    const memberIds = new Set(people.map((item) => item.value));
+    const linkIds = new Set(linkItems.map((item) => item.value));
+    const mentionIds = [...new Set(mentionValues.filter((value) => memberIds.has(value)))];
+    const linkMentionIds = [...new Set(mentionValues.filter((value) => linkIds.has(value)))];
     startTransition(async () => {
-      const result = await addComment({ taskId, body, mentionIds });
+      const result = await addComment({ taskId, body, mentionIds, linkIds: linkMentionIds });
       if (!result.ok) return setError(result.fieldErrors?.body?.[0] ?? result.error);
       toastResult(result);
       setBody("");
-      setMentionIds([]);
+      setMentionValues([]);
       setError(null);
     });
   }
@@ -40,35 +76,55 @@ export function CommentForm({ taskId }: { taskId: string }) {
         submit();
       }}
     >
-      <Textarea
-        aria-label="Add a comment"
-        placeholder="Add a comment…"
-        value={body}
-        onChange={(event) => setBody(event.target.value)}
-        rows={2}
-        maxLength={LIMITS.comment}
-        aria-invalid={error ? true : undefined}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-            event.preventDefault();
-            submit();
-          }
-        }}
-      />
+      <Mention triggers={triggers} onValueChange={setMentionValues}>
+        <MentionInput
+          aria-label="Add a comment"
+          placeholder="Add a comment…  Type @ to tag people, + to reference a link"
+          value={body}
+          onChange={(event) => setBody(event.target.value)}
+          rows={2}
+          maxLength={LIMITS.comment}
+          aria-invalid={error ? true : undefined}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+              event.preventDefault();
+              submit();
+            }
+          }}
+        />
+        <MentionStatus />
+        <MentionContent>
+          <MentionList>
+            {(state) => (
+              <MentionGroup>
+                <MentionGroupLabel>{state.trigger === "+" ? "Evidence links" : "People"}</MentionGroupLabel>
+                {state.trigger === "+"
+                  ? (state.items as LinkMentionOption[]).map((item) => (
+                      <MentionItem key={item.value} value={item.value} label={item.label}>
+                        <MentionItemIcon>
+                          <Link2Icon />
+                        </MentionItemIcon>
+                        <span className="min-w-0 truncate">{item.label}</span>
+                      </MentionItem>
+                    ))
+                  : (state.items as PersonOption[]).map((item) => (
+                      <MentionItem key={item.value} value={item.value} label={item.label}>
+                        <Avatar className="size-5">
+                          {item.image ? <AvatarImage src={item.image} alt="" /> : null}
+                          <AvatarFallback>{item.label[0]}</AvatarFallback>
+                        </Avatar>
+                        {item.label}
+                      </MentionItem>
+                    ))}
+              </MentionGroup>
+            )}
+          </MentionList>
+          <MentionEmpty>No matches.</MentionEmpty>
+        </MentionContent>
+      </Mention>
       <div className="flex items-start justify-between gap-3">
         {error ? <p className="text-[13px] text-destructive">{error}</p> : <span />}
         <CharacterCounter value={body} max={LIMITS.comment} />
-      </div>
-      <div className="flex items-center gap-2">
-        <span className="text-[13px] text-muted-foreground">Tag:</span>
-        <AssigneePicker
-          label="Tag people in this comment"
-          value={mentionIds}
-          onChange={setMentionIds}
-          options={options ? { people: options.people, viewerId: options.viewerId } : null}
-          placeholder="Tag someone…"
-          className="h-7 w-auto min-w-36 px-2 text-[13px]"
-        />
       </div>
       {body.trim() !== "" ? (
         <div className="flex justify-end">

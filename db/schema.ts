@@ -676,6 +676,7 @@ export const taskUpdates = pgTable(
     resolvedBy: text("resolved_by").references(() => users.id, { onDelete: "set null" }),
     /** Comments only: the members tagged in it, who hear about it and find the task in Needs attention. */
     mentions: text("mentions").array(),
+    link_mentions: text("link_mentions").array(),
     createdAt: createdAt(),
   },
   (t) => [index("task_updates_task_idx").on(t.taskId, t.createdAt.desc())],

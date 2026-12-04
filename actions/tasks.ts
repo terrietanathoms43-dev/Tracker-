@@ -1,7 +1,7 @@
 "use server";
 
 import { attachTaskPolicies, deletePolicyChildren, materializePolicies, syncPolicyChildren } from "@/lib/dal/workflow-policies";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { LIMIT_BOUNDS, LIMITS, limitOf } from "@/lib/limits";
@@ -865,7 +865,7 @@ export async function setPolicyChecklistItem(input: z.input<typeof policyCheckSc
 
 // --- comments and evidence ----------------------------------------------------------------------------------------
 
-const commentSchema = z.object({ taskId: id, body: requiredText(1, LIMITS.comment, "Write a comment first."), mentionIds: idList });
+const commentSchema = z.object({ taskId: id, body: requiredText(1, LIMITS.comment, "Write a comment first."), mentionIds: idList, linkIds: idList });
 
 /**
  * A comment joins the task's timeline (open until someone resolves it); the people on the task and its creator hear
@@ -882,7 +882,19 @@ export async function addComment(input: z.input<typeof commentSchema>): Promise<
       const { task, assignment, scope } = locked;
       if (!canUpdateProgress(viewer, scope)) throw new GuardError("forbidden");
       const mentions = await validateAssignment(tx, viewer.orgId, data.mentionIds, "Everyone tagged must be a member of this workspace.");
-      const [comment] = await tx.insert(taskUpdates).values({ taskId: task.id, authorId: viewer.userId, kind: "comment", body: data.body, mentions: mentions.length > 0 ? mentions : null, createdAt: now }).returning({ id: taskUpdates.id });
+      const linkRows =
+        data.linkIds.length === 0
+          ? []
+          : await tx
+              .select({ id: taskLinks.id })
+              .from(taskLinks)
+              .where(and(eq(taskLinks.taskId, task.id), inArray(taskLinks.id, data.linkIds)));
+      if (linkRows.length !== new Set(data.linkIds).size) throw new GuardError("conflict", "Only links attached to this task can be mentioned.");
+      const linkMentions = linkRows.map((row) => row.id);
+      const [comment] = await tx
+        .insert(taskUpdates)
+        .values({ taskId: task.id, authorId: viewer.userId, kind: "comment", body: data.body, mentions: mentions.length > 0 ? mentions : null, link_mentions: linkMentions.length > 0 ? linkMentions : null, createdAt: now })
+        .returning({ id: taskUpdates.id });
       await tx.update(tasks).set({ updatedAt: now }).where(eq(tasks.id, task.id));
       await recordActivity(tx, { orgId: viewer.orgId, taskId: task.id, actorId: viewer.userId }, [{ kind: "commented", after: { excerpt: data.body.slice(0, 200) } }], now);
       const out: Notice[] = [];

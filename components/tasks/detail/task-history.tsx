@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "cn";
-import { ArrowRight, AtSign, CheckCircle2, Hourglass, ListPlus, RotateCcw } from "lucide-react";
+import { ArrowRight, AtSign, CheckCircle2, Hourglass, Link2, ListPlus, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useEffect, useState, useTransition } from "react";
 import { loadHistory, setCommentResolved } from "@/actions/tasks";
@@ -163,6 +163,20 @@ function Entry({ task, item, canResolve }: { task: HistoryTask; item: HistoryIte
                     tagged {item.mentions.map((person) => nameOf(person)).join(", ")}
                   </span>
                 ) : null}
+                {item.links.length > 0 ? (
+                  <span className="inline-flex min-w-0 items-center gap-1 text-muted-foreground" data-comment-links>
+                    <Link2 className="size-3 shrink-0" aria-hidden />
+                    linked{" "}
+                    {item.links.map((link, index) => (
+                      <span key={link.id} className="inline-flex min-w-0 items-center">
+                        {index > 0 ? ", " : ""}
+                        <a href={link.url} target="_blank" rel="noreferrer" className="truncate underline underline-offset-2 hover:text-foreground">
+                          {link.label ?? link.url}
+                        </a>
+                      </span>
+                    ))}
+                  </span>
+                ) : null}
               </span>
               {item.tasks.length > 0 || canResolve || waitingFor.length > 0 ? (
                 <span className="flex min-w-0 flex-wrap items-center justify-end gap-1">
@@ -215,6 +229,7 @@ export function TaskHistory({
   initialFilter = "all",
   canComment,
   openComments,
+  links,
 }: {
   task: HistoryTask;
   /** The first page the server rendered, of `initialFilter`'s entries. */
@@ -223,6 +238,8 @@ export function TaskHistory({
   initialFilter?: HistoryFilter;
   canComment: boolean;
   openComments: number;
+  /** The task's evidence links; the comment box's + trigger offers them. */
+  links: { id: string; label: string | null; url: string }[];
 }) {
   const taskId = task.id;
   const [show, setShow] = useState<HistoryFilter>(initialFilter);
@@ -326,7 +343,7 @@ export function TaskHistory({
       </div>
       {canComment ? (
         <div className="border-b px-5 py-4 md:px-6">
-          <CommentForm taskId={taskId} />
+          <CommentForm taskId={taskId} links={links} />
         </div>
       ) : null}
       {pages === null ? (
