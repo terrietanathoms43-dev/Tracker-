@@ -105,6 +105,8 @@ function editedPhrase(before: Record<string, unknown>, after: Record<string, unk
       return { phrase: text(after.projectName) ? `moved it to ${text(after.projectName)}` : "took it out of its project", change: null };
     case "goalId":
       return { phrase: text(after.goalTitle) ? `linked it to the goal ${text(after.goalTitle)}` : "unlinked its goal", change: null };
+    case "codeRed":
+      return { phrase: after.codeRed === true ? "flagged it as code red" : "cleared the code red flag", change: null };
     default:
       return { phrase: "edited it", change: null };
   }

@@ -25,6 +25,8 @@ const base: ReportTask = {
   goalId: null,
   goalTitle: null,
   project: null,
+  codeRed: false,
+  projectCodeRedMode: null,
   evidence: [],
 };
 const task = (id: string, over: Partial<ReportTask>): ReportTask => ({ ...base, ...over, id, title: over.title ?? id });
@@ -105,7 +107,7 @@ describe("groupActiveScope", () => {
   });
 
   it("is empty when nothing is in scope", () => {
-    expect(groupActiveScope([], range, today, DEFAULT_STATUSES)).toEqual({ range, groups: [], total: 0, notCompleted: 0, overdue: 0, blocked: 0, completed: 0, added: 0 });
+    expect(groupActiveScope([], range, today, DEFAULT_STATUSES)).toEqual({ range, codeRed: [], groups: [], total: 0, notCompleted: 0, overdue: 0, blocked: 0, completed: 0, added: 0 });
   });
 });
 

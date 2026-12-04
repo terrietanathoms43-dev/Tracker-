@@ -33,6 +33,7 @@ import {
   canCreateTask,
   canDeleteTask,
   canEditTask,
+  canManagePlanning,
   canReadTask,
   canRejectTask,
   canResolveComment,
@@ -47,6 +48,7 @@ import {
 import { projectScopeFor } from "@/lib/project-scope-server";
 import { describeRecurrence, nextAfterFinishing, normalizeRecurrence, sameRecurrence, type Recurrence } from "@/lib/recurrence";
 import { defaultApproverFor } from "@/lib/tasks/approver";
+import { CODE_RED_FROZEN_MESSAGE, codeRedFrozen } from "@/lib/tasks/code-red";
 import { sameIds } from "@/lib/tasks/assignees";
 import { titleFromText } from "@/lib/tasks/title-from";
 import { closerDeleteMessage, closerLabel, closerRepeatMessage, closerStaysMessage } from "@/lib/tasks/closer";
@@ -172,6 +174,11 @@ async function noticesFor(
 
 type LockedTask = NonNullable<Awaited<ReturnType<typeof lockTask>>>["task"];
 
+/** Strict code red (2026-12-01 log): an unflagged task in the project refuses changes for anyone but a leader or admin. */
+function assertCodeRedThawed(viewer: Viewer, task: LockedTask) {
+  if (codeRedFrozen(task, viewer)) throw new GuardError("conflict", CODE_RED_FROZEN_MESSAGE);
+}
+
 /**
  * When a repeating task is completed, the next occurrence is made in the same transaction: the same title, people,
  * project and goal, due on the next scheduled day after today (never in the past). Only the latest occurrence
@@ -267,6 +274,8 @@ async function attachUnder(tx: Tx, viewer: Viewer, child: Locked, parent: Locked
   if (child.task.id === parent.task.id) throw new GuardError("forbidden", "A task cannot be attached to itself.");
   if (child.task.goalCloser) throw new GuardError("forbidden", closerStaysMessage(child.task.goalTitle));
   if (!canEditTask(viewer, child.scope) || !canEditTask(viewer, parent.scope)) throw new GuardError("forbidden", "You need to be able to edit both tasks to attach one to the other.");
+  assertCodeRedThawed(viewer, child.task);
+  assertCodeRedThawed(viewer, parent.task);
   if (!isLive(child.task) || !isLive(parent.task)) throw new GuardError("forbidden", "Only live tasks can be attached: send a local task or a proposal on first.");
   if (parent.task.parentTaskId !== null) throw new GuardError("forbidden", "That task is a sub-task itself: attach to its parent instead (one level only).");
   if ((await subTaskIds(tx, viewer.orgId, child.task.id)).length > 0) throw new GuardError("forbidden", "That task has sub-tasks of its own: detach them first (one level only).");
@@ -312,6 +321,7 @@ export async function detachTask(input: z.input<typeof detachSchema>): Promise<A
       if (locked === null) throw new GuardError("not_found");
       const { task, scope } = locked;
       if (!canEditTask(viewer, scope)) throw new GuardError("forbidden");
+      assertCodeRedThawed(viewer, task);
       if (task.parentTaskId === null) throw new GuardError("conflict", "This task is not attached to another.");
       const [parent] = await tx.select({ title: tasks.title }).from(tasks).where(eq(tasks.id, task.parentTaskId));
       const reopen = statusDef(viewer.statuses, task.status).kind === "merged";
@@ -476,6 +486,7 @@ export async function setAssignees(input: z.input<typeof assignSchema>): Promise
       if (locked === null) throw new GuardError("not_found");
       const { task, assignment: before, scope } = locked;
       if (!canEditTask(viewer, scope)) throw new GuardError("forbidden");
+      assertCodeRedThawed(viewer, task);
       const after = await validateAssignment(tx, viewer.orgId, data.assigneeIds);
       if (sameIds(before, after)) return false;
       await applyAssignment(tx, task.id, viewer.userId, before, after, now);
@@ -531,6 +542,7 @@ export async function editTask(input: z.input<typeof editSchema>): Promise<Actio
       if (locked === null) throw new GuardError("not_found");
       const { task, scope } = locked;
       if (!canEditTask(viewer, scope)) throw new GuardError("forbidden");
+      assertCodeRedThawed(viewer, task);
 
       const short = (v: unknown) => (typeof v === "string" && v.length > 500 ? `${v.slice(0, 500)}…` : v);
       let draft: ActivityDraft;
@@ -634,6 +646,7 @@ export async function changeStatus(input: z.input<typeof statusSchema>): Promise
       // Completing a task that waits for approval is approving it, whichever control asked.
       const via: TransitionVia = data.via === "status" && statusDef(viewer.statuses, task.status).kind === "awaiting_approval" && toDef.kind === "completed" ? "approve" : data.via;
       if (!mayMove(viewer, scope, statusDef(viewer.statuses, task.status), toDef, via)) throw new GuardError("forbidden");
+      assertCodeRedThawed(viewer, task);
       if (toDef.kind === "awaiting_approval" && data.approverId) {
         if (scope.hasWorkflowPolicy && scope.assigneeIds.includes(data.approverId)) throw new GuardError("forbidden", "Choose an independent reviewer.");
         await requireWorker(tx, viewer.orgId, data.approverId, "The approver must be a member of this workspace.");
@@ -725,6 +738,7 @@ export async function updateProgress(input: z.input<typeof progressSchema>): Pro
       if (locked === null) throw new GuardError("not_found");
       const { task, assignment, scope } = locked;
       if (!canUpdateProgress(viewer, scope)) throw new GuardError("forbidden");
+      assertCodeRedThawed(viewer, task);
 
       // The people on the task after this update: the handover target alone, or whoever is on it now.
       const handingOver = data.handOverTo !== "" && !sameIds(assignment, [data.handOverTo]);
@@ -823,6 +837,7 @@ export async function setPolicyChecklistItem(input: z.input<typeof policyCheckSc
       if (locked === null) throw new GuardError("not_found");
       const { task, scope } = locked;
       if (!canUpdateProgress(viewer, scope) || (!scope.assigneeIds.includes(viewer.userId) && !canEditTask(viewer, scope))) throw new GuardError("forbidden");
+      assertCodeRedThawed(viewer, task);
       const policyDef = statusDef(viewer.statuses, task.status);
       if (policyDef.closed || policyDef.kind === "awaiting_approval") {
         throw new GuardError("conflict", "Policy checks are locked while this task is awaiting approval or closed.");
@@ -944,6 +959,7 @@ export async function addLink(input: z.input<typeof linkSchema>): Promise<Action
       const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
       if (locked === null) throw new GuardError("not_found");
       if (!canUpdateProgress(viewer, locked.scope)) throw new GuardError("forbidden");
+      assertCodeRedThawed(viewer, locked.task);
       const drafts = await insertLinks(tx, locked.task.id, viewer.userId, data.links, now);
       await tx.update(tasks).set({ updatedAt: now }).where(eq(tasks.id, locked.task.id));
       await recordActivity(tx, { orgId: viewer.orgId, taskId: locked.task.id, actorId: viewer.userId }, drafts, now);
@@ -970,6 +986,7 @@ export async function removeLink(input: z.input<typeof removeLinkSchema>): Promi
         .where(and(eq(taskLinks.id, data.linkId), eq(taskLinks.taskId, locked.task.id)));
       if (!link) throw new GuardError("not_found");
       if (!canEditTask(viewer, locked.scope) && !(link.addedBy === viewer.userId && canUpdateProgress(viewer, locked.scope))) throw new GuardError("forbidden");
+      assertCodeRedThawed(viewer, locked.task);
       await tx.delete(taskLinks).where(eq(taskLinks.id, link.id));
       await tx.update(tasks).set({ updatedAt: now }).where(eq(tasks.id, locked.task.id));
       await recordActivity(tx, { orgId: viewer.orgId, taskId: locked.task.id, actorId: viewer.userId }, [{ kind: "link_removed", before: { url: link.url, label: link.label } }], now);
@@ -977,6 +994,36 @@ export async function removeLink(input: z.input<typeof removeLinkSchema>): Promi
     log.info("tasks.link_removed", { orgId: viewer.orgId, taskId: data.taskId, by: viewer.userId });
     refresh();
     return ok(undefined, "Link removed.");
+  });
+}
+
+// --- code red (2026-12-01 log) --------------------------------------------------------------------------------------
+
+const codeRedFlagSchema = z.object({ taskId: id, codeRed: z.boolean() });
+
+/**
+ * Flags a task as its project's critical work while the code red is on, or clears the flag. A leader or admin
+ * decides what is critical — members can't flag their own work to step around a strict freeze (flagging itself is
+ * never frozen: it is the way a task is brought into the incident).
+ */
+export async function setTaskCodeRed(input: z.input<typeof codeRedFlagSchema>): Promise<ActionResult> {
+  return runAction("tasks.code_red", codeRedFlagSchema, input, async (data) => {
+    const viewer = await requireViewer();
+    const now = new Date();
+    const changed = await db.transaction(async (tx) => {
+      const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
+      if (locked === null) throw new GuardError("not_found");
+      if (!canManagePlanning(viewer)) throw new GuardError("forbidden", "Only leaders and admins flag code-red tasks.");
+      const { task } = locked;
+      if (task.codeRed === data.codeRed) return false;
+      await tx.update(tasks).set({ codeRed: data.codeRed, updatedAt: now }).where(eq(tasks.id, task.id));
+      await recordActivity(tx, { orgId: viewer.orgId, taskId: task.id, actorId: viewer.userId }, [{ kind: "edited", before: { codeRed: task.codeRed }, after: { codeRed: data.codeRed } }], now);
+      return true;
+    });
+    if (!changed) return ok(undefined);
+    log.info("tasks.code_red", { orgId: viewer.orgId, taskId: data.taskId, codeRed: data.codeRed, by: viewer.userId });
+    refresh();
+    return ok(undefined, data.codeRed ? "Flagged as code red." : "Code red flag removed.");
   });
 }
 
@@ -1060,11 +1107,14 @@ export async function getUpdateContext(input: { taskId: string }): Promise<Actio
         parent: task.parent,
         openSubTasks: task.openSubTasks,
         closer: task.closer,
+        codeRed: task.codeRed,
+        projectCodeRedMode: task.projectCodeRedMode,
       },
       people,
       defaultApprover: defaultApproverFor(people, task.approverId, task.assigneeIds),
       statuses: viewer.statuses,
       evidenceLimit: limitOf(viewer.limits, "evidenceLinks"),
+      frozen: codeRedFrozen(task, viewer),
       abilities: {
         edit: canEditTask(viewer, task.scope),
         progress: canUpdateProgress(viewer, task.scope),
@@ -1088,6 +1138,7 @@ export async function deleteTask(input: z.input<typeof deleteSchema>): Promise<A
       const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
       if (locked === null) throw new GuardError("not_found");
       if (!canDeleteTask(viewer, locked.scope)) throw new GuardError("forbidden", "Only leaders and admins can delete tasks.");
+      assertCodeRedThawed(viewer, locked.task);
       if (locked.task.goalCloser) throw new GuardError("forbidden", closerDeleteMessage(locked.task.goalTitle));
       // A group it leaves with one task is not a group any more (2026-11-11 log).
       await leaveGroup(tx, { orgId: viewer.orgId, actorId: viewer.userId }, locked.task, new Date(), { record: false });
@@ -1163,6 +1214,7 @@ export async function bulkChangeStatus(input: z.input<typeof bulkStatusSchema>):
       const toDef = statusDef(viewer.statuses, data.status);
       const via: TransitionVia = statusDef(viewer.statuses, task.status).kind === "awaiting_approval" && toDef.kind === "completed" ? "approve" : "status";
       if (!mayMove(viewer, scope, statusDef(viewer.statuses, task.status), toDef, via)) throw new GuardError("forbidden", "you can't change its status");
+      assertCodeRedThawed(viewer, task);
       if (toDef.kind === "awaiting_approval" && data.approverId) {
         if (scope.hasWorkflowPolicy && scope.assigneeIds.includes(data.approverId)) throw new GuardError("forbidden", "Choose an independent reviewer.");
         await requireWorker(tx, viewer.orgId, data.approverId, "The approver must be a member of this workspace.");
@@ -1201,6 +1253,7 @@ export async function bulkAssign(input: z.input<typeof bulkAssignSchema>): Promi
     const now = new Date();
     const { outcome, notices } = await runBulk(viewer, data.taskIds, async (tx, { task, assignment: before, scope }) => {
       if (!canEditTask(viewer, scope)) throw new GuardError("forbidden", "you can't edit it");
+      assertCodeRedThawed(viewer, task);
       const wanted = data.mode === "add" ? [...new Set([...before, ...data.assigneeIds])] : data.assigneeIds;
       const after = await validateAssignment(tx, viewer.orgId, wanted);
       if (sameIds(before, after)) return [];
@@ -1227,6 +1280,7 @@ export async function bulkMove(input: z.input<typeof bulkMoveSchema>): Promise<A
     let localAgain = 0;
     const { outcome, notices } = await runBulk(viewer, data.taskIds, async (tx, { task, scope }) => {
       if (!canEditTask(viewer, scope)) throw new GuardError("forbidden", "you can't edit it");
+      assertCodeRedThawed(viewer, task);
       const placement = await resolvePlacement(tx, viewer.orgId, data);
       if ((task.projectId ?? null) === placement.projectId && (task.goalId ?? null) === placement.goalId) return [];
       if (task.goalCloser) throw new GuardError("forbidden", "it marks its goal achieved and stays with it");
@@ -1317,6 +1371,7 @@ export async function bulkDelete(input: z.input<typeof bulkDeleteSchema>): Promi
     const viewer = await requireViewer();
     const { outcome } = await runBulk(viewer, data.taskIds, async (tx, { task, scope }) => {
       if (!canDeleteTask(viewer, scope)) throw new GuardError("forbidden", "only leaders and admins delete tasks");
+      assertCodeRedThawed(viewer, task);
       if (task.goalCloser) throw new GuardError("forbidden", "it marks its goal achieved and goes when the goal is deleted");
       await leaveGroup(tx, { orgId: viewer.orgId, actorId: viewer.userId }, task, new Date(), { record: false });
       await deletePolicyChildren(tx, viewer.orgId, task.id);

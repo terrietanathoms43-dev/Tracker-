@@ -71,6 +71,57 @@ export function ActiveScopeView({
   readOnly?: boolean;
 }) {
   const since = formatDay(active.range.from, today);
+
+  /** The report's rows for a set of report tasks: the standard row, with what the report adds to it. `closedLabel` is the group's name on a closed task's trailing day. */
+  const rowsFor = (tasks: ReportTask[], closed: boolean, closedLabel?: string) => {
+    const scopeOf = new Map(tasks.map((task) => [task.id, task]));
+    const row = (item: TaskListItem, inGroup: boolean) => {
+      const task = scopeOf.get(item.id);
+      if (task === undefined) return null;
+      const added = addedInCycle(task, active.range);
+      return (
+        <TaskRow
+          key={task.id}
+          task={item}
+          today={today}
+          showReason={false}
+          readOnly={readOnly}
+          inGroup={inGroup}
+          attributes={{ "data-scope-task": task.id, "data-added": added ? "yes" : "no" }}
+          badge={
+            added ? (
+              <span className="inline-flex h-5 shrink-0 items-center rounded-md border px-1.5 text-[11px] font-medium text-muted-foreground" title={`Added ${formatDay(task.createdDay, today)}`}>
+                New this cycle
+              </span>
+            ) : null
+          }
+          note={<Note statuses={statuses} task={task} />}
+          trailing={
+            closed && closedLabel !== undefined && task.closedDay ? (
+              <span className="relative hidden shrink-0 text-[13px] whitespace-nowrap text-muted-foreground sm:inline" data-scope-closed>
+                {closedLabel} {formatDay(task.closedDay, today)}
+              </span>
+            ) : null
+          }
+        />
+      );
+    };
+    // Rows stay flat here (the report's own order); the tasks of one group share a border (2026-11-11 log).
+    const entries = groupRows(
+      tasks.flatMap((task) => items.get(task.id) ?? []),
+      false,
+    );
+    return entries.map((entry) =>
+      entry.type === "row" ? (
+        row(entry.row.task, false)
+      ) : (
+        <TaskGroupBlock key={`group-${entry.group.id}`} group={entry.group} shown={entry.shown} readOnly={readOnly}>
+          {entry.rows.map((each) => row(each.task, true))}
+        </TaskGroupBlock>
+      ),
+    );
+  };
+
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
@@ -90,65 +141,26 @@ export function ActiveScopeView({
         <Tile label="New this cycle" value={active.added} note={`added since ${since}`} />
       </ul>
 
-      {active.groups.length === 0 ? (
+      {/* Code red (2026-12-01 log): the flagged critical work leaves its status group and leads the view. */}
+      {active.codeRed.length > 0 ? (
+        <div id="scope-code-red" data-scope-group="code_red" data-count={active.codeRed.length} className="min-w-0 scroll-mt-20">
+          <Panel title="Code red" count={active.codeRed.length} className="border-status-red-dot/40">
+            <ul className="divide-y">{rowsFor(active.codeRed, false)}</ul>
+          </Panel>
+        </div>
+      ) : null}
+
+      {active.groups.length === 0 && active.codeRed.length === 0 ? (
         <div className="rounded-lg border bg-card">
           <PanelEmpty>Nothing is open, and nothing was closed on or after {since}.</PanelEmpty>
         </div>
       ) : (
         active.groups.map((group) => {
           const closed = statusDef(statuses, group.status).closed;
-          const scopeOf = new Map(group.tasks.map((task) => [task.id, task]));
-          // The standard row, with what the report adds to it.
-          const row = (item: TaskListItem, inGroup: boolean) => {
-            const task = scopeOf.get(item.id);
-            if (task === undefined) return null;
-            const added = addedInCycle(task, active.range);
-            return (
-              <TaskRow
-                key={task.id}
-                task={item}
-                today={today}
-                showReason={false}
-                readOnly={readOnly}
-                inGroup={inGroup}
-                attributes={{ "data-scope-task": task.id, "data-added": added ? "yes" : "no" }}
-                badge={
-                  added ? (
-                    <span className="inline-flex h-5 shrink-0 items-center rounded-md border px-1.5 text-[11px] font-medium text-muted-foreground" title={`Added ${formatDay(task.createdDay, today)}`}>
-                      New this cycle
-                    </span>
-                  ) : null
-                }
-                note={<Note statuses={statuses} task={task} />}
-                trailing={
-                  closed && task.closedDay ? (
-                    <span className="relative hidden shrink-0 text-[13px] whitespace-nowrap text-muted-foreground sm:inline" data-scope-closed>
-                      {group.label} {formatDay(task.closedDay, today)}
-                    </span>
-                  ) : null
-                }
-              />
-            );
-          };
-          // Rows stay flat here (the report's own order); the tasks of one group share a border (2026-11-11 log).
-          const entries = groupRows(
-            group.tasks.flatMap((task) => items.get(task.id) ?? []),
-            false,
-          );
           return (
             <div key={group.status} id={`scope-${group.status}`} data-scope-group={group.status} data-count={group.tasks.length} className="min-w-0 scroll-mt-20">
               <Panel title={closed ? `${group.label} since ${since}` : group.label} count={group.tasks.length}>
-                <ul className="divide-y">
-                  {entries.map((entry) =>
-                    entry.type === "row" ? (
-                      row(entry.row.task, false)
-                    ) : (
-                      <TaskGroupBlock key={`group-${entry.group.id}`} group={entry.group} shown={entry.shown} readOnly={readOnly}>
-                        {entry.rows.map((each) => row(each.task, true))}
-                      </TaskGroupBlock>
-                    ),
-                  )}
-                </ul>
+                <ul className="divide-y">{rowsFor(group.tasks, closed, group.label)}</ul>
               </Panel>
             </div>
           );

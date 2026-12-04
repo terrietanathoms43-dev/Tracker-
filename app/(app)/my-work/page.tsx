@@ -37,7 +37,7 @@ export default async function MyWorkPage(props: PageProps<"/my-work">) {
   const dates = parseFilters(raw);
   const project = scope?.id ?? "";
   const groups = await myWorkGroups(viewer, today, { project, dates });
-  const nothing = groups.local.length + groups.attention.length + groups.continueWorking.length + groups.waiting.length + groups.finished.length === 0;
+  const nothing = groups.local.length + groups.codeRed.length + groups.attention.length + groups.continueWorking.length + groups.waiting.length + groups.finished.length === 0;
   const range = describeDateRange(dates, today);
   const mine = { assignee: "me" as const };
   const keysOf = (...kinds: TaskStatusDef["kind"][]) => viewer.statuses.filter((status) => kinds.includes(status.kind)).map((status) => status.key);
@@ -57,6 +57,13 @@ export default async function MyWorkPage(props: PageProps<"/my-work">) {
         <LocalTasksSection items={groups.local.slice(0, CAP)} total={groups.local.length} today={today} seeAllHref={tasksHref({})} description="Only you can see these; they aren't on the main board. Send them for sign-off when they're ready, or publish them where no sign-off applies." />
         <SelectionProvider canDelete={isLeader(viewer)}>
         <div className="grid gap-8">
+          <TaskSection
+            title="Code red"
+            description="Flagged as the critical work while its project is under code red — this moves first."
+            items={groups.codeRed.slice(0, CAP)}
+            total={groups.codeRed.length}
+            today={today}
+          />
           <TaskSection
             title="Needs attention"
             description="Overdue, due soon, blocked, sent back, or waiting for your approval."

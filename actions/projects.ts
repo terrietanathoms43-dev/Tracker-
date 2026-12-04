@@ -8,7 +8,7 @@ import { optionalText, requiredText } from "@/lib/sanitize";
 import { db, type Tx } from "@/db";
 import { projects } from "@/db/schema";
 import { ERR, fail, GuardError, ok, runAction, type ActionResult } from "@/lib/action-result";
-import { PROJECT_STATUSES, type ProjectStatus } from "@/lib/constants";
+import { CODE_RED_MODE_LABELS, CODE_RED_MODES, PROJECT_STATUSES, type ProjectStatus } from "@/lib/constants";
 import { saveApprovalSettings } from "@/lib/dal/approvals";
 import { ownerError } from "@/lib/dal/goals";
 import { lockProject, savePins } from "@/lib/dal/projects";
@@ -122,6 +122,42 @@ export async function setProjectStatus(input: z.input<typeof statusSchema>): Pro
     log.info("projects.status_changed", { orgId: viewer.orgId, projectId: data.projectId, from, to: data.status, by: viewer.userId });
     refresh();
     return ok(undefined, STATUS_MESSAGES[data.status]);
+  });
+}
+
+// --- code red (2026-12-01 log) -----------------------------------------------------------------------------------
+
+const codeRedSchema = z.object({
+  projectId: id,
+  /** Null lifts the alert. */
+  mode: z.enum(CODE_RED_MODES).nullable(),
+  note: optionalText(LIMITS.blockedReason),
+});
+
+/**
+ * Declares or lifts a code red on the project: while it is on, the project's flagged tasks lead My Work and the
+ * Active scope and its unflagged work greys out — or refuses changes under `strict` (leaders and admins exempt).
+ */
+export async function setProjectCodeRed(input: z.input<typeof codeRedSchema>): Promise<ActionResult> {
+  return runAction("projects.code_red", codeRedSchema, input, async (data) => {
+    const viewer = await requireViewer();
+    await db.transaction(async (tx) => {
+      const project = await lockProject(tx, viewer.orgId, data.projectId);
+      if (project === null) throw new GuardError("not_found");
+      if (!canManagePlanning(viewer)) throw new GuardError("forbidden");
+      if (data.mode !== null && project.status !== "active") throw new GuardError("conflict", "Only an active project can be under code red — reactivate it first.");
+      await tx
+        .update(projects)
+        .set(
+          data.mode === null
+            ? { codeRedMode: null, codeRedNote: null, codeRedAt: null, codeRedBy: null, updatedAt: new Date() }
+            : { codeRedMode: data.mode, codeRedNote: data.note || null, codeRedAt: new Date(), codeRedBy: viewer.userId, updatedAt: new Date() },
+        )
+        .where(eq(projects.id, project.id));
+    });
+    log.info("projects.code_red", { orgId: viewer.orgId, projectId: data.projectId, mode: data.mode, by: viewer.userId });
+    refresh();
+    return ok(undefined, data.mode === null ? "Code red lifted." : `Code red declared (${CODE_RED_MODE_LABELS[data.mode]}).`);
   });
 }
 

@@ -2,6 +2,7 @@ import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { TaskList } from "@/components/tasks/task-list";
 import { TaskSection } from "@/components/tasks/task-section";
+import { isCodeRedLive } from "@/lib/tasks/code-red";
 import { statusDef, type StatusCatalog } from "@/lib/statuses";
 import type { TaskListItem } from "@/lib/tasks/types";
 
@@ -54,6 +55,9 @@ export function PlanningTasks({
 }) {
   const open = items.filter((task) => !isClosed(statuses, task));
   const closed = items.filter((task) => isClosed(statuses, task));
+  // Code red (2026-12-01 log): a project's flagged tasks lead its Tasks section, like the Active scope's top group.
+  const codeRed = groupByStatus ? open.filter(isCodeRedLive) : [];
+  const rest = open.filter((task) => !isCodeRedLive(task));
   return (
     <section aria-labelledby="tasks-heading" className="min-w-0">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -70,9 +74,12 @@ export function PlanningTasks({
           {open.length === 0 ? (
             <p className="rounded-lg border border-dashed bg-card px-4 py-4 text-base text-muted-foreground">Nothing open right now.</p>
           ) : groupByStatus ? (
-            openStatuses(statuses, open).map((status) => (
-              <TaskSection key={status.key} title={status.label} items={open.filter((task) => task.status === status.key)} today={today} reasonless readOnly={readOnly} />
-            ))
+            <>
+              {codeRed.length > 0 ? <TaskSection title="Code red" description="Flagged as the critical work while this project is under code red — this moves first." items={codeRed} today={today} reasonless readOnly={readOnly} /> : null}
+              {openStatuses(statuses, rest).map((status) => (
+                <TaskSection key={status.key} title={status.label} items={rest.filter((task) => task.status === status.key)} today={today} reasonless readOnly={readOnly} />
+              ))}
+            </>
           ) : (
             <TaskSection title="Open" id="open-tasks" items={open} today={today} reasonless readOnly={readOnly} />
           )}

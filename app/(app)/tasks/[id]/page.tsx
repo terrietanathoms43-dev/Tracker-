@@ -18,10 +18,11 @@ import { listHistory } from "@/lib/dal/history";
 import { pinnedProjectIds } from "@/lib/dal/projects";
 import { activePlanning, getTask, listLinks, taskPeople, tasksForGroup, tasksForParent } from "@/lib/dal/tasks";
 import { limitOf } from "@/lib/limits";
-import { canApproveTask, canEditTask, canGroupTask, canReadTask, canRejectTask, canUpdateProgress, isAdmin, isWorker } from "@/lib/permissions";
+import { canApproveTask, canEditTask, canGroupTask, canManagePlanning, canReadTask, canRejectTask, canUpdateProgress, isAdmin, isWorker } from "@/lib/permissions";
 import { describeRecurrence } from "@/lib/recurrence";
 import { statusDef } from "@/lib/statuses";
 import { defaultApproverFor } from "@/lib/tasks/approver";
+import { codeRedFrozen } from "@/lib/tasks/code-red";
 import { closerLabel } from "@/lib/tasks/closer";
 import { HISTORY_FILTER_COOKIE, parseHistoryFilter } from "@/lib/tasks/history-filter";
 import { nameOf } from "@/lib/tasks/people";
@@ -102,11 +103,14 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
           parent: detail.parent,
           openSubTasks: subTasks === null ? 0 : subTasks.filter((item) => !statusDef(viewer.statuses, item.status).closed).length,
           closer: detail.goalCloser ? { goalTitle: detail.goal?.title ?? null, openOthers: detail.closerWaitsFor } : null,
+          codeRed: detail.codeRed,
+          projectCodeRedMode: detail.projectCodeRedMode,
         },
         people,
         defaultApprover: defaultApproverFor(people, detail.approver?.id ?? null, scope.assigneeIds),
         abilities,
         evidenceLimit: limitOf(viewer.limits, "evidenceLinks"),
+        frozen: codeRedFrozen(detail, viewer),
       }
     : null;
 
@@ -123,6 +127,7 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
         people={people.map(({ id: personId, name, email, image }) => ({ id: personId, name, email, image }))}
         viewerId={viewer.userId}
         subTaskIds={subTasks === null ? null : subTasks.map((item) => item.id)}
+        canFlagCodeRed={canManagePlanning(viewer)}
       />
       {/* One column, never wider than the page gives it (grid-cols-1 is minmax(0, 1fr)): what a card cannot wrap, a
           sub-task row's "Part of …" chip say, is cut off inside the card instead of widening every card on the page. */}

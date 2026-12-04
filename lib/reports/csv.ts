@@ -75,6 +75,18 @@ const scopeDetail = (task: ReportTask, catalog: StatusCatalog): string | null =>
 export function scopeTable(scope: ActiveScope, catalog: StatusCatalog): CsvCell[][] {
   return [
     ["Title", "Project", "Goal", "Assignees", "Status", "Due date", "Closed on", "Added on", "New this cycle", "Detail"],
+    ...scope.codeRed.map((task) => [
+      task.title,
+      task.project?.name ?? "",
+      task.goalTitle ?? "",
+      peopleOf(task),
+      statusLabel(catalog, task.status),
+      task.dueDate,
+      task.closedDay,
+      task.createdDay,
+      addedInCycle(task, scope.range) ? "yes" : "no",
+      ["Code red", scopeDetail(task, catalog)].filter((part) => part !== null && part !== "").join(" · ") || "Code red",
+    ] satisfies CsvCell[]),
     ...scope.groups.flatMap((group) =>
       group.tasks.map((task) => [
         task.title,

@@ -1,10 +1,13 @@
+import { cookies } from "next/headers";
 import { Skeleton } from "@/components/ui/skeleton";
+import { CODE_RED_COLLAPSED_COOKIE } from "@/lib/constants";
 import { unreadCount } from "@/lib/dal/notifications";
-import { pinnedProjectIds, projectOptions } from "@/lib/dal/projects";
+import { codeRedProjects, pinnedProjectIds, projectOptions } from "@/lib/dal/projects";
 import { navFor, type NavKey } from "@/lib/permissions";
 import { scopedProject } from "@/lib/project-scope-server";
 import { getViewerContext, requireUser } from "@/lib/viewer";
 import { BottomTabs } from "./bottom-tabs";
+import { CodeRedBar } from "./code-red-bar";
 import { NotificationBell } from "./notification-bell";
 import { OrgSwitcher } from "./org-switcher";
 import { ProjectScopePicker } from "./project-scope-picker";
@@ -81,6 +84,20 @@ export async function MobileTopBar() {
 export async function MobileTabs() {
   const { viewer } = await context();
   return <BottomTabs items={viewer ? navFor(viewer) : NO_WORKSPACE_NAV} hasWorkspace={viewer !== null} />;
+}
+
+/**
+ * The code-red strip pinned above the whole shell (2026-12-01 log): every project under code red the navigation's
+ * scope takes in — all of them on "All projects", just the scoped one otherwise, none when scoped elsewhere.
+ */
+export async function ShellCodeRed() {
+  const { viewer } = await context();
+  if (viewer === null) return null;
+  const [scope, affected] = await Promise.all([scopedProject(viewer), codeRedProjects(viewer)]);
+  const shown = scope === null ? affected : affected.filter((project) => project.id === scope.id);
+  if (shown.length === 0) return null;
+  const collapsed = (await cookies()).get(CODE_RED_COLLAPSED_COOKIE)?.value === "1";
+  return <CodeRedBar projects={shown} initialCollapsed={collapsed} />;
 }
 
 export function OrgSkeleton() {

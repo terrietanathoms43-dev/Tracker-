@@ -48,10 +48,12 @@ export function InlineUpdate({ context, fresh, open, focusKey, onClose }: { cont
             </Button>
           </div>
           <UpdateProgressForm key={`${context.task.status}-${context.task.assigneeIds.join(",")}-${context.task.nextAction ?? ""}`} context={context} progressRef={progressRef} onSaved={onClose} />
-          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-primary/20 pt-3">
-            <span className="text-[13px] text-muted-foreground">Evidence without an update:</span>
-            <AddLink taskId={context.task.id} max={context.evidenceLimit} />
-          </div>
+          {context.frozen ? null : (
+            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-primary/20 pt-3">
+              <span className="text-[13px] text-muted-foreground">Evidence without an update:</span>
+              <AddLink taskId={context.task.id} max={context.evidenceLimit} />
+            </div>
+          )}
         </div>
       ) : null}
     </div>

@@ -26,6 +26,7 @@ import { CloserChip } from "../closer-chip";
 import { FOCUS_UPDATE_EVENT } from "../task-actions";
 import { AddSubTaskButton } from "./add-sub-task";
 import { AssigneesEditor, PickEditor, StatusEditor } from "./detail-editors";
+import { CodeRedFlag } from "./code-red-flag";
 import { InlineUpdate } from "./inline-update";
 import { SHOW_COMMENTS_EVENT } from "./task-history";
 
@@ -109,6 +110,7 @@ export function TaskHeader({
   people,
   viewerId,
   subTaskIds,
+  canFlagCodeRed = false,
 }: {
   detail: TaskDetail;
   abilities: TaskAbilities;
@@ -119,6 +121,8 @@ export function TaskHeader({
   viewerId: string;
   /** The task's sub-tasks when it may have them (a live top-level task); null when it may not. */
   subTaskIds: string[] | null;
+  /** Leaders and admins flag the task as its project's critical work (code red, 2026-12-01 log). */
+  canFlagCodeRed?: boolean;
 }) {
   const statuses = useStatusCatalog();
   const [updating, setUpdating] = useState(false);
@@ -239,6 +243,11 @@ export function TaskHeader({
             </span>
           )}
         </Fact>
+        {detail.codeRed || canFlagCodeRed ? (
+          <Fact label="Code red">
+            <CodeRedFlag taskId={detail.id} flagged={detail.codeRed} canManage={canFlagCodeRed} />
+          </Fact>
+        ) : null}
       </div>
       {/* What holds the task, where you act on it (2026-11-30): beside the status, not at the foot of the card. */}
       {!status.closed && detail.openComments > 0 ? (
