@@ -56,6 +56,7 @@ export function CommentForm({ taskId, links }: { taskId: string; links: LinkOpti
   );
 
   function submit() {
+    if (pending) return;
     const memberIds = new Set(people.map((item) => item.value));
     const linkIds = new Set(linkItems.map((item) => item.value));
     const mentionIds = [...new Set(mentionValues.filter((value) => memberIds.has(value)))];
