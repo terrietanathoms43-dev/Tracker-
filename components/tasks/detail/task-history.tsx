@@ -235,6 +235,11 @@ export function TaskHistory({
   const pages = show === initialFilter ? [initial, ...(current ?? [])] : current;
   const items = pages?.flatMap((page) => page.items) ?? [];
   const cursor = pages === null ? null : pages[pages.length - 1].nextCursor;
+  // A #comment-<id> deep link (Tagged in comments, the mentioned notice) should land on that comment: the
+  // browser only honors the fragment on a full load, so the effect below scrolls once it is rendered.
+  const [hashTarget] = useState(() =>
+    typeof window !== "undefined" && window.location.hash.startsWith("#comment-") ? window.location.hash.slice(1) : null,
+  );
 
   // Another choice fetches its first page when it is picked, and again whenever the page is refreshed under it.
   useEffect(() => {
@@ -257,6 +262,25 @@ export function TaskHistory({
     window.addEventListener(SHOW_COMMENTS_EVENT, showComments);
     return () => window.removeEventListener(SHOW_COMMENTS_EVENT, showComments);
   }, []);
+
+  // The section streams in and a browser kept on Updates hides comments, so poll: when the comment shows,
+  // scroll to it; if it never does, switch to Comments and keep looking a while longer.
+  useEffect(() => {
+    if (hashTarget === null) return;
+    let tries = 0;
+    const timer = setInterval(() => {
+      const el = document.getElementById(hashTarget);
+      if (el) {
+        el.scrollIntoView({ block: "start" });
+        clearInterval(timer);
+        return;
+      }
+      tries += 1;
+      if (tries === 40) setShow((s) => (s === "updates" ? "comments" : s));
+      if (tries > 140) clearInterval(timer);
+    }, 50);
+    return () => clearInterval(timer);
+  }, [hashTarget]);
 
   const more = () =>
     startTransition(async () => {
