@@ -120,14 +120,24 @@ function Mention({
   });
 
   // Every item's `<char><label>` spells its mention; a custom `insert` that writes other text records its own
-  // spelling as it happens. Both live in plain state/memos so nothing reads a ref while rendering.
-  const collected = React.useMemo(() => {
+  // spelling as it happens. Spellings accumulate (the upstream version grew one map for the field's life): an
+  // items reload can't un-mention text already typed. The accumulation needs the previous map, so it adjusts
+  // during render — React's documented pattern — rather than hiding it in a ref read mid-render.
+  const [known, setKnown] = React.useState<{ triggers: TriggerDefinition[]; map: Map<string, MentionEntry> }>(() => {
     const map = new Map<string, MentionEntry>();
     for (const trigger of triggers) {
       collectItems(trigger.items, trigger.char, map);
     }
-    return map;
-  }, [triggers]);
+    return { triggers, map };
+  });
+  if (known.triggers !== triggers) {
+    const map = new Map(known.map);
+    for (const trigger of triggers) {
+      collectItems(trigger.items, trigger.char, map);
+    }
+    setKnown({ triggers, map });
+  }
+  const collected = known.map;
   const [recorded, setRecorded] = React.useState(() => new Map<string, MentionEntry>());
   const entries = React.useMemo(() => {
     const map = new Map(collected);
@@ -226,7 +236,9 @@ function Mention({
   );
 }
 
-const fieldText = "border border-transparent px-2.5 text-base md:text-sm";
+// The highlight overlay must lay text out exactly as the real control does — the caret tracks the textarea's own
+// (transparent) text, so any font/padding drift shows up as the cursor sliding away from the rendered characters.
+const fieldText = "border border-transparent px-3 text-base";
 
 type MentionInputProps = Omit<
   React.ComponentProps<"textarea">,
@@ -238,6 +250,30 @@ type MentionInputProps = Omit<
   wrapperClassName?: string;
 };
 
+// A mention is stored as its written text, so a bare Backspace would eat it a character at a time. When the
+// caret is collapsed and pressed against a whole mention's edge, remove the token in one go (WhatsApp-style):
+// Backspace deletes a token ending at the caret, forward-Delete a token starting at it. The native setter +
+// dispatched input event keep a controlled field and onValueChange in sync with the mutation.
+function removeMention(event: React.KeyboardEvent<HTMLTextAreaElement>, entries: Map<string, MentionEntry>): boolean {
+  if (event.key !== "Backspace" && event.key !== "Delete") return false;
+  if (event.metaKey || event.ctrlKey || event.altKey) return false;
+  const el = event.currentTarget;
+  if (el.selectionStart !== el.selectionEnd) return false;
+  const hit = findMentions(el.value, entries).find((mention) =>
+    event.key === "Backspace" ? mention.end === el.selectionStart : mention.start === el.selectionStart,
+  );
+  if (!hit) return false;
+  event.preventDefault();
+  const setter = Object.getOwnPropertyDescriptor(
+    el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype,
+    "value",
+  )!.set!;
+  setter.call(el, el.value.slice(0, hit.start) + el.value.slice(hit.end));
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.setSelectionRange(hit.start, hit.start);
+  return true;
+}
+
 function MentionInput({
   className,
   wrapperClassName,
@@ -246,6 +282,7 @@ function MentionInput({
   defaultValue,
   onChange,
   onScroll,
+  onKeyDown,
   ...props
 }: MentionInputProps) {
   const { highlight, entries, setText } = useMention();
@@ -314,6 +351,9 @@ function MentionInput({
             overlayRef.current.scrollLeft = event.currentTarget.scrollLeft;
           }
           onScroll?.(event);
+        }}
+        onKeyDown={(event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+          if (!removeMention(event, entries)) onKeyDown?.(event);
         }}
         {...props}
       />

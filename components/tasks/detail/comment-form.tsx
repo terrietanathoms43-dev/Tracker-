@@ -47,8 +47,10 @@ export function CommentForm({ taskId, links }: { taskId: string; links: LinkOpti
   const linkItems = useMemo<LinkMentionOption[]>(() => links.map((link) => ({ value: link.id, label: link.label ?? link.url, url: link.url })), [links]);
   const triggers = useMemo<MentionTrigger[]>(
     () => [
-      { char: "@", items: people, spaces: true },
-      { char: "+", items: linkItems, spaces: true },
+      // No `spaces` (SDK word cap off): a space ends the query, so the menu only lives while the caret is
+      // inside the word right after the trigger — labels with spaces still insert as whole tokens.
+      { char: "@", items: people },
+      { char: "+", items: linkItems },
     ],
     [people, linkItems],
   );

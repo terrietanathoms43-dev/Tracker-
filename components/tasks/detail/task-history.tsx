@@ -3,7 +3,7 @@
 import { cn } from "cn";
 import { ArrowRight, AtSign, CheckCircle2, Hourglass, Link2, ListPlus, RotateCcw } from "lucide-react";
 import Link from "next/link";
-import { Fragment, useEffect, useState, useTransition } from "react";
+import { Fragment, useEffect, useState, useTransition, type ReactNode } from "react";
 import { loadHistory, setCommentResolved } from "@/actions/tasks";
 import { StatusIcon } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
@@ -98,6 +98,45 @@ function MadeTaskChip({ made }: { made: HistoryItem["tasks"][number] }) {
   );
 }
 
+function escapeRegExp(text: string) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// A stored mention's written form gets its chip back: the body is re-tokenized at render (the same spelling the
+// composer inserts, `@name` / `+label`), so an `@name` renders as a person chip and a `+label` as a chip that
+// opens the evidence link. Text that matches nothing stored — a hand-typed @, a renamed member — stays plain.
+const mentionChip = "bg-primary/10 text-primary rounded-sm font-medium";
+
+function CommentBody({ body, item }: { body: string; item: HistoryItem }) {
+  const tokens = new Map<string, string | null>();
+  for (const person of item.mentions) tokens.set(`@${nameOf(person)}`, null);
+  for (const link of item.links) tokens.set(`+${link.label ?? link.url}`, link.url);
+  const keys = [...tokens.keys()].filter(Boolean).sort((a, b) => b.length - a.length);
+  if (keys.length === 0) return <>{body}</>;
+  const pattern = new RegExp(`(?<=^|[\\s(])(${keys.map(escapeRegExp).join("|")})(?![\\p{L}\\p{N}_])`, "gu");
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  for (const match of body.matchAll(pattern)) {
+    const start = match.index ?? 0;
+    if (start > cursor) parts.push(body.slice(cursor, start));
+    const url = tokens.get(match[0]);
+    parts.push(
+      url ? (
+        <a key={start} href={url} target="_blank" rel="noreferrer" className={cn(mentionChip, "hover:bg-primary/20")}>
+          {match[0]}
+        </a>
+      ) : (
+        <span key={start} className={mentionChip}>
+          {match[0]}
+        </span>
+      ),
+    );
+    cursor = start + match[0].length;
+  }
+  parts.push(body.slice(cursor));
+  return <>{parts}</>;
+}
+
 function Entry({ task, item, canResolve }: { task: HistoryTask; item: HistoryItem; canResolve: boolean }) {
   const statuses = useStatusCatalog();
   const taskId = task.id;
@@ -145,7 +184,9 @@ function Entry({ task, item, canResolve }: { task: HistoryTask; item: HistoryIte
             data-comment={item.id}
             data-comment-state={resolved ? "resolved" : waitingFor.length > 0 ? "waiting" : "open"}
           >
-            <p className={cn("px-3 py-2 text-base break-words whitespace-pre-line", resolved && "text-muted-foreground")}>{item.body}</p>
+            <p className={cn("px-3 py-2 text-base break-words whitespace-pre-line", resolved && "text-muted-foreground")}>
+              <CommentBody body={item.body ?? ""} item={item} />
+            </p>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-inherit px-3 py-1.5 text-[13px]">
               <span className="flex min-w-0 flex-wrap items-center gap-2">
                 {resolved ? (
