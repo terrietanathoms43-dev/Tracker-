@@ -36,6 +36,7 @@ const PREFERENCE: Record<NotificationKind, keyof Preferences | null> = {
   proposal_decided: "emailProposal",
   commented: "emailComment",
   comment_resolved: "emailComment",
+  mentioned: "emailComment",
   goal_achieved: null,
   reopened: null,
   due_change_requested: "emailApproval",

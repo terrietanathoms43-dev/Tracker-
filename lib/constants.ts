@@ -195,6 +195,8 @@ export const NOTIFICATION_KINDS = [
   "proposal_decided",
   "commented",
   "comment_resolved",
+  /** Tagged in a comment on a task; the task sits in their Needs attention while the comment is open. */
+  "mentioned",
   "goal_achieved",
   /** A completed task is in progress again: a comment on it opened again when the task made from it was reopened (2026-11-11 log). */
   "reopened",

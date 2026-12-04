@@ -25,6 +25,8 @@ export type HistoryRow = {
   resolved_by_name: string | null;
   /** Comments: the live tasks made from it, oldest first (null when there are none, and on every other row). */
   linked?: { id: string; title: string; status: string }[] | null;
+  /** Comments: the members tagged in it (null when there are none, and on every other row). */
+  mentions?: { id: string; name: string | null; email: string | null; image: string | null }[] | null;
   actor_id: string;
   actor_name: string | null;
   actor_email: string | null;
@@ -235,6 +237,7 @@ export function phraseHistory(row: HistoryRow, timeZone: string, now: Date, stat
     blocker: row.blocker,
     resolved: row.type === "comment" && row.resolved_at ? { by: row.resolved_by_name ?? "someone", at: new Date(row.resolved_at).toISOString() } : null,
     tasks: row.type === "comment" ? (row.linked ?? []) : [],
+    mentions: row.type === "comment" ? (row.mentions ?? []) : [],
     at: at.toISOString(),
     day,
     dayLabel,

@@ -3,7 +3,7 @@ import "server-only";
 import { and, asc, desc, eq, gte, ilike, inArray, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db, type Tx } from "@/db";
-import { goals, projects, taskActivity, taskLinks, tasks, users } from "@/db/schema";
+import { goals, projects, taskActivity, taskLinks, tasks, taskUpdates, users } from "@/db/schema";
 import { DUE_SOON_DAYS, RECENTLY_FINISHED_DAYS, type ProposalStatus, type TaskPriority } from "@/lib/constants";
 import { assignmentOf } from "@/lib/dal/assignments";
 import { listWorkers } from "@/lib/dal/orgs";
@@ -31,6 +31,7 @@ import type {
   TaskListItem,
   TaskPage,
   TaskProgress,
+  TaggedComment,
   WorkloadRow,
 } from "@/lib/tasks/types";
 import { dayKey } from "@/lib/time";
@@ -690,6 +691,54 @@ export async function myWorkGroups(viewer: Viewer, today: string, options: MyWor
  */
 export async function myWorkTasks(viewer: Viewer, project = ""): Promise<TaskListItem[]> {
   return resumeOrder(await myWorkGroups(viewer, todayFor(viewer), { project }));
+}
+
+/**
+ * The open comments that tag the viewer, newest first — My Work's "Tagged in comments" section, which shows the
+ * comments themselves with enough of their task to know what each is about (the 2026-12-03 ticket: a dedicated
+ * group above Needs attention, replacing mentions-as-attention-reason). A resolved comment, or one on a task the
+ * viewer cannot see, drops out.
+ */
+export async function myWorkMentions(viewer: Viewer, project = ""): Promise<TaggedComment[]> {
+  const rows = await db
+    .select({
+      id: taskUpdates.id,
+      body: taskUpdates.body,
+      createdAt: taskUpdates.createdAt,
+      authorId: users.id,
+      authorName: users.name,
+      authorEmail: users.email,
+      authorImage: users.image,
+      taskId: tasks.id,
+      taskTitle: taskLabelSql,
+      taskStatus: tasks.status,
+      projectId: projects.id,
+      projectName: projects.name,
+    })
+    .from(taskUpdates)
+    .innerJoin(tasks, eq(tasks.id, taskUpdates.taskId))
+    .innerJoin(users, eq(users.id, taskUpdates.authorId))
+    .leftJoin(projects, eq(projects.id, tasks.projectId))
+    .where(
+      and(
+        eq(tasks.orgId, viewer.orgId),
+        or(visibleWork(viewer), localOnly(viewer)),
+        projectCondition(project),
+        eq(taskUpdates.kind, "comment"),
+        isNull(taskUpdates.resolvedAt),
+        sql`${viewer.userId} = any(${taskUpdates.mentions})`,
+      ),
+    )
+    .orderBy(desc(taskUpdates.createdAt))
+    .limit(50);
+  return rows.map((row) => ({
+    id: row.id,
+    body: row.body,
+    author: { id: row.authorId, name: row.authorName, email: row.authorEmail, image: row.authorImage },
+    at: row.createdAt.toISOString(),
+    task: { id: row.taskId, title: row.taskTitle, status: row.taskStatus },
+    project: row.projectId && row.projectName ? { id: row.projectId, name: row.projectName } : null,
+  }));
 }
 
 // --- projects, goals, counts, workload ---------------------------------------------------------------------

@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "cn";
-import { ArrowRight, CheckCircle2, Hourglass, ListPlus, RotateCcw } from "lucide-react";
+import { ArrowRight, AtSign, CheckCircle2, Hourglass, ListPlus, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useEffect, useState, useTransition } from "react";
 import { loadHistory, setCommentResolved } from "@/actions/tasks";
@@ -47,6 +47,8 @@ function MakeTaskButton({ task, item }: { task: HistoryTask; item: HistoryItem }
           description: `From a comment by ${nameOf(item.actor)} on “${task.title}” (/tasks/${task.id}):\n\n${item.body ?? ""}`,
           projectId: task.projectId ?? "",
           goalId: task.goalId ?? "",
+          // The people tagged in the comment start assigned to the task made from it.
+          assigneeIds: item.mentions.map((person) => person.id),
           sourceComment: { id: item.id, taskTitle: task.title },
         })
       }
@@ -145,15 +147,23 @@ function Entry({ task, item, canResolve }: { task: HistoryTask; item: HistoryIte
           >
             <p className={cn("px-3 py-2 text-base break-words whitespace-pre-line", resolved && "text-muted-foreground")}>{item.body}</p>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-inherit px-3 py-1.5 text-[13px]">
-              {resolved ? (
-                <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                  <CheckCircle2 className="size-3.5 text-status-green-dot" aria-hidden />
-                  Resolved by {item.resolved!.by}
-                  {item.tasks.length > 0 && item.tasks.every((made) => statusDef(statuses, made.status).closed) ? ` · ${item.tasks.length === 1 ? "its task was" : "its tasks were"} closed` : ""}
-                </span>
-              ) : (
-                <span className="font-medium text-status-amber-fg">Open comment</span>
-              )}
+              <span className="flex min-w-0 flex-wrap items-center gap-2">
+                {resolved ? (
+                  <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                    <CheckCircle2 className="size-3.5 text-status-green-dot" aria-hidden />
+                    Resolved by {item.resolved!.by}
+                    {item.tasks.length > 0 && item.tasks.every((made) => statusDef(statuses, made.status).closed) ? ` · ${item.tasks.length === 1 ? "its task was" : "its tasks were"} closed` : ""}
+                  </span>
+                ) : (
+                  <span className="font-medium text-status-amber-fg">Open comment</span>
+                )}
+                {item.mentions.length > 0 ? (
+                  <span className="inline-flex items-center gap-1 text-muted-foreground" data-comment-mentions>
+                    <AtSign className="size-3" aria-hidden />
+                    tagged {item.mentions.map((person) => nameOf(person)).join(", ")}
+                  </span>
+                ) : null}
+              </span>
               {item.tasks.length > 0 || canResolve || waitingFor.length > 0 ? (
                 <span className="flex min-w-0 flex-wrap items-center justify-end gap-1">
                   {item.tasks.map((made) => (

@@ -865,27 +865,34 @@ export async function setPolicyChecklistItem(input: z.input<typeof policyCheckSc
 
 // --- comments and evidence ----------------------------------------------------------------------------------------
 
-const commentSchema = z.object({ taskId: id, body: requiredText(1, LIMITS.comment, "Write a comment first.") });
+const commentSchema = z.object({ taskId: id, body: requiredText(1, LIMITS.comment, "Write a comment first."), mentionIds: idList });
 
-/** A comment joins the task's timeline (open until someone resolves it); the people on the task and its creator hear about it. */
+/**
+ * A comment joins the task's timeline (open until someone resolves it); the people on the task and its creator hear
+ * about it. Members tagged in it hear that they were tagged instead, and find the task in their Needs attention
+ * while the comment is open (the 2026-12-03 ticket).
+ */
 export async function addComment(input: z.input<typeof commentSchema>): Promise<ActionResult> {
   return runAction("tasks.comment", commentSchema, input, async (data) => {
     const viewer = await requireViewer();
     const now = new Date();
-    const notice = await db.transaction(async (tx) => {
+    const notices = await db.transaction(async (tx) => {
       const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
       if (locked === null) throw new GuardError("not_found");
       const { task, assignment, scope } = locked;
       if (!canUpdateProgress(viewer, scope)) throw new GuardError("forbidden");
-      await tx.insert(taskUpdates).values({ taskId: task.id, authorId: viewer.userId, kind: "comment", body: data.body, createdAt: now });
+      const mentions = await validateAssignment(tx, viewer.orgId, data.mentionIds, "Everyone tagged must be a member of this workspace.");
+      const [comment] = await tx.insert(taskUpdates).values({ taskId: task.id, authorId: viewer.userId, kind: "comment", body: data.body, mentions: mentions.length > 0 ? mentions : null, createdAt: now }).returning({ id: taskUpdates.id });
       await tx.update(tasks).set({ updatedAt: now }).where(eq(tasks.id, task.id));
       await recordActivity(tx, { orgId: viewer.orgId, taskId: task.id, actorId: viewer.userId }, [{ kind: "commented", after: { excerpt: data.body.slice(0, 200) } }], now);
-      const recipients = [...new Set([...assignment, task.createdBy])].filter((userId) => userId !== viewer.userId);
-      const out: Notice = { orgId: viewer.orgId, actorId: viewer.userId, recipients, kind: "commented", title: `New comment on ${noticeTask(task).title}`, body: data.body.slice(0, 200), href: taskHref(task.id) };
+      const out: Notice[] = [];
+      if (mentions.length > 0) out.push({ orgId: viewer.orgId, actorId: viewer.userId, recipients: mentions, kind: "mentioned", title: `Mentioned you on ${noticeTask(task).title}`, body: data.body.slice(0, 200), href: `${taskHref(task.id)}#comment-${comment.id}` });
+      const recipients = [...new Set([...assignment, task.createdBy])].filter((userId) => userId !== viewer.userId && !mentions.includes(userId));
+      out.push({ orgId: viewer.orgId, actorId: viewer.userId, recipients, kind: "commented", title: `New comment on ${noticeTask(task).title}`, body: data.body.slice(0, 200), href: `${taskHref(task.id)}#comment-${comment.id}` });
       return out;
     });
     log.info("tasks.commented", { orgId: viewer.orgId, taskId: data.taskId, by: viewer.userId });
-    await dispatch([notice]);
+    await dispatch(notices);
     refresh();
     return ok(undefined, "Comment added.");
   });
