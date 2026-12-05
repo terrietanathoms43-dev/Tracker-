@@ -65,6 +65,7 @@ export function ReportControls({
   project,
   since = false,
   cadence = null,
+  customSelected = false,
 }: {
   range: ReportRange;
   today: string;
@@ -73,9 +74,10 @@ export function ReportControls({
   since?: boolean;
   /** The Active scope's daily cadence when the address asks for one: the range is then worked out from today. */
   cadence?: ScopeCadence | null;
+  customSelected?: boolean;
 }) {
   const presets: readonly RangePreset[] = since ? SCOPE_PRESETS : RANGE_PRESETS;
-  const active = cadence === null ? matchingPreset(range, today, presets) : null;
+  const active = cadence === null && !customSelected ? matchingPreset(range, today, presets) : null;
   const preferred = useSyncExternalStore(subscribeToStorage, rememberedCadence, serverCadence);
   // A range neither a preset nor a cadence describes is a custom one: the pickers show at once so the dates can be
   // read and changed.
@@ -151,6 +153,7 @@ export function ReportControls({
         // Keyed by the range, so a new address resets the inputs to the range it chose.
         <Form key={`${range.from}:${range.to}`} action="/reports" scroll={false} className="grid w-full grid-cols-2 items-end gap-2 sm:flex sm:w-auto">
           <input type="hidden" name="cut" value={cut} />
+          <input type="hidden" name="custom" value="1" />
           {project ? <input type="hidden" name="project" value={project} /> : null}
           <div className="grid gap-1.5">
             <Label htmlFor="report-from" className="text-[13px] font-normal text-muted-foreground">
