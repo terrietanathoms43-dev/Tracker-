@@ -19,3 +19,4 @@ Additive schema change to workflow_policies: description (default empty), signof
 5. Detach one scope; other scopes still inherit. Existing tasks retain checks. Retire and restore; verify automatic reattachment is explicit.
 6. Confirm retired policies do not appear in new-task selectors or break recurring task completion.
 7. Confirm the existing task approval and comment workflows are unchanged.
+8. Apply additional policies on an existing top-level task, and repeat tasks/goals to confirm fresh checks and active policy attachments are carried forward.

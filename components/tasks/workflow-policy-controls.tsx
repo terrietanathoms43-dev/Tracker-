@@ -46,10 +46,11 @@ export function TaskPolicyControls({ taskId, policies, applied }: { taskId: stri
   const [selected, setSelected] = useState<string[]>([]);
   const [pending, startTransition] = useTransition();
   const available = policies.filter((p) => !applied.includes(p.id));
-  return <section className="grid min-w-0 gap-2 rounded-lg border bg-card p-3">
-    <h3 className="font-semibold">Reusable policies</h3>
+  return <section className="grid min-w-0 gap-2">
+    <p className="text-xs text-muted-foreground">Select reusable policies to add their required steps. Existing requirements remain in place.</p>
+    {!available.length ? <p className="text-sm text-muted-foreground">All available policies are already applied.</p> : null}
     {available.map((p) => <label key={p.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={selected.includes(p.id)} onChange={(e) => setSelected((old) => e.target.checked ? [...old, p.id] : old.filter((id) => id !== p.id))} />{p.name}</label>)}
-    {available.length ? <Button type="button" variant="outline" disabled={pending || !selected.length} onClick={() => startTransition(async () => { const result = await applyWorkflowPolicies({ taskId, policyIds: selected }); toastResult(result); if (result.ok) setSelected([]); })}>Apply selected policies</Button> : null}
+    {available.length ? <Button type="button" variant="outline" disabled={pending || !selected.some((id) => available.some((p) => p.id === id))} onClick={() => startTransition(async () => { const result = await applyWorkflowPolicies({ taskId, policyIds: selected.filter((id) => available.some((p) => p.id === id)) }); toastResult(result); if (result.ok) setSelected([]); })}>Apply selected policies</Button> : null}
     <Button type="button" variant="outline" disabled={pending} onClick={() => startTransition(async () => { toastResult(await applyWorkflowPolicies({ taskId, policyIds: [] })); })}>Synchronize inherited policies</Button>
   </section>;
 }

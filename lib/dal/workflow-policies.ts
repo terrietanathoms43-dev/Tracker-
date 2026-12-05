@@ -45,7 +45,7 @@ export async function materializePolicies(tx: Tx, orgId: string, taskId: string,
       }
       const [child] = await tx.insert(tasks).values({
         orgId, projectId: parent.projectId, goalId: parent.goalId, parentTaskId: parent.id,
-        title: item.label, description: "Required by " + item.policyName + ". Tick and sign on the parent task.",
+        title: item.label, description: "Required by " + item.policyName + ". Complete the configured verification on the parent task.",
         createdBy: parent.createdBy, priority: parent.priority,
         workflowPolicyId: item.policyId, workflowPolicyTemplateId: item.policyTemplateId,
         workflowPolicyName: item.policyName, workflowPolicyChecklistItemId: item.id,

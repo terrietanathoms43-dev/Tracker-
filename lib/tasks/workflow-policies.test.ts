@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addPolicySnapshots, resolvePolicyApplications, type WorkflowPolicy, type PolicyAttachment } from "./workflow-policies";
+import { addPolicySnapshots, directPolicyIds, resolvePolicyApplications, type WorkflowPolicy, type PolicyAttachment } from "./workflow-policies";
 import { policiesAreComplete, policyItemComplete, resetPolicyChecklist } from "./policy-checklist";
 
 const policy: WorkflowPolicy = { id: "p1", orgId: "o1", name: "Deployment", ownerKind: "project", ownerId: "project1", templates: [{ id: "t1", label: "Test" }, { id: "t2", label: "Deploy" }] };
@@ -12,6 +12,10 @@ describe("workflow policy application", () => {
     expect(a).toHaveLength(1);
     expect(a[0].sources).toHaveLength(4);
     expect(addPolicySnapshots([], a, ids())).toHaveLength(2);
+  });
+  it("carries forward direct task policies once and excludes inherited-only policies", () => {
+    const base = { id: "1", label: "Step", checkedAt: null, checkedBy: null };
+    expect(directPolicyIds([{ ...base, policyId: "manual", policySources: [{ kind: "task", id: "t1" }] }, { ...base, policyId: "manual", policySources: [{ kind: "task", id: "t1" }] }, { ...base, policyId: "automatic", policySources: [{ kind: "goal", id: "g1" }] }])).toEqual(["manual"]);
   });
   it("does not materialize retired or detached definitions on new tasks", () => {
     expect(resolvePolicyApplications([{ ...policy, retiredAt: new Date() }], [attach("project", "project1")], placement)).toEqual([]);

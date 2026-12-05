@@ -22,6 +22,11 @@ export type PolicyAttachment = {
   scopeKind: PolicyScopeKind;
   scopeId: string;
 };
+/** Direct task attachments are carried forward only when a task is repeated, not inherited scope snapshots. */
+export function directPolicyIds(items: readonly TaskPolicyItem[]): string[] {
+  return [...new Set(items.flatMap((item) => item.policyId && item.policySources?.some((source) => source.kind === "task") ? [item.policyId] : []))];
+}
+
 export type PolicyPlacement = {
   orgId: string;
   projectId: string | null;

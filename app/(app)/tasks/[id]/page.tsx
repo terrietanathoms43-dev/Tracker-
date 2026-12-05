@@ -9,6 +9,8 @@ import { TaskHistory } from "@/components/tasks/detail/task-history";
 import { EditLock } from "@/components/tasks/detail/edit-lock";
 import { TaskOverview, TaskSidebar } from "@/components/tasks/detail/task-overview";
 import { UpstreamCard } from "@/components/tasks/detail/upstream-card";
+import { TaskPolicyControls } from "@/components/tasks/workflow-policy-controls";
+import { listWorkflowPolicies } from "@/lib/dal/workflow-policies";
 import { CurrentTask } from "@/components/tasks/task-actions";
 import { db } from "@/db";
 import { chainForPlacement } from "@/lib/approvals/chain";
@@ -42,8 +44,7 @@ export const metadata: Metadata = { title: "Task" };
  * then status, assignees and priority), one card with the strip for a state that needs someone, the description,
  * the supporting facts in small type, the evidence and where the work stopped; the comment it was made from; then
  * comments and history. After them come its sub-tasks, the tasks it is grouped with and the viewer's own drafts
- * attached to it (private to them, 2026-11-11 log). The task page has no policy card (2026-11-30): policies are
- * attached on the workspace, project and goal, and their steps show as the task's checklist in the card above. A local task is found only by its maker
+ * attached to it (private to them, 2026-11-11 log). Policy steps show in the task checklist; authorized editors may apply additional reusable policies through a compact disclosure. A local task is found only by its maker
  * (lib/permissions.ts canReadTask).
  */
 export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
@@ -151,6 +152,8 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
     : null;
 
   const status = statusDef(viewer.statuses, detail.status);
+  const canApplyPolicies = abilities.edit && worker && detail.parent === null && !status.closed && status.kind !== "awaiting_approval" && !codeRedFrozen(detail, viewer);
+  const policyOptions = canApplyPolicies ? await listWorkflowPolicies(viewer.orgId) : [];
   const canGroup = !lockedOut && canGroupTask(viewer, scope) && detail.parent === null && !detail.goalCloser;
   return (
     // min-w-0 all the way down: no column is ever wider than the page gives it, whatever a card holds.
@@ -164,6 +167,7 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
         <div className="min-w-0">
           <TaskHeader detail={detail} abilities={abilities} today={today} updateContext={updateContext} subTaskIds={subTasks === null ? null : subTasks.map((item) => item.id)} works={allowed.progress} canFlagCodeRed={canManagePlanning(viewer)} />
           <TaskOverview detail={detail} links={links} removableLinks={removableLinks} abilities={abilities} statuses={viewer.statuses} localChain={localChain} timeZone={viewer.timezone} now={now} />
+          {canApplyPolicies && policyOptions.length > 0 ? <details className="mt-3 rounded-lg border bg-card p-3"><summary className="cursor-pointer text-sm font-medium">Apply additional policies</summary><div className="mt-2"><TaskPolicyControls taskId={detail.id} policies={policyOptions.map(({ id, name }) => ({ id, name }))} applied={[...new Set(detail.policyChecklist.flatMap((item) => item.policyId ? [item.policyId] : []))]} /></div></details> : null}
         </div>
         <aside aria-label="Task details" className="grid min-w-0 content-start gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:pt-8" data-task-sidebar>
           <TaskSidebar

@@ -57,6 +57,7 @@ import { commentWaitsMessage } from "@/lib/tasks/comment-tasks";
 import { parseFilters } from "@/lib/tasks/filters";
 import { isClosedStatusKey, reopenTarget, requiresEditToEnter, statusDef, statusLabel, statusOf, statusToast, statusWord, type StatusCatalog, type TaskStatusDef } from "@/lib/statuses";
 import { asksReason, MERGE_NEEDS_PARENT, planTransition, reasonPrompt, SUMMARY_REQUIRED, type ActivityDraft, type TransitionInput, type TransitionVia } from "@/lib/tasks/transitions";
+import { directPolicyIds } from "@/lib/tasks/workflow-policies";
 import { createPolicyChecklist, requiresPolicySignature } from "@/lib/tasks/policy-checklist";
 import { HISTORY_FILTERS, type HistoryPage, type TaskFormOptions, type TaskListItem, type TaskPage, type UpdateContext } from "@/lib/tasks/types";
 import { dayKey, formatDay } from "@/lib/time";
@@ -216,7 +217,7 @@ async function spawnNextOccurrence(tx: Tx, viewer: Viewer, task: LockedTask, ass
     })
     .returning({ id: tasks.id });
   await applyAssignment(tx, created.id, viewer.userId, [], assignment, now);
-  await attachTaskPolicies(tx, viewer.orgId, created.id, [...new Set(task.policyChecklist.flatMap((item) => item.policyId && item.policySources?.some((source) => source.kind === "task") ? [item.policyId] : []))], viewer.userId, now, true);
+  await attachTaskPolicies(tx, viewer.orgId, created.id, directPolicyIds(task.policyChecklist), viewer.userId, now, true);
   await recordActivity(
     tx,
     { orgId: viewer.orgId, taskId: created.id, actorId: viewer.userId },

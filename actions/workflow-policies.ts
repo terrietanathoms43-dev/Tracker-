@@ -6,10 +6,11 @@ import { z } from "zod";
 import { db } from "@/db";
 import { goals, projects, workflowPolicies, workflowPolicyAttachments } from "@/db/schema";
 import { GuardError, ok, runAction } from "@/lib/action-result";
-import { canEditTask, canManagePlanning, isAdmin } from "@/lib/permissions";
+import { canEditTask, canManagePlanning, isAdmin, isWorker } from "@/lib/permissions";
 import { lockTask } from "@/lib/dal/tasks";
 import { assertNotEditLocked } from "@/lib/dal/edit-locks";
 import { attachTaskPolicies, materializePolicies, materializeScopePolicies } from "@/lib/dal/workflow-policies";
+import { codeRedFrozen } from "@/lib/tasks/code-red";
 import { statusDef } from "@/lib/statuses";
 import { requireViewer } from "@/lib/viewer";
 import { POLICY_SIGNOFFS } from "@/lib/tasks/workflow-policies";
@@ -67,7 +68,9 @@ export async function applyWorkflowPolicies(input: z.input<typeof applySchema>) 
       // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
       await assertNotEditLocked(tx, viewer, data.taskId);
       if (!locked) throw new GuardError("not_found");
-      if (!canEditTask(viewer, locked.scope)) throw new GuardError("forbidden");
+      if (!isWorker(viewer) || !canEditTask(viewer, locked.scope)) throw new GuardError("forbidden");
+      if (locked.task.parentTaskId !== null) throw new GuardError("conflict", "Apply reusable policies on the top-level task.");
+      if (codeRedFrozen(locked.task, viewer)) throw new GuardError("conflict", "This task is frozen during code red.");
       const status = statusDef(viewer.statuses, locked.task.status);
       if (status.closed || status.kind === "awaiting_approval") throw new GuardError("conflict", "Reopen or send back the task before applying policies.");
       if (data.policyIds.length) await attachTaskPolicies(tx, viewer.orgId, data.taskId, data.policyIds, viewer.userId, new Date());
@@ -89,7 +92,7 @@ export async function updateWorkflowPolicy(input: z.input<typeof updateSchema>) 
     await validateScope(viewer, owner);
     await db.transaction(async (tx) => {
       const [policy] = await tx.select().from(workflowPolicies).where(and(eq(workflowPolicies.orgId, viewer.orgId), eq(workflowPolicies.id, data.policyId))).for("update");
-      if (!policy) throw new GuardError("not_found");
+      if (!policy || policy.retiredAt) throw new GuardError("not_found", "Restore this policy before editing it.");
       const remaining = [...policy.templates];
       const templates = data.labels.map((label) => {
         const index = remaining.findIndex((item) => item.label === label);
