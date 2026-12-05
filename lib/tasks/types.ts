@@ -127,8 +127,8 @@ export type CreateDefaults = {
   /** A sub-task: made attached to this task, in its project and goal (2026-11-08 log). */
   parentId?: string;
   /**
-   * "Make a task" on a comment (2026-11-11 log): the task is linked to the comment, which then waits for it. A link,
-   * not a sub-task: the project and goal start as the comment's task's and can be changed. `taskTitle` names the task
+   * A comment sub-task belongs to the task the comment is on; its project and goal are inherited.
+   * `taskTitle` names the task
    * the comment is on, for the form's hint.
    */
   sourceComment?: { id: string; taskTitle: string };

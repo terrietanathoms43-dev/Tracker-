@@ -1,6 +1,6 @@
 import type { StatusKind } from "@/lib/statuses";
 
-// A task made from a comment (docs/PLAN.md, 2026-11-11 log): a link, not a sub-task. The comment cannot be resolved
+// A new task made from a comment is attached under its source task and linked to the comment. The comment cannot be resolved
 // by hand while a live task made from it is open; it resolves itself when the last of them is closed (completed,
 // rejected, cancelled or merged), and opens again when one is reopened, which puts the task it is on back
 // to In progress when that one was completed. The task the comment is on waits for its open comments as it always
@@ -40,9 +40,25 @@ export function reopenedBecause(title: string): string {
   return `A comment on it is open again: “${title}”, the task made from that comment, was reopened.`;
 }
 
+/** The server derives the parent from the source comment, never from editable placement fields. */
+export function commentSubtaskParentId(sourceTaskId: string | null, requestedParentId: string): string | null {
+  if (sourceTaskId !== null && requestedParentId !== "" && requestedParentId !== sourceTaskId) return null;
+  return sourceTaskId ?? requestedParentId;
+}
+
+/** Keep the existing one-level subtask model and require a live, editable, open parent. */
+export function commentSubtaskBlockedReason(input: { editable: boolean; live: boolean; nested: boolean; closed: boolean; locked: boolean; frozen: boolean }): string | null {
+  if (!input.live || !input.editable) return "You need permission to edit the live parent task to create a sub-task from its comment.";
+  if (input.nested) return "This task is already a sub-task. TrackWise supports one level of sub-tasks.";
+  if (input.closed) return "Reopen the parent task before creating a sub-task from its comment.";
+  if (input.locked) return "Someone else is editing the parent task. Try again after they finish.";
+  if (input.frozen) return "The parent task is frozen during code red.";
+  return null;
+}
+
 /** What the New task form says when the task is being made from a comment. */
 export function fromCommentHint(parentTitle: string): string {
-  return `Made from a comment on “${parentTitle}”: the comment stays open until this task is closed, then resolves itself.`;
+  return `A sub-task of “${parentTitle}”, linked to its source comment. The comment stays open until all live tasks made from it are closed.`;
 }
 
 /** The title a comment becomes: its first line that says something, cut to `max` characters. */

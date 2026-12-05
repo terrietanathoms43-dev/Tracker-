@@ -26,6 +26,7 @@ import { canApproveTask, canEditTask, canGroupTask, canManagePlanning, canReadTa
 import { describeRecurrence } from "@/lib/recurrence";
 import { statusDef } from "@/lib/statuses";
 import { defaultApproverFor } from "@/lib/tasks/approver";
+import { commentSubtaskBlockedReason } from "@/lib/tasks/comment-tasks";
 import { codeRedFrozen } from "@/lib/tasks/code-red";
 import { closerLabel } from "@/lib/tasks/closer";
 import { HISTORY_FILTER_COOKIE, parseHistoryFilter } from "@/lib/tasks/history-filter";
@@ -202,6 +203,7 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
               title: detail.title,
               projectId: detail.project?.id ?? null,
               goalId: detail.goal?.id ?? null,
+              commentSubtaskBlock: commentSubtaskBlockedReason({ editable: allowed.edit && allowed.progress, live, nested: detail.parent !== null, closed: status.closed, locked: lockedOut, frozen: codeRedFrozen(detail, viewer) }),
             }}
             initial={history}
             initialFilter={historyFilter}
