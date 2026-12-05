@@ -40,6 +40,7 @@ try {
   check(await openUpdateForm(browser),"Open child progress form");
   check(await browser.type("#progress-"+child.id,"Verified rollback."),"Enter progress");
   check(await browser.select("#status-"+child.id,"in_progress"),"Start child");
+  check(await browser.type("#next-"+child.id,"Finish rollback verification."),"Enter required next action");
   check(await browser.click("Save update",{exact:true}),"Save in-progress status");
   await until(readChildren,r=>r[0]?.status==="in_progress","Child did not start");
   check(await openUpdateForm(browser),"Open progress to complete child");
@@ -53,6 +54,7 @@ try {
   check(await openUpdateForm(browser),"Open child progress to reopen");
   check(await browser.type("#progress-"+child.id,"Additional verification required."),"Enter reopening progress");
   check(await browser.select("#status-"+child.id,"in_progress"),"Select In progress");
+  check(await browser.type("#next-"+child.id,"Verify the remaining evidence."),"Enter required reopening next action");
   check(await browser.click("Save update",{exact:true}),"Reopen child");
   await until(readChildren,r=>r[0]?.status==="in_progress","Child did not reopen");
   await until(readComment,r=>r?.resolved_at===null,"Source comment did not reopen");
