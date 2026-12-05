@@ -586,6 +586,10 @@ export async function editTask(input: z.input<typeof editSchema>): Promise<Actio
         const before = task.recurrence ?? null;
         if (sameRecurrence(before, data.value)) return false;
         if (data.value !== null && task.goalCloser) throw new GuardError("forbidden", closerRepeatMessage(task.goalTitle));
+        if (data.value !== null && task.sourceCommentId !== null && task.parentTaskId !== null) {
+          const source = await findSourceComment(tx, viewer.orgId, task.sourceCommentId);
+          if (source?.taskId === task.parentTaskId) throw new GuardError("forbidden", "Comment sub-tasks cannot repeat independently of their source comment.");
+        }
         if (data.value !== null && task.dueDate === null) throw new GuardError("forbidden", "Set a due date first: a repeating task counts from its first due day.");
         patch = { recurrence: data.value, seriesId: data.value === null ? task.seriesId : (task.seriesId ?? task.id) };
         draft = { kind: "edited", before: { recurrence: before ? describeRecurrence(before, task.dueDate) : null }, after: { recurrence: data.value ? describeRecurrence(data.value, task.dueDate) : null } };
