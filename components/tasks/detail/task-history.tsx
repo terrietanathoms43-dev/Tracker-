@@ -23,8 +23,8 @@ import { CommentForm } from "./comment-form";
 // Comments and history on the task page, newest first, 20 at a time. A comment is open until someone resolves
 // it, and a task with an open comment can't be completed (docs/PLAN.md, 2026-10-30 log). "Make a task" on a
 // comment (2026-11-07 log) opens the New task form with the comment as the task: its first line as the title,
-// the whole of it quoted in the description with a link back here, in this task's project and goal (both can be
-// changed). Since 2026-11-11 the two stay linked (a link, not a sub-task): the comment carries a chip for each task
+// the whole of it quoted in the description with a link back here, in the source task’s project and goal (neither can be
+// changed). New comment tasks are attached as sub-tasks of their source; the comment carries a chip for each task
 // made from it, waits for them (no Resolve while one is open) and resolves itself when the last is closed;
 // reopening one opens the comment again. "Make a task" stays, for a second task from the same comment.
 
@@ -34,6 +34,7 @@ export type HistoryTask = {
   title: string;
   projectId: string | null;
   goalId: string | null;
+  commentSubtaskBlock: string | null;
 };
 
 /** "Make a task" on one open comment: the New task dialog, prefilled from the comment and linked to it. */
@@ -45,22 +46,23 @@ function MakeTaskButton({ task, item }: { task: HistoryTask; item: HistoryItem }
       size="sm"
       variant="ghost"
       className="h-7 shrink-0 text-[13px] text-muted-foreground"
-      aria-label={`Make a task from the comment by ${nameOf(item.actor)}`}
+      aria-label={`Create sub-task from the comment by ${nameOf(item.actor)}`}
       data-make-task
       onClick={() =>
         openCreate({
           title: titleFromComment(item.body ?? "", LIMITS.taskTitle),
           description: `From a comment by ${nameOf(item.actor)} on “${task.title}” (/tasks/${task.id}):\n\n${item.body ?? ""}`,
+          parentId: task.id,
           projectId: task.projectId ?? "",
           goalId: task.goalId ?? "",
           // The people tagged in the comment start assigned to the task made from it.
-          assigneeIds: item.mentions.map((person) => person.id),
+          assigneeIds: item.mentions.length ? item.mentions.map((person) => person.id) : undefined,
           sourceComment: { id: item.id, taskTitle: task.title },
         })
       }
     >
       <ListPlus aria-hidden />
-      Make a task
+      Create sub-task
     </Button>
   );
 }
@@ -253,7 +255,7 @@ function Entry({ task, item, canResolve }: { task: HistoryTask; item: HistoryIte
                   {item.tasks.map((made) => (
                     <MadeTaskChip key={made.id} made={made} />
                   ))}
-                  {canResolve && !resolved ? <MakeTaskButton task={task} item={item} /> : null}
+                  {canResolve && !resolved ? task.commentSubtaskBlock === null ? <MakeTaskButton task={task} item={item} /> : <span className="text-xs text-muted-foreground" title={task.commentSubtaskBlock}>{task.commentSubtaskBlock}</span> : null}
                   {waitingFor.length > 0 ? (
                     <span
                       className="inline-flex h-7 min-w-0 items-center gap-1.5 px-1.5 font-medium text-status-amber-fg"
