@@ -8,7 +8,7 @@ on:
       - 'components/**'
       - 'lib/**'
       - 'db/**'
-      - 'scripts/test-comment-browser.mjs'
+      - 'scripts/test-comment-subtask-browser.mjs'
       - '.github/workflows/comment-subtask-regression.yml'
 permissions:
   contents: read
@@ -57,7 +57,7 @@ jobs:
           cat /tmp/comment-ci-server.log
           exit 1
       - name: Authenticated comment sub-task browser test
-        run: node scripts/test-comment-browser.mjs
+        run: node scripts/test-comment-subtask-browser.mjs
       - name: Server diagnostics
         if: failure()
         run: cat /tmp/comment-ci-server.log || true
