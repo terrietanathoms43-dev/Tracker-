@@ -20,3 +20,7 @@ Additive schema change to workflow_policies: description (default empty), signof
 6. Confirm retired policies do not appear in new-task selectors or break recurring task completion.
 7. Confirm the existing task approval and comment workflows are unchanged.
 8. Apply additional policies on an existing top-level task, and repeat tasks/goals to confirm fresh checks and active policy attachments are carried forward.
+
+## Automated browser smoke test
+
+The policy browser smoke test uses the existing test-login system, a local development server, and an explicitly disposable local PostgreSQL database named policy_ci. It refuses other databases. It exercises creation, manual application, generated-child synchronization, editing, retirement/restoration and workspace/role isolation. Run with POLICY_TEST_ISOLATED=1 after schema push, test seeding and starting the dev server. Never point this script at staging or production.

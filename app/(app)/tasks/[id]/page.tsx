@@ -167,7 +167,7 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
         <div className="min-w-0">
           <TaskHeader detail={detail} abilities={abilities} today={today} updateContext={updateContext} subTaskIds={subTasks === null ? null : subTasks.map((item) => item.id)} works={allowed.progress} canFlagCodeRed={canManagePlanning(viewer)} />
           <TaskOverview detail={detail} links={links} removableLinks={removableLinks} abilities={abilities} statuses={viewer.statuses} localChain={localChain} timeZone={viewer.timezone} now={now} />
-          {canApplyPolicies && policyOptions.length > 0 ? <details className="mt-3 rounded-lg border bg-card p-3"><summary className="cursor-pointer text-sm font-medium">Apply additional policies</summary><div className="mt-2"><TaskPolicyControls taskId={detail.id} policies={policyOptions.map(({ id, name }) => ({ id, name }))} applied={[...new Set(detail.policyChecklist.flatMap((item) => item.policyId ? [item.policyId] : []))]} /></div></details> : null}
+          {canApplyPolicies && policyOptions.length > 0 ? <details data-task-policy-apply className="mt-3 rounded-lg border bg-card p-3"><summary className="cursor-pointer text-sm font-medium">Apply additional policies</summary><div className="mt-2"><TaskPolicyControls taskId={detail.id} policies={policyOptions.map(({ id, name }) => ({ id, name }))} applied={[...new Set(detail.policyChecklist.flatMap((item) => item.policyId ? [item.policyId] : []))]} /></div></details> : null}
         </div>
         <aside aria-label="Task details" className="grid min-w-0 content-start gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:pt-8" data-task-sidebar>
           <TaskSidebar

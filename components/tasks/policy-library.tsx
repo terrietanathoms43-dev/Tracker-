@@ -21,13 +21,13 @@ function PolicyEditor({ policy }: { policy: Policy }) {
   const [signoff, setSignoff] = useState(policy.signoff);
   const [pending, startTransition] = useTransition();
   return (
-    <details className="mt-2">
+    <details data-policy-edit className="mt-2">
       <summary className="cursor-pointer text-sm font-medium">Edit reusable definition</summary>
       <div className="mt-3 grid gap-3">
-        <label className="grid gap-1 text-sm">Policy name<Input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} /></label>
-        <label className="grid gap-1 text-sm">Description<Textarea value={description} onChange={(e) => setDescription(e.target.value)} maxLength={1000} rows={2} /></label>
+        <label className="grid gap-1 text-sm">Policy name<Input data-policy-name value={name} onChange={(e) => setName(e.target.value)} maxLength={100} /></label>
+        <label className="grid gap-1 text-sm">Description<Textarea data-policy-description value={description} onChange={(e) => setDescription(e.target.value)} maxLength={1000} rows={2} /></label>
         <PolicySignoffField value={signoff} onChange={setSignoff} />
-        <label className="grid gap-1 text-sm">Required steps (one per line)<Textarea rows={5} value={labels} onChange={(e) => setLabels(e.target.value)} maxLength={4000} /></label>
+        <label className="grid gap-1 text-sm">Required steps (one per line)<Textarea data-policy-steps rows={5} value={labels} onChange={(e) => setLabels(e.target.value)} maxLength={4000} /></label>
         <p className="text-xs text-muted-foreground">Changes apply the next time this policy is applied. Existing task checklists and signatures stay unchanged.</p>
         <Button type="button" disabled={pending || !name.trim() || !labels.trim()} onClick={() => startTransition(async () => {
           toastResult(await updateWorkflowPolicy({ policyId: policy.id, name, description, signoff, labels: labels.split(/\r?\n/).map((s) => s.trim()).filter(Boolean) }));
@@ -60,12 +60,12 @@ export function PolicyLibrary({ scopes, policies, attachments }: { scopes: Scope
       <section className="grid gap-3">
         <h2 className="text-lg font-semibold">Policy library ({policies.length})</h2>
         <Input aria-label="Search policies" placeholder="Search policies or required steps" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showRetired} onChange={(e) => setShowRetired(e.target.checked)} />Show retired policies</label>
+        <label className="flex items-center gap-2 text-sm"><input data-show-retired type="checkbox" checked={showRetired} onChange={(e) => setShowRetired(e.target.checked)} />Show retired policies</label>
         {filtered.length === 0 ? <p className="rounded-lg border p-4 text-sm text-muted-foreground">{policies.length ? "No matching policies." : "No reusable policies yet. Create your first policy above."}</p> : null}
         {filtered.map((policy) => {
           const automatic = attachments.filter((a) => a.policyId === policy.id && a.scopeKind !== "task");
           const manualCount = attachments.filter((a) => a.policyId === policy.id && a.scopeKind === "task").length;
-          return <article key={policy.id} className="grid min-w-0 gap-3 rounded-lg border bg-card p-4">
+          return <article data-policy-definition={policy.id} key={policy.id} className="grid min-w-0 gap-3 rounded-lg border bg-card p-4">
             <div>
               <h3 className="break-words font-semibold">{policy.name}{policy.retired ? " (Retired)" : ""}</h3>
               {policy.description ? <p className="mt-1 whitespace-pre-wrap break-words text-sm">{policy.description}</p> : null}

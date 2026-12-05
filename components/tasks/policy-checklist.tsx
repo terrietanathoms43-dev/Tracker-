@@ -34,12 +34,13 @@ export function PolicyChecklist({ taskId, items, editable }: { taskId: string; i
           const checked = item.checkedAt !== null;
           const disabled = !editable || pendingId !== null;
           return (
-            <li key={item.id}>
+            <li key={item.id} data-policy-item={item.id}>
               <Button
                 type="button"
                 variant="ghost"
                 className="h-auto w-full justify-start gap-2 whitespace-normal px-2 py-2 text-left"
                 disabled={disabled}
+                data-policy-check
                 aria-pressed={checked}
                 onClick={() => toggle(item)}
               >
@@ -47,7 +48,7 @@ export function PolicyChecklist({ taskId, items, editable }: { taskId: string; i
                 <span className={checked ? "min-w-0 flex-1 text-muted-foreground line-through" : "min-w-0 flex-1"}>{item.label}{item.policyName ? <span className="block text-xs text-muted-foreground">{item.policyName} · {item.policySources?.map((source) => source.kind).join(", ")}</span> : null}</span>
                 {checked ? <span className="shrink-0 text-[11px] text-muted-foreground">Met</span> : null}
               </Button>
-              {requiresPolicySignature(item) && checked ? <div className="ml-8 flex flex-wrap items-center gap-2">{item.signedAt && item.signedBy ? <span className="text-xs text-muted-foreground">Signed {new Date(item.signedAt).toLocaleString()}</span> : <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => toggle(item, true)}>{item.policySignoff === "independent" ? "Independent sign-off" : "Sign requirement"}</Button>}</div> : null}
+              {requiresPolicySignature(item) && checked ? <div className="ml-8 flex flex-wrap items-center gap-2">{item.signedAt && item.signedBy ? <span className="text-xs text-muted-foreground">Signed {new Date(item.signedAt).toLocaleString()}</span> : <Button type="button" variant="outline" size="sm" data-policy-sign disabled={disabled} onClick={() => toggle(item, true)}>{item.policySignoff === "independent" ? "Independent sign-off" : "Sign requirement"}</Button>}</div> : null}
             </li>
           );
         })}
