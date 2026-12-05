@@ -800,3 +800,27 @@ export type TaskActivity = typeof taskActivity.$inferSelect;
 export type TaskDueChange = typeof taskDueChanges.$inferSelect;
 export type NotificationRow = typeof notifications.$inferSelect;
 export type NotificationPreferences = typeof notificationPreferences.$inferSelect;
+
+/**
+ * Who holds a task's edit access right now (2026-12-05): the first person able to change a task who opens its page
+ * holds it while the page stays open (lib/dal/edit-locks.ts; a heartbeat moves `expires_at` on, and leaving the
+ * page lets it go). While someone else holds it, every change to the task is refused on the server except comments,
+ * so two people never save over each other. A lock past `expires_at` is free for the next person.
+ */
+export const taskEditLocks = pgTable(
+  "task_edit_locks",
+  {
+    taskId: text("task_id")
+      .primaryKey()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    orgId: text("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    acquiredAt: tstz("acquired_at").notNull(),
+    expiresAt: tstz("expires_at").notNull(),
+  },
+  (t) => [index("task_edit_locks_org_idx").on(t.orgId)],
+);

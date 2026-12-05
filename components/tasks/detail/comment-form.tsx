@@ -50,7 +50,14 @@ export function CommentForm({ taskId }: { taskId: string }) {
         }}
       />
       <div className="flex items-start justify-between gap-3">
-        {error ? <p className="text-[13px] text-destructive">{error}</p> : <span />}
+        {error ? (
+          <p className="text-[13px] text-destructive">{error}</p>
+        ) : (
+          <p className="text-[12px] text-muted-foreground" data-comment-tip>
+            Press <kbd className="rounded border px-1 font-sans text-[11px]">Ctrl</kbd> + <kbd className="rounded border px-1 font-sans text-[11px]">Enter</kbd> to post. Markdown works: **bold**,
+            *italic*, `code`, lists and links.
+          </p>
+        )}
         <CharacterCounter value={body} max={LIMITS.comment} />
       </div>
       {body.trim() !== "" ? (

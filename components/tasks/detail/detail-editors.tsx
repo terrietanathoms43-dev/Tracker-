@@ -7,6 +7,7 @@ import { ChevronDown, Pencil } from "lucide-react";
 import { useState, useTransition } from "react";
 import { editTask, setAssignees } from "@/actions/tasks";
 import { CharacterCounter } from "@/components/character-counter";
+import { Markdown } from "@/components/markdown";
 import { GoalPicker } from "@/components/goals/goal-picker";
 import { NativeSelect } from "@/components/native-select";
 import { ProjectPicker, type ProjectPickerOption } from "@/components/projects/project-picker";
@@ -60,7 +61,8 @@ export function DescriptionEditor({ taskId, description, editable }: { taskId: s
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) event.currentTarget.form?.requestSubmit();
           }}
         />
-        <div className="flex justify-end">
+        <div className="flex items-start justify-between gap-3">
+          <p className="text-[12px] text-muted-foreground">Markdown works: **bold**, *italic*, `code`, lists, links.</p>
           <CharacterCounter value={value} max={LIMITS.taskDescription} />
         </div>
         <div className="flex justify-end gap-2">
@@ -78,7 +80,7 @@ export function DescriptionEditor({ taskId, description, editable }: { taskId: s
   return (
     <div className="flex items-start justify-between gap-3">
       {description ? (
-        <p className="min-w-0 text-base leading-relaxed whitespace-pre-line">{description}</p>
+        <Markdown text={description} className="text-base leading-relaxed" />
       ) : (
         <p className="text-base text-muted-foreground">{editable ? "No description. Add one if the title isn't enough." : "No description."}</p>
       )}
@@ -199,7 +201,19 @@ export function PickEditor({
 }
 
 /** The task's project, saved as it is picked (a goal from another project comes off, the server says). */
-export function ProjectEditor({ taskId, value, options, pinned, className = "w-full max-w-xs" }: { taskId: string; value: string; options: ProjectPickerOption[]; pinned: string[]; className?: string }) {
+export function ProjectEditor({
+  taskId,
+  value,
+  options,
+  pinned,
+  className = "w-full max-w-xs",
+}: {
+  taskId: string;
+  value: string;
+  options: ProjectPickerOption[];
+  pinned: string[];
+  className?: string;
+}) {
   const [pending, startTransition] = useTransition();
   return (
     <ProjectPicker
@@ -217,7 +231,21 @@ export function ProjectEditor({ taskId, value, options, pinned, className = "w-f
 }
 
 /** The task's goal, saved as it is picked; a goal puts the task in that goal's project. */
-export function GoalEditor({ taskId, value, goals, projects, projectId, className = "w-full max-w-xs" }: { taskId: string; value: string; goals: GoalOption[]; projects: { id: string; name: string }[]; projectId: string; className?: string }) {
+export function GoalEditor({
+  taskId,
+  value,
+  goals,
+  projects,
+  projectId,
+  className = "w-full max-w-xs",
+}: {
+  taskId: string;
+  value: string;
+  goals: GoalOption[];
+  projects: { id: string; name: string }[];
+  projectId: string;
+  className?: string;
+}) {
   const [pending, startTransition] = useTransition();
   return (
     <GoalPicker

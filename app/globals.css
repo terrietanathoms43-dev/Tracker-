@@ -30,7 +30,8 @@
    --muted-foreground: oklch(0.5 0 0);
    --accent: oklch(0.955 0 0);
    --accent-foreground: oklch(0.2 0 0);
-   --border: oklch(0.92 0 0);
+   --border: oklch(0.935 0 0); /* nudged lighter from 0.92 (2026-12-04) */
+   --card-border: var(--border);
    --input: oklch(0.9 0 0);
    --sidebar: oklch(0.982 0 0);
    --sidebar-foreground: oklch(0.2 0 0);
@@ -113,7 +114,8 @@
    --muted-foreground: oklch(0.7 0.005 260);
    --accent: oklch(0.25 0.005 260);
    --accent-foreground: oklch(0.95 0 0);
-   --border: oklch(0.28 0.005 260);
+   --border: oklch(0.31 0.005 260); /* nudged lighter from 0.28 (2026-12-04) */
+   --card-border: oklch(0.34 0.005 260); /* a window's outer edge, a step brighter so cards read cleanly on dark screens (2026-12-05) */
    --input: oklch(0.31 0.005 260);
    --sidebar: oklch(0.18 0.005 260);
    --sidebar-foreground: oklch(0.95 0 0);
@@ -176,6 +178,19 @@
 }
 
 @theme inline {
+   /* Home's Needs Attention / Recent Activity tabs (components/home/panel-tabs.tsx): the list coming in
+      floats up into place while it fades in, a moment after the old one starts to fade. */
+   --animate-home-tab-in: home-tab-in 420ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both;
+   @keyframes home-tab-in {
+      from {
+         opacity: 0;
+         transform: translateY(10px);
+      }
+      to {
+         opacity: 1;
+         transform: none;
+      }
+   }
    --font-sans: var(--font-dm-sans);
    --font-display: var(--font-plus-jakarta-sans);
    --font-mono: var(--font-geist-mono);
@@ -259,6 +274,18 @@
    body {
       @apply bg-background font-sans text-base text-foreground antialiased;
    }
+   /* Cards (every bordered bg-card surface) carry a 1px top inner highlight, as if lit from above, so they stand off
+      the background. Set through Tailwind's inset-shadow variable, so a card's own shadow-* or focus ring still
+      composes with it (utilities outrank this base layer and keep the variable in their box-shadow). */
+   /* A window's outer edge uses --card-border (brighter in dark mode); lines inside it (a tab row, row dividers) keep
+      --border. A card's own border-* utility still wins over this base rule. */
+   .bg-card.border {
+      border-color: var(--card-border);
+      --tw-inset-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
+      box-shadow:
+         var(--tw-inset-shadow), var(--tw-inset-ring-shadow, 0 0 #0000), var(--tw-ring-offset-shadow, 0 0 #0000),
+         var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow, 0 0 #0000);
+   }
    h1,
    h2,
    h3 {
@@ -298,5 +325,86 @@
    a {
       color: inherit !important;
       text-decoration: none !important;
+   }
+}
+
+/* Switching /home's tabs (components/home/tab-motion.tsx, components/home/view-tabs.tsx). The tab row glides between
+   its place under Overview's greeting and the top of the page; the greeting is pushed up off the top (or drops back
+   in); the tab being left shrinks a little and fades; the one arriving fades in as it slides up, a beat later. One
+   settling curve for all of it, so nothing stops dead. */
+::view-transition {
+   pointer-events: none;
+}
+/* The row rises (or drops) with an ease-in-out, so it is still close to where it was while the greeting fades; it is
+   painted over everything else in the transition, on the page's own background, so it covers the greeting it passes. */
+::view-transition-group(.home-tabs) {
+   animation-duration: 560ms;
+   animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+   z-index: 10;
+}
+::view-transition-old(.home-header-out) {
+   animation: home-header-out 300ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+::view-transition-new(.home-header-in) {
+   animation: home-header-in 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+::view-transition-old(.home-content-out) {
+   transform-origin: top center;
+   animation: home-content-out 260ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+::view-transition-new(.home-content-in) {
+   animation: home-content-in 480ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+}
+/* A tab streaming into the frame its switch showed (app/(app)/home/page.tsx): the frame's placeholders get out of the
+   way quickly, and the greeting fades in where its space was kept (the content itself uses home-content-in). */
+::view-transition-old(.home-placeholder-out) {
+   animation: home-placeholder-out 160ms ease-out both;
+}
+::view-transition-new(.home-arrive) {
+   animation: home-arrive 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes home-placeholder-out {
+   to {
+      opacity: 0;
+   }
+}
+@keyframes home-arrive {
+   from {
+      opacity: 0;
+   }
+}
+@keyframes home-header-out {
+   60% {
+      opacity: 0;
+   }
+   to {
+      opacity: 0;
+      transform: translateY(-60%);
+   }
+}
+@keyframes home-header-in {
+   from {
+      opacity: 0;
+      transform: translateY(-110%);
+   }
+}
+@keyframes home-content-out {
+   to {
+      opacity: 0;
+      transform: scale(0.97);
+   }
+}
+@keyframes home-content-in {
+   from {
+      opacity: 0;
+      transform: translateY(16px);
+   }
+}
+@media (prefers-reduced-motion: reduce) {
+   ::view-transition-old(*),
+   ::view-transition-new(*),
+   ::view-transition-group(*) {
+      animation-duration: 0s !important;
+      animation-delay: 0s !important;
    }
 }

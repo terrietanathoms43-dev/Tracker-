@@ -1,8 +1,8 @@
 "use client";
 
-import { CheckSquare, FolderInput, GitMerge, Group, ListChecks, Trash2, UserPlus, X } from "lucide-react";
+import { CheckCheck, CheckSquare, FolderInput, GitMerge, Group, ListChecks, Trash2, UserPlus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { createContext, use, useCallback, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import { createContext, use, useCallback, useLayoutEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 import { bulkAssign, bulkChangeStatus, bulkDelete, bulkMove } from "@/actions/tasks";
 import { Field } from "@/components/field";
@@ -43,6 +43,8 @@ type Selection = {
   register: (taskId: string) => () => void;
   shown: number;
   canDelete: boolean;
+  /** The task ticked last: the desktop bar sits beside its row. */
+  anchor: string | null;
 };
 
 const SelectionContext = createContext<Selection | null>(null);
@@ -63,7 +65,9 @@ export function SelectionProvider({ enabled = true, canDelete = false, bar = tru
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const mounted = useRef(new Set<string>());
   const [shown, setShown] = useState(0);
+  const [anchor, setAnchor] = useState<string | null>(null);
   const toggle = useCallback((taskId: string) => {
+    setAnchor(taskId);
     setSelected((current) => {
       const next = new Set(current);
       if (next.has(taskId)) next.delete(taskId);
@@ -88,7 +92,7 @@ export function SelectionProvider({ enabled = true, canDelete = false, bar = tru
       });
     };
   }, []);
-  const value = useMemo<Selection>(() => ({ selected, toggle, clear, selectAll, register, shown, canDelete }), [selected, toggle, clear, selectAll, register, shown, canDelete]);
+  const value = useMemo<Selection>(() => ({ selected, toggle, clear, selectAll, register, shown, canDelete, anchor }), [selected, toggle, clear, selectAll, register, shown, canDelete, anchor]);
   if (!enabled) return <>{children}</>;
   return (
     <SelectionContext value={value}>
@@ -101,8 +105,58 @@ export function SelectionProvider({ enabled = true, canDelete = false, bar = tru
 /** Statuses that need a reason, an approver or a summary: they go through the dialog, the rest run at once. */
 const needsDialog = (status: TaskStatusDef) => needsInput(status) || isClosedWithoutCompletion(status);
 
-/** The bar: count, Select all, the actions, Clear. Fixed above the phone's tabs, floating at the foot on a desktop. */
+/** Where the desktop bar sits: left of the list, its middle level with the anchor row's, kept inside the window. */
+const BAR_GAP = 12;
+const EDGE = 8;
+
+/**
+ * The bar: count, Select all, the actions, Clear. On a phone a strip fixed above the tabs; from `md` up (2026-12-05) a
+ * vertical toolbar that pops up at the left of the list, centred on the height of the task ticked last (or, once that
+ * one is unticked, the last still ticked), following it as the page scrolls. Placed by measuring the row and written
+ * straight to the element, so scrolling doesn't re-render the bar.
+ */
 function SelectionBar({ selection }: { selection: Selection }) {
+  const barRef = useRef<HTMLDivElement>(null);
+  const placedOnce = useRef(false);
+  const anchorId = selection.anchor !== null && selection.selected.has(selection.anchor) ? selection.anchor : ([...selection.selected].at(-1) ?? null);
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    if (!bar || anchorId === null) return;
+    const desktop = window.matchMedia("(min-width: 768px)");
+    const place = (glide: boolean) => {
+      if (!desktop.matches) {
+        bar.style.top = bar.style.left = bar.style.transition = "";
+        return;
+      }
+      const row = document.querySelector<HTMLElement>(`[data-task-row="${CSS.escape(anchorId)}"]`);
+      if (!row) return;
+      const rect = row.getBoundingClientRect();
+      const list = row.closest("ul")?.getBoundingClientRect() ?? rect;
+      const { offsetWidth: width, offsetHeight: height } = bar;
+      const left = Math.max(EDGE, list.left - width - BAR_GAP);
+      const top = Math.min(Math.max(EDGE, rect.top + rect.height / 2 - height / 2), window.innerHeight - height - EDGE);
+      bar.style.transition = glide && placedOnce.current ? "top 260ms cubic-bezier(0.22,1,0.36,1), left 260ms cubic-bezier(0.22,1,0.36,1)" : "none";
+      bar.style.left = `${left}px`;
+      bar.style.top = `${top}px`;
+      placedOnce.current = true;
+    };
+    place(true);
+    let frame = 0;
+    const follow = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => place(false));
+    };
+    window.addEventListener("scroll", follow, { capture: true, passive: true });
+    window.addEventListener("resize", follow);
+    desktop.addEventListener("change", follow);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", follow, { capture: true });
+      window.removeEventListener("resize", follow);
+      desktop.removeEventListener("change", follow);
+    };
+  }, [anchorId, selection.selected.size]);
+
   const statuses = useStatusCatalog();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -130,21 +184,29 @@ function SelectionBar({ selection }: { selection: Selection }) {
   return (
     <>
       <div
+        ref={barRef}
         role="region"
         aria-label={`${count} selected`}
         data-selection-bar
-        className="fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-40 flex flex-wrap items-center gap-1.5 rounded-xl border bg-card/95 px-3 py-2 shadow-lg backdrop-blur md:inset-x-auto md:bottom-6 md:left-1/2 md:-translate-x-1/2 md:flex-nowrap"
+        className="fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-40 flex flex-wrap items-center gap-1.5 rounded-xl border bg-card/95 px-3 py-2 shadow-lg backdrop-blur animate-in fade-in zoom-in-95 duration-200 md:inset-x-auto md:bottom-auto md:w-52 md:flex-col md:flex-nowrap md:items-stretch md:p-2 md:slide-in-from-left-2 md:[&>button]:justify-start"
       >
-        <span className="inline-flex items-center gap-1.5 pr-1 text-sm font-semibold whitespace-nowrap tabular-nums">
-          <CheckSquare className="size-4 text-primary" aria-hidden />
-          {count} selected
-        </span>
+        <div className="flex items-center gap-1.5 md:justify-between md:pl-1">
+          <span className="inline-flex items-center gap-1.5 pr-1 text-sm font-semibold whitespace-nowrap tabular-nums">
+            <CheckSquare className="size-4 text-primary" aria-hidden />
+            {count} selected
+          </span>
+          <Button variant="ghost" size="icon-sm" aria-label="Clear selection" onClick={selection.clear} disabled={pending} className="hidden md:inline-flex">
+            <X aria-hidden />
+          </Button>
+        </div>
         {selection.shown > count ? (
-          <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={selection.selectAll} disabled={pending}>
+          // A real button, outlined in the site's blue with its own icon, so it doesn't read as a caption to the count.
+          <Button variant="outline" size="sm" className="border-primary/40 text-primary hover:bg-primary/10 hover:text-primary" onClick={selection.selectAll} disabled={pending} data-select-all>
+            <CheckCheck aria-hidden />
             Select all {selection.shown}
           </Button>
         ) : null}
-        <span className="mx-1 hidden h-5 w-px bg-border md:block" aria-hidden />
+        <span className="mx-1 hidden h-px bg-border md:my-0.5 md:block" aria-hidden />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="outline" size="sm" disabled={pending} data-bulk-status>
@@ -152,7 +214,7 @@ function SelectionBar({ selection }: { selection: Selection }) {
               Set status
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-52">
+          <DropdownMenuContent align="start" side="right" className="w-52">
             {activeStatuses(statuses).map((status) => (
               <DropdownMenuItem
                 key={status.key}
@@ -191,7 +253,7 @@ function SelectionBar({ selection }: { selection: Selection }) {
             Delete
           </Button>
         ) : null}
-        <Button variant="ghost" size="icon-sm" aria-label="Clear selection" onClick={selection.clear} disabled={pending} className="ml-auto md:ml-1">
+        <Button variant="ghost" size="icon-sm" aria-label="Clear selection" onClick={selection.clear} disabled={pending} className="ml-auto md:hidden">
           <X aria-hidden />
         </Button>
       </div>

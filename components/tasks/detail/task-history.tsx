@@ -1,6 +1,7 @@
 "use client";
 
 import { cn } from "cn";
+import { Markdown } from "@/components/markdown";
 import { ArrowRight, CheckCircle2, Hourglass, ListPlus, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useEffect, useState, useTransition } from "react";
@@ -28,7 +29,12 @@ import { CommentForm } from "./comment-form";
 // reopening one opens the comment again. "Make a task" stays, for a second task from the same comment.
 
 /** Where the comments live, for the task the button makes. */
-export type HistoryTask = { id: string; title: string; projectId: string | null; goalId: string | null };
+export type HistoryTask = {
+  id: string;
+  title: string;
+  projectId: string | null;
+  goalId: string | null;
+};
 
 /** "Make a task" on one open comment: the New task dialog, prefilled from the comment and linked to it. */
 function MakeTaskButton({ task, item }: { task: HistoryTask; item: HistoryItem }) {
@@ -69,7 +75,18 @@ function ResolveButton({ taskId, item }: { taskId: string; item: HistoryItem }) 
       className={cn("h-7 shrink-0 text-[13px]", resolved && "text-muted-foreground")}
       disabled={pending}
       aria-label={`${resolved ? "Reopen" : "Resolve"} the comment by ${nameOf(item.actor)}`}
-      onClick={() => startTransition(async () => void toastResult(await setCommentResolved({ taskId, commentId: item.id, resolved: !resolved })))}
+      onClick={() =>
+        startTransition(
+          async () =>
+            void toastResult(
+              await setCommentResolved({
+                taskId,
+                commentId: item.id,
+                resolved: !resolved,
+              }),
+            ),
+        )
+      }
     >
       {resolved ? <RotateCcw aria-hidden /> : <CheckCircle2 aria-hidden />}
       {pending ? "Saving…" : resolved ? "Reopen" : "Resolve"}
@@ -124,7 +141,7 @@ function Entry({ task, item, canResolve }: { task: HistoryTask; item: HistoryIte
         ) : null}
         {item.type === "progress" ? (
           <div className="mt-1.5 grid gap-1 rounded-md bg-muted/60 px-3 py-2 text-base">
-            {item.body ? <p className="whitespace-pre-line">{item.body}</p> : null}
+            {item.body ? <Markdown text={item.body} /> : null}
             {item.nextAction ? (
               <p className="text-muted-foreground">
                 <span className="font-medium text-foreground/80">Next:</span> {item.nextAction}
@@ -143,7 +160,7 @@ function Entry({ task, item, canResolve }: { task: HistoryTask; item: HistoryIte
             data-comment={item.id}
             data-comment-state={resolved ? "resolved" : waitingFor.length > 0 ? "waiting" : "open"}
           >
-            <p className={cn("px-3 py-2 text-base break-words whitespace-pre-line", resolved && "text-muted-foreground")}>{item.body}</p>
+            <Markdown text={item.body ?? ""} className={cn("px-3 py-2 text-base", resolved && "text-muted-foreground")} />
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-inherit px-3 py-1.5 text-[13px]">
               {resolved ? (
                 <span className="inline-flex items-center gap-1.5 text-muted-foreground">
@@ -161,7 +178,11 @@ function Entry({ task, item, canResolve }: { task: HistoryTask; item: HistoryIte
                   ))}
                   {canResolve && !resolved ? <MakeTaskButton task={task} item={item} /> : null}
                   {waitingFor.length > 0 ? (
-                    <span className="inline-flex h-7 min-w-0 items-center gap-1.5 px-1.5 font-medium text-status-amber-fg" title={commentWaitsMessage(waitingFor.map((made) => made.title))} data-comment-waits>
+                    <span
+                      className="inline-flex h-7 min-w-0 items-center gap-1.5 px-1.5 font-medium text-status-amber-fg"
+                      title={commentWaitsMessage(waitingFor.map((made) => made.title))}
+                      data-comment-waits
+                    >
                       <Hourglass className="size-3.5 shrink-0" aria-hidden />
                       <span className="truncate">{waitsForLabel(waitingFor.map((made) => made.title))}</span>
                     </span>
@@ -218,7 +239,11 @@ export function TaskHistory({
   const [show, setShow] = useState<HistoryFilter>(initialFilter);
   // Pages beyond the first are keyed to the first page the server sent, and to the choice: after an action refreshes
   // the page, `initial` is a new object, so the list starts over from fresh data instead of keeping stale entries.
-  const [loaded, setLoaded] = useState<{ key: HistoryPage; show: HistoryFilter; pages: HistoryPage[] } | null>(null);
+  const [loaded, setLoaded] = useState<{
+    key: HistoryPage;
+    show: HistoryFilter;
+    pages: HistoryPage[];
+  } | null>(null);
   const [pending, startTransition] = useTransition();
   const current = loaded !== null && loaded.key === initial && loaded.show === show ? loaded.pages : null;
   // The view the server rendered starts from its page; any other choice waits for its own first page.
@@ -252,7 +277,12 @@ export function TaskHistory({
     startTransition(async () => {
       if (cursor === null) return;
       const result = await loadHistory({ taskId, cursor, show });
-      if (toastResult(result)) setLoaded({ key: initial, show, pages: [...(current ?? []), result.data] });
+      if (toastResult(result))
+        setLoaded({
+          key: initial,
+          show,
+          pages: [...(current ?? []), result.data],
+        });
     });
 
   return (

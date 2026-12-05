@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "cn";
-import { CalendarRange, Search, SlidersHorizontal, X } from "lucide-react";
+import { CalendarRange, Check, Columns3, ListFilter, Search, SlidersHorizontal, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { NativeSelect } from "@/components/native-select";
@@ -216,33 +216,43 @@ export function TaskToolbar({ filters, view, people, goals, today, statuses: cat
       </div>
 
       <div className={cn("gap-3", open ? "grid" : "hidden md:grid")}>
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Status">
-          {statuses.map((status) => {
-            const on = shown.some((each) => each.key === status.key);
-            return (
-              <button
-                key={status.key}
-                type="button"
-                aria-pressed={on}
-                onClick={() => toggleStatus(status.key)}
-                className={cn(
-                  "inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[13px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  on ? "border-foreground/20 bg-accent text-foreground" : "text-muted-foreground line-through decoration-muted-foreground/60 hover:bg-accent hover:text-foreground",
-                )}
-              >
-                <StatusIcon status={status} className={cn("size-3.5", !on && "opacity-50")} />
-                {status.label}
-              </button>
-            );
-          })}
-          {filters.status.length > 0 ? (
-            <button type="button" onClick={() => apply({ status: [] })} className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[13px] font-medium text-primary hover:bg-sidebar-accent">
-              <X className="size-3.5" aria-hidden />
-              All statuses
-            </button>
-          ) : null}
-        </div>
         <div className="flex flex-wrap items-center gap-2">
+          {/* Which statuses show, on the list and the board alike ("Phases", 2026-12-05): one menu in place of the row of
+              chips there used to be. On the board each is a column. */}
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button variant="outline" data-board-columns className={cn("h-9", half, "sm:w-auto", filters.status.length > 0 && "border-primary bg-sidebar-accent font-medium text-foreground")}>
+                {view === "board" ? <Columns3 aria-hidden /> : <ListFilter aria-hidden />}
+                Phases · {shown.length}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-64 p-1.5">
+              <div role="group" aria-label="Phases shown">
+                {statuses.map((status) => {
+                  const on = shown.some((each) => each.key === status.key);
+                  return (
+                    <button
+                      key={status.key}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => toggleStatus(status.key)}
+                      className="flex h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <StatusIcon status={status} className={cn("size-4", !on && "opacity-50")} />
+                      <span className={cn("min-w-0 flex-1 truncate", !on && "text-muted-foreground")}>{status.label}</span>
+                      {on ? <Check className="size-4 text-primary" aria-hidden /> : null}
+                    </button>
+                  );
+                })}
+              </div>
+              {filters.status.length > 0 ? (
+                <button type="button" onClick={() => apply({ status: [] })} className="mt-1 flex h-8 w-full items-center gap-1.5 rounded-md border-t px-2 text-[13px] font-medium text-primary hover:bg-sidebar-accent">
+                  <X className="size-3.5" aria-hidden />
+                  Show every phase
+                </button>
+              ) : null}
+            </PopoverContent>
+          </Popover>
           <NativeSelect aria-label="Assignee" className={cn(half, "sm:w-40", filters.assignee && ACTIVE)} value={filters.assignee} onChange={(event) => apply({ assignee: event.target.value })}>
             <option value="">Anyone</option>
             <option value="me">Assigned to me</option>

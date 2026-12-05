@@ -10,11 +10,24 @@ import { QuickAddTask } from "../quick-add-task";
 import { ADD_SUB_TASK_EVENT } from "../task-actions";
 
 // The small + beside Update progress on a task page (2026-11-30): the way to add a sub-task (2026-11-08 log). It opens
-// the add bar made for this task, with "Attach an existing task…" for work that already exists and belongs under it.
+// the add bar made for this task, under "Attach an existing task…" (at the top since 2026-12-05) for work that already exists and belongs under it.
 // The Sub-tasks section further down lists them; it has no add bar of its own. S, or "Add a sub-task" in the ⌘K
 // palette, opens it too (ADD_SUB_TASK_EVENT); the key is named in the button's tooltip, not beside it.
 
-export function AddSubTaskButton({ task, subTaskIds, today }: { task: { id: string; title: string; projectId: string | null; goalId: string | null }; subTaskIds: string[]; today: string }) {
+export function AddSubTaskButton({
+  task,
+  subTaskIds,
+  today,
+}: {
+  task: {
+    id: string;
+    title: string;
+    projectId: string | null;
+    goalId: string | null;
+  };
+  subTaskIds: string[];
+  today: string;
+}) {
   const [open, setOpen] = useState(false);
   const [attaching, setAttaching] = useState(false);
 
@@ -43,24 +56,34 @@ export function AddSubTaskButton({ task, subTaskIds, today }: { task: { id: stri
             <DialogTitle>Add a sub-task</DialogTitle>
             <DialogDescription className="break-words">It is attached to “{task.title}”, in its project and goal, and moves with it.</DialogDescription>
           </DialogHeader>
-          <div className="min-w-0">
-            <QuickAddTask today={today} defaults={{ parentId: task.id, projectId: task.projectId ?? "", goalId: task.goalId ?? "" }} />
+          {/* Attaching work that already exists comes first (2026-12-05), where it is seen before the add bar. */}
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full justify-start border-primary/40 text-primary hover:text-primary"
+            onClick={() => {
+              setOpen(false);
+              setAttaching(true);
+            }}
+            data-attach-existing
+          >
+            <GitMerge aria-hidden />
+            Attach an existing task…
+          </Button>
+          <div className="flex items-center gap-3 text-[12px] text-muted-foreground" aria-hidden>
+            <span className="h-px flex-1 bg-border" />
+            or make a new one
+            <span className="h-px flex-1 bg-border" />
           </div>
-          <div className="flex justify-start border-t pt-3">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="text-muted-foreground"
-              onClick={() => {
-                setOpen(false);
-                setAttaching(true);
+          <div className="min-w-0">
+            <QuickAddTask
+              today={today}
+              defaults={{
+                parentId: task.id,
+                projectId: task.projectId ?? "",
+                goalId: task.goalId ?? "",
               }}
-              data-attach-existing
-            >
-              <GitMerge aria-hidden />
-              Attach an existing task…
-            </Button>
+            />
           </div>
         </DialogContent>
       </Dialog>

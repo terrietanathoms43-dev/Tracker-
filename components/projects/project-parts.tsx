@@ -68,7 +68,7 @@ export function ProjectCard({ project, today }: { project: ProjectListItem; toda
           </>
         ) : null}
       </div>
-      <ProgressBar {...project.progress} className="mt-auto pt-4" />
+      <ProgressBar {...project.progress} tone="primary" className="mt-auto pt-4" />
     </li>
   );
 }

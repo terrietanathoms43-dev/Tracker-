@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "cn";
-import { Download } from "lucide-react";
+import { CalendarDays, Download } from "lucide-react";
 import Form from "next/form";
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
@@ -23,9 +23,10 @@ import { formatDay, weekdayName } from "@/lib/time";
 // `?cadence`, not dates, so a bookmark rolls forward; the browser remembers which of the two was used last.
 // Hidden when printing.
 
-const PILL = "inline-flex h-8 items-center rounded-md border px-2.5 text-[13px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring";
-const ON = "border-primary bg-primary text-primary-foreground";
-const OFF = "bg-background text-muted-foreground hover:bg-accent hover:text-foreground";
+// The presets sit in one segmented pill (2026-12-05): each a rounded option, the chosen one filled blue.
+const PILL = "inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const ON = "bg-primary text-primary-foreground shadow-sm";
+const OFF = "text-muted-foreground hover:bg-accent hover:text-foreground";
 
 /** Which daily cadence this browser used last: the Daily pill opens that one. Weekdays until one is chosen. */
 const CADENCE_KEY = "trackwise.scopeCadence";
@@ -83,7 +84,7 @@ export function ReportControls({
   const daily = cadence !== null && !custom;
   return (
     <div data-print-hide className="grid gap-3">
-      <nav aria-label="Date range" className="flex flex-wrap gap-1.5">
+      <nav aria-label="Date range" className="flex w-fit max-w-full flex-wrap gap-1 rounded-2xl border bg-card p-1 sm:rounded-full">
         {since ? (
           <Link
             href={reportHref("/reports", null, { cut, project, cadence: cadence ?? preferred })}
@@ -112,6 +113,7 @@ export function ReportControls({
           );
         })}
         <button type="button" aria-pressed={custom} onClick={() => setCustomOpen(true)} className={cn(PILL, custom ? ON : OFF)}>
+          <CalendarDays className="size-3.5 shrink-0" aria-hidden />
           Custom{active === null && cadence === null ? (since ? `: since ${formatDay(range.from, today)}` : `: ${formatDay(range.from, today)} – ${formatDay(range.to, today)}`) : ""}
         </button>
       </nav>

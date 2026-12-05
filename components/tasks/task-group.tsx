@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "cn";
-import { Group, MoreHorizontal, Pencil, Ungroup } from "lucide-react";
+import { ChevronDown, Group, MoreHorizontal, Pencil, Ungroup } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition, type MouseEventHandler, type ReactNode } from "react";
 import { dissolveGroup, groupTasks, renameGroup } from "@/actions/task-groups";
@@ -129,8 +129,11 @@ export function GroupMenu({ group, className }: { group: TaskGroupRef; className
   );
 }
 
-/** The strip along the top of a group's border: the mark, the name, how many are here, and the menu. */
-export function GroupHeading({ group, shown, readOnly = false, className }: { group: TaskGroupRef; shown: number; readOnly?: boolean; className?: string }) {
+/**
+ * The strip along the top of a group's border: the mark, the name, how many are here, and the menu. With `fold`, a
+ * chevron before the menu folds the group's rows away and back (a view choice only, so read-only lists get it too).
+ */
+export function GroupHeading({ group, shown, readOnly = false, fold, className }: { group: TaskGroupRef; shown: number; readOnly?: boolean; fold?: { folded: boolean; toggle: () => void }; className?: string }) {
   return (
     <div className={cn("flex items-center gap-2 border-b border-primary/20 bg-primary/[0.07] px-3 py-1 text-[13px] sm:px-4", className)} data-group-heading>
       <Group className="size-3.5 shrink-0 text-primary" aria-hidden />
@@ -140,7 +143,20 @@ export function GroupHeading({ group, shown, readOnly = false, className }: { gr
       <span className="shrink-0 text-muted-foreground tabular-nums" data-group-count>
         {describeGroupCount(shown, group.size)}
       </span>
-      {readOnly ? null : <GroupMenu group={group} className="-mr-1 ml-auto" />}
+      {fold ? (
+        <button
+          type="button"
+          aria-expanded={!fold.folded}
+          aria-label={`${fold.folded ? "Show" : "Hide"} the tasks of the group ${groupLabel(group)}`}
+          title={fold.folded ? "Show the group's tasks" : "Hide the group's tasks"}
+          onClick={fold.toggle}
+          className={cn("ml-auto grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring", readOnly && "-mr-1")}
+          data-group-fold
+        >
+          <ChevronDown className={cn("size-4 transition-transform duration-200", fold.folded && "-rotate-90")} aria-hidden />
+        </button>
+      ) : null}
+      {readOnly ? null : <GroupMenu group={group} className={cn("-mr-1", !fold && "ml-auto")} />}
     </div>
   );
 }
@@ -149,12 +165,17 @@ export function GroupHeading({ group, shown, readOnly = false, className }: { gr
  * A group's rows inside one border, as one item of a list of rows: put `TaskRow`s inside. The border is the point:
  * these tasks are on the same level and belong together.
  */
-export function TaskGroupBlock({ group, shown, readOnly = false, children }: { group: TaskGroupRef; shown: number; readOnly?: boolean; children: ReactNode }) {
+export function TaskGroupBlock({ group, shown, readOnly = false, fold, children }: { group: TaskGroupRef; shown: number; readOnly?: boolean; fold?: { folded: boolean; toggle: () => void }; children: ReactNode }) {
+  const folded = fold?.folded ?? false;
   return (
     <li className="p-1.5 sm:p-2" data-task-group={group.id} data-group-shown={shown}>
       <section aria-label={`Group: ${groupLabel(group)}, ${describeGroupCount(shown, group.size)}`} className="overflow-hidden rounded-lg border-2 border-primary/35 bg-primary/[0.025]">
-        <GroupHeading group={group} shown={shown} readOnly={readOnly} />
-        <ul className="divide-y divide-primary/15">{children}</ul>
+        <GroupHeading group={group} shown={shown} readOnly={readOnly} fold={fold} className={cn("transition-[border-color] duration-300", folded && "border-b-transparent")} />
+        {/* Folding glides: the rows' height goes to nothing (a 0fr grid row) and they fade, opening a little slower than
+            folding (450ms against 300ms); inert while folded. */}
+        <div className={cn("grid transition-[grid-template-rows,opacity] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none", folded ? "grid-rows-[0fr] opacity-0 duration-300" : "grid-rows-[1fr] duration-[450ms]")} inert={folded || undefined}>
+          <ul className="min-h-0 divide-y divide-primary/15 overflow-hidden">{children}</ul>
+        </div>
       </section>
     </li>
   );
