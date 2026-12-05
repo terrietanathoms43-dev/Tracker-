@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { Archive, CheckCircle2, ShieldCheck, Target } from "lucide-react";
+import { Archive, CheckCircle2, ShieldCheck, Siren, Target } from "lucide-react";
 import Link from "next/link";
 import { OwnerLabel, TargetLabel } from "@/components/goals/goal-parts";
 import { ProgressBar } from "@/components/goals/progress-bar";
@@ -43,6 +43,16 @@ export function ApprovalBadge({ className }: { className?: string }) {
   );
 }
 
+/** A small badge on projects under code red (2026-12-01 log); the strip at the top of the shell has the details. */
+export function CodeRedBadge({ className }: { className?: string }) {
+  return (
+    <span className={cn("inline-flex items-center gap-1 rounded-md bg-status-red-bg px-1.5 py-0.5 text-[12px] font-medium text-status-red-fg", className)}>
+      <Siren className="size-3" aria-hidden />
+      Code red
+    </span>
+  );
+}
+
 /** One project as a card: name (the whole card is the link), owner, goals, target, status and progress. */
 export function ProjectCard({ project, today }: { project: ProjectListItem; today: string }) {
   return (
@@ -60,6 +70,7 @@ export function ProjectCard({ project, today }: { project: ProjectListItem; toda
         <OwnerLabel owner={project.owner} />
         <span aria-hidden>·</span>
         <GoalCount count={project.goals} />
+        {project.codeRedMode !== null ? <CodeRedBadge /> : null}
         {project.requiresApproval ? <ApprovalBadge /> : null}
         {project.targetDate ? (
           <>

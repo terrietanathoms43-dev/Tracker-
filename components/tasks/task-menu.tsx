@@ -1,13 +1,13 @@
 "use client";
 
 import { cn } from "cn";
-import { ExternalLink, FolderPlus, GitMerge, Goal, Group, MoreHorizontal, NotebookPen, Send, Trash2, Ungroup, Unlink, Upload, UserPlus } from "lucide-react";
+import { ExternalLink, FolderPlus, GitMerge, Goal, Group, MoreHorizontal, NotebookPen, Send, Siren, Trash2, Ungroup, Unlink, Upload, UserPlus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 import { sendLocalTask } from "@/actions/proposals";
 import { ungroupTask } from "@/actions/task-groups";
-import { deleteTask, detachTask, editTask, getTaskFormOptions, setAssignees } from "@/actions/tasks";
+import { deleteTask, detachTask, editTask, getTaskFormOptions, setAssignees, setTaskCodeRed } from "@/actions/tasks";
 import { GoalPicker } from "@/components/goals/goal-picker";
 import { ProjectPicker } from "@/components/projects/project-picker";
 import { StatusIcon } from "@/components/status-badge";
@@ -211,6 +211,7 @@ export function TaskMenu({ task, className }: { task: TaskListItem; className?: 
   const [grouping, setGrouping] = useState(false);
   const detach = () => startTransition(async () => void toastResult(await detachTask({ taskId: task.id })));
   const ungroup = () => startTransition(async () => void toastResult(await ungroupTask({ taskId: task.id })));
+  const flagCodeRed = () => startTransition(async () => void toastResult(await setTaskCodeRed({ taskId: task.id, codeRed: !task.codeRed })));
 
   // The New-task form's pickers feed the sub-menus; fetched once, the first time the menu opens.
   const loadOptions = (open: boolean) => {
@@ -265,6 +266,12 @@ export function TaskMenu({ task, className }: { task: TaskListItem; className?: 
               </DropdownMenuSub>
               <DropdownMenuSeparator />
             </>
+          ) : null}
+          {task.canFlagCodeRed ? (
+            <DropdownMenuItem onSelect={flagCodeRed} data-menu-code-red>
+              <Siren />
+              {task.codeRed ? "Clear the code-red flag" : "Flag as code red"}
+            </DropdownMenuItem>
           ) : null}
           <DropdownMenuSub>
             <DropdownMenuSubTrigger className="gap-2">

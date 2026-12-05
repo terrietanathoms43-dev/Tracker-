@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "cn";
-import { ChevronDown, ClipboardCheck, CornerDownRight, GitMerge, Lock, MessageSquareText, Repeat, XCircle } from "lucide-react";
+import { ChevronDown, ClipboardCheck, CornerDownRight, GitMerge, Lock, MessageSquareText, Repeat, Siren, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { PriorityGlyph } from "@/components/priority-glyph";
@@ -12,6 +12,7 @@ import { PROPOSAL_STATUS_LABELS } from "@/lib/constants";
 import { endedWithoutCompletion, statusDef } from "@/lib/statuses";
 import { describeAssignees } from "@/lib/tasks/assignees";
 import { taskLabel } from "@/lib/tasks/closer";
+import { codeRedDimmed } from "@/lib/tasks/code-red";
 import { groupLabel } from "@/lib/tasks/groups";
 import { describeSubTasks } from "@/lib/tasks/sub-tasks";
 import type { TaskListItem } from "@/lib/tasks/types";
@@ -93,10 +94,14 @@ export function TaskRow({
   if (open && !everOpened) setEverOpened(true);
   const { handlers, swallowClick } = useLongPress(() => setSheetOpen(true));
   const { openTransition } = useTaskActions();
-  const canOpenCompletion = !readOnly && (task.proposal === null || task.proposal === "approved") && (statusDef(statuses, task.status).kind === "open" || statusDef(statuses, task.status).kind === "in_progress");
+  // Code red (2026-12-01 log): unflagged work in a code-red project greys out; `frozen` (strict, for this viewer)
+  // drops the row's actions like readOnly — the row still opens for reading.
+  const actionsOff = readOnly || task.frozen;
+  const dimmed = codeRedDimmed(task);
+  const canOpenCompletion = !actionsOff && (task.proposal === null || task.proposal === "approved") && (statusDef(statuses, task.status).kind === "open" || statusDef(statuses, task.status).kind === "in_progress");
   // Ticking rows (docs/PLAN.md, 2026-11-04 log): only where the page put a selection around its lists.
   const selection = useTaskSelection();
-  const selectable = selection !== null && !readOnly;
+  const selectable = selection !== null && !actionsOff;
   const selected = selectable && selection.selected.has(task.id);
   const register = selectable ? selection.register : null;
   useEffect(() => register?.(task.id), [register, task.id]);
@@ -117,7 +122,7 @@ export function TaskRow({
         // Opening is a little slower than folding (450ms against 300ms), so the rows coming back can be followed.
         "group relative grid transition-[grid-template-rows,opacity] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
         folded ? "grid-rows-[0fr] border-b-0! opacity-0 duration-300" : "grid-rows-[1fr] duration-[450ms]",
-        selected && "bg-sidebar-accent/50", task.proposal === "pending" && "bg-status-amber-bg/40", task.proposal === "declined" && "bg-status-red-bg/30", local && "bg-muted/40")}
+        selected && "bg-sidebar-accent/50", task.proposal === "pending" && "bg-status-amber-bg/40", task.proposal === "declined" && "bg-status-red-bg/30", local && "bg-muted/40", !folded && dimmed && "opacity-55")}
       {...handlers}
       data-task-row={task.id}
       data-expanded={open || undefined}
@@ -176,6 +181,12 @@ export function TaskRow({
           >
             {task.title}
           </Link>
+          {task.codeRed ? (
+            <span className="inline-flex h-5 shrink-0 items-center gap-1 rounded-md bg-status-red-bg px-1.5 text-[11px] font-medium text-status-red-fg" title="Flagged as the critical work while its project is under code red" data-code-red-chip>
+              <Siren className="size-3" aria-hidden />
+              <span className="sr-only sm:not-sr-only">Code red</span>
+            </span>
+          ) : null}
           {task.goalCloser && task.goal ? <CloserChip goal={task.goal} onClick={swallowClick} className="self-start md:max-w-[45%] md:shrink md:self-auto" /> : null}
           {task.subTasks > 0 ? (
             <Link href={`/tasks/${task.id}#sub-tasks`} prefetch={false} onClick={swallowClick} className="inline-flex h-5 shrink-0 items-center gap-1 rounded-md border px-1.5 text-[11px] font-medium text-muted-foreground hover:text-foreground" data-sub-tasks-chip>
@@ -243,7 +254,7 @@ export function TaskRow({
         {trailing}
         <PriorityGlyph priority={task.priority} className="relative" />
         <AssigneeStack assignees={task.assignees} className="relative" />
-        {readOnly ? null : <TaskMenu task={task} className="hidden opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 md:grid" />}
+        {actionsOff ? null : <TaskMenu task={task} className="hidden opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 md:grid" />}
         <button
           type="button"
           aria-expanded={open}
@@ -254,7 +265,7 @@ export function TaskRow({
         >
           <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} aria-hidden />
         </button>
-        <TaskActionSheet task={task} open={sheetOpen} onOpenChange={setSheetOpen} readOnly={readOnly} />
+        <TaskActionSheet task={task} open={sheetOpen} onOpenChange={setSheetOpen} readOnly={actionsOff} />
       </div>
       {note ? (
         <div className="-mt-1.5 px-3 pb-2 pl-10 text-[13px] text-muted-foreground sm:px-4 sm:pl-11" data-task-note>

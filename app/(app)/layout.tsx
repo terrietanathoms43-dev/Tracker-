@@ -10,6 +10,7 @@ import {
   MobileTopBar,
   NavSkeleton,
   OrgSkeleton,
+  ShellCodeRed,
   SidebarAccount,
   SidebarMainNav,
   SidebarNotifications,
@@ -28,9 +29,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 export default function AppLayout({ children }: { children: ReactNode }) {
   return (
     <TaskActionsProvider>
-      <div className="flex min-h-dvh">
+      <div className="flex min-h-dvh flex-col">
+        {/* The code-red strip sits above the whole shell and publishes its height as --code-red-h (2026-12-01 log):
+            the sidebar, its expand button and the mobile top bar all start at that offset. */}
+        <Suspense fallback={null}>
+          <ShellCodeRed />
+        </Suspense>
+        <div className="flex min-w-0 flex-1">
         {/* Minimizing: the aside's width closes to 0 while the panel inside slides out to the left (lib/sidebar.ts). */}
-        <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 overflow-hidden transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none md:block sidebar-collapsed:w-0">
+        <aside className="sticky top-[var(--code-red-h,0px)] hidden h-[calc(100dvh_-_var(--code-red-h,0px))] w-60 shrink-0 overflow-hidden transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none md:block sidebar-collapsed:w-0">
           <div className="flex h-full w-60 flex-col border-r bg-sidebar transition-[translate,visibility] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none sidebar-collapsed:invisible sidebar-collapsed:-translate-x-full">
           <div className="px-3 pt-3 pb-2">
             <div className="flex items-center gap-1">
@@ -68,7 +75,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         <SidebarExpandButton />
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/90 px-3 backdrop-blur md:hidden">
+          <header className="sticky top-[var(--code-red-h,0px)] z-30 flex h-14 items-center gap-2 border-b bg-background/90 px-3 backdrop-blur md:hidden">
             <Suspense fallback={<TopBarSkeleton />}>
               <MobileTopBar />
             </Suspense>
@@ -90,6 +97,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
               <MobileTabs />
             </Suspense>
           </div>
+        </div>
         </div>
       </div>
       <ShortcutsHelp />

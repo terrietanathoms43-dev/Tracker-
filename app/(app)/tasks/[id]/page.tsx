@@ -20,10 +20,11 @@ import { listHistory } from "@/lib/dal/history";
 import { pinnedProjectIds } from "@/lib/dal/projects";
 import { activePlanning, getTask, listLinks, taskPeople, tasksForGroup, tasksForParent } from "@/lib/dal/tasks";
 import { limitOf } from "@/lib/limits";
-import { canApproveTask, canEditTask, canGroupTask, canReadTask, canRejectTask, canUpdateProgress, isAdmin, isWorker } from "@/lib/permissions";
+import { canApproveTask, canEditTask, canGroupTask, canManagePlanning, canReadTask, canRejectTask, canUpdateProgress, isAdmin, isWorker } from "@/lib/permissions";
 import { describeRecurrence } from "@/lib/recurrence";
 import { statusDef } from "@/lib/statuses";
 import { defaultApproverFor } from "@/lib/tasks/approver";
+import { codeRedFrozen } from "@/lib/tasks/code-red";
 import { closerLabel } from "@/lib/tasks/closer";
 import { HISTORY_FILTER_COOKIE, parseHistoryFilter } from "@/lib/tasks/history-filter";
 import { nameOf } from "@/lib/tasks/people";
@@ -137,17 +138,15 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
           repeats: detail.recurrence ? describeRecurrence(detail.recurrence, detail.dueDate) : null,
           parent: detail.parent,
           openSubTasks: subTasks === null ? 0 : subTasks.filter((item) => !statusDef(viewer.statuses, item.status).closed).length,
-          closer: detail.goalCloser
-            ? {
-                goalTitle: detail.goal?.title ?? null,
-                openOthers: detail.closerWaitsFor,
-              }
-            : null,
+          closer: detail.goalCloser ? { goalTitle: detail.goal?.title ?? null, openOthers: detail.closerWaitsFor } : null,
+          codeRed: detail.codeRed,
+          projectCodeRedMode: detail.projectCodeRedMode,
         },
         people,
         defaultApprover: defaultApproverFor(people, detail.approver?.id ?? null, scope.assigneeIds),
         abilities,
         evidenceLimit: limitOf(viewer.limits, "evidenceLinks"),
+        frozen: codeRedFrozen(detail, viewer),
       }
     : null;
 
@@ -163,7 +162,7 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
           then assignees and the other administrative facts). On a phone the sidebar comes right after the main card. */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_1fr] lg:gap-x-6">
         <div className="min-w-0">
-          <TaskHeader detail={detail} abilities={abilities} today={today} updateContext={updateContext} subTaskIds={subTasks === null ? null : subTasks.map((item) => item.id)} works={allowed.progress} />
+          <TaskHeader detail={detail} abilities={abilities} today={today} updateContext={updateContext} subTaskIds={subTasks === null ? null : subTasks.map((item) => item.id)} works={allowed.progress} canFlagCodeRed={canManagePlanning(viewer)} />
           <TaskOverview detail={detail} links={links} removableLinks={removableLinks} abilities={abilities} statuses={viewer.statuses} localChain={localChain} timeZone={viewer.timezone} now={now} />
         </div>
         <aside aria-label="Task details" className="grid min-w-0 content-start gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:pt-8" data-task-sidebar>
@@ -204,6 +203,7 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
             initialFilter={historyFilter}
             canComment={allowed.progress}
             openComments={detail.openComments}
+            links={links}
           />
           {subTasks !== null && subTasks.length > 0 ? <SubTasksSection items={subTasks} today={today} readOnly={!abilities.progress} /> : null}
           {detail.group !== null && groupTasks !== null ? (

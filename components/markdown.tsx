@@ -9,43 +9,46 @@ import { parseMarkdown, type Block, type Inline } from "@/lib/markdown";
 
 const LINK = "text-link underline underline-offset-4 break-words hover:opacity-80";
 
-function renderInline(nodes: Inline[], key = ""): ReactNode[] {
+/** Draws a stretch of plain text (or a code span's text) in place of the default: comments use it for their @mention and +link chips. */
+export type RenderText = (text: string, key: string, inCode: boolean) => ReactNode;
+
+function renderInline(nodes: Inline[], key = "", text?: RenderText): ReactNode[] {
   return nodes.map((node, index) => {
     const k = `${key}${index}`;
     switch (node.t) {
       case "text":
-        return <Fragment key={k}>{node.text}</Fragment>;
+        return <Fragment key={k}>{text ? text(node.text, k, false) : node.text}</Fragment>;
       case "code":
         return (
           <code key={k} className="rounded bg-muted px-1 py-0.5 font-mono text-[0.9em] break-words">
-            {node.text}
+            {text ? text(node.text, k, true) : node.text}
           </code>
         );
       case "strong":
         return (
           <strong key={k} className="font-semibold">
-            {renderInline(node.children, `${k}.`)}
+            {renderInline(node.children, `${k}.`, text)}
           </strong>
         );
       case "em":
-        return <em key={k}>{renderInline(node.children, `${k}.`)}</em>;
+        return <em key={k}>{renderInline(node.children, `${k}.`, text)}</em>;
       case "del":
-        return <del key={k}>{renderInline(node.children, `${k}.`)}</del>;
+        return <del key={k}>{renderInline(node.children, `${k}.`, text)}</del>;
       case "link":
         return node.href.startsWith("/") ? (
           <Link key={k} href={node.href} prefetch={false} className={LINK}>
-            {renderInline(node.children, `${k}.`)}
+            {renderInline(node.children, `${k}.`, text)}
           </Link>
         ) : (
           <a key={k} href={node.href} target="_blank" rel="noopener noreferrer nofollow" className={LINK}>
-            {renderInline(node.children, `${k}.`)}
+            {renderInline(node.children, `${k}.`, text)}
           </a>
         );
     }
   });
 }
 
-function renderBlocks(blocks: Block[], key = ""): ReactNode[] {
+function renderBlocks(blocks: Block[], key = "", text?: RenderText): ReactNode[] {
   return blocks.map((block, index) => {
     const k = `${key}${index}`;
     switch (block.t) {
@@ -55,7 +58,7 @@ function renderBlocks(blocks: Block[], key = ""): ReactNode[] {
             {block.lines.map((line, n) => (
               <Fragment key={n}>
                 {n > 0 ? <br /> : null}
-                {renderInline(line, `${k}.${n}.`)}
+                {renderInline(line, `${k}.${n}.`, text)}
               </Fragment>
             ))}
           </p>
@@ -64,7 +67,7 @@ function renderBlocks(blocks: Block[], key = ""): ReactNode[] {
         const Tag = block.level === 1 ? "h3" : block.level === 2 ? "h4" : "h5";
         return (
           <Tag key={k} className={cn("font-semibold tracking-tight", block.level === 1 ? "text-lg" : block.level === 2 ? "text-base" : "text-[0.95em]")}>
-            {renderInline(block.children, `${k}.`)}
+            {renderInline(block.children, `${k}.`, text)}
           </Tag>
         );
       }
@@ -84,7 +87,7 @@ function renderBlocks(blocks: Block[], key = ""): ReactNode[] {
                 {item.checked ? "✓" : ""}
               </span>
             ) : null}
-            <span className={cn(item.checked && "text-muted-foreground line-through")}>{renderInline(item.children, `${k}.${n}.`)}</span>
+            <span className={cn(item.checked && "text-muted-foreground line-through")}>{renderInline(item.children, `${k}.${n}.`, text)}</span>
           </li>
         ));
         return block.t === "ul" ? (
@@ -100,7 +103,7 @@ function renderBlocks(blocks: Block[], key = ""): ReactNode[] {
       case "quote":
         return (
           <blockquote key={k} className="grid gap-2 border-l-2 pl-3 text-muted-foreground">
-            {renderBlocks(block.blocks, `${k}.`)}
+            {renderBlocks(block.blocks, `${k}.`, text)}
           </blockquote>
         );
       case "code":
@@ -116,10 +119,10 @@ function renderBlocks(blocks: Block[], key = ""): ReactNode[] {
 }
 
 /** `text` as formatted blocks, spaced like paragraphs. */
-export function Markdown({ text, className }: { text: string; className?: string }) {
+export function Markdown({ text, className, renderText }: { text: string; className?: string; renderText?: RenderText }) {
   return (
     <div className={cn("grid min-w-0 gap-2 break-words", className)} data-markdown>
-      {renderBlocks(parseMarkdown(text))}
+      {renderBlocks(parseMarkdown(text), "", renderText)}
     </div>
   );
 }

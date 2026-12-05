@@ -60,6 +60,8 @@ const task: ReportTask = {
   goalId: null,
   goalTitle: null,
   project: null,
+  codeRed: false,
+  projectCodeRedMode: null,
   evidence: [
     { url: "https://example.com/a", label: "PR" },
     { url: "https://example.com/b", label: null },

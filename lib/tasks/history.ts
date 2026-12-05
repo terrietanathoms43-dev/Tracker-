@@ -25,6 +25,10 @@ export type HistoryRow = {
   resolved_by_name: string | null;
   /** Comments: the live tasks made from it, oldest first (null when there are none, and on every other row). */
   linked?: { id: string; title: string; status: string }[] | null;
+  /** Comments: the members tagged in it (null when there are none, and on every other row). */
+  mentions?: { id: string; name: string | null; email: string | null; image: string | null }[] | null;
+  /** Comments: the task's evidence links referenced in it (null when there are none, and on every other row). */
+  link_mentions?: { id: string; label: string | null; url: string }[] | null;
   actor_id: string;
   actor_name: string | null;
   actor_email: string | null;
@@ -105,6 +109,8 @@ function editedPhrase(before: Record<string, unknown>, after: Record<string, unk
       return { phrase: text(after.projectName) ? `moved it to ${text(after.projectName)}` : "took it out of its project", change: null };
     case "goalId":
       return { phrase: text(after.goalTitle) ? `linked it to the goal ${text(after.goalTitle)}` : "unlinked its goal", change: null };
+    case "codeRed":
+      return { phrase: after.codeRed === true ? "flagged it as code red" : "cleared the code red flag", change: null };
     default:
       return { phrase: "edited it", change: null };
   }
@@ -233,6 +239,8 @@ export function phraseHistory(row: HistoryRow, timeZone: string, now: Date, stat
     blocker: row.blocker,
     resolved: row.type === "comment" && row.resolved_at ? { by: row.resolved_by_name ?? "someone", at: new Date(row.resolved_at).toISOString() } : null,
     tasks: row.type === "comment" ? (row.linked ?? []) : [],
+    mentions: row.type === "comment" ? (row.mentions ?? []) : [],
+    links: row.type === "comment" ? (row.link_mentions ?? []) : [],
     at: at.toISOString(),
     day,
     dayLabel,

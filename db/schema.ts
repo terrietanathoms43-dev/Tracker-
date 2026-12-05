@@ -17,6 +17,7 @@ import {
 } from "drizzle-orm/pg-core";
 import {
   APPROVAL_DECISIONS,
+  CODE_RED_MODES,
   DEFAULT_TIMEZONE,
   GOAL_STATUSES,
   ORG_ROLES,
@@ -52,6 +53,7 @@ const day = (name: string) => date(name, { mode: "string" });
 export const orgRoleEnum = pgEnum("org_role", ORG_ROLES);
 export const goalStatusEnum = pgEnum("goal_status", GOAL_STATUSES);
 export const projectStatusEnum = pgEnum("project_status", PROJECT_STATUSES);
+export const codeRedModeEnum = pgEnum("code_red_mode", CODE_RED_MODES);
 export const taskPriorityEnum = pgEnum("task_priority", TASK_PRIORITIES);
 // tasks.status is plain text (2026-11-11): workspace-configurable statuses can't live in a fixed pgEnum.
 export const taskUpdateKindEnum = pgEnum("task_update_kind", TASK_UPDATE_KINDS);
@@ -277,6 +279,11 @@ export const projects = pgTable(
     targetDate: day("target_date"),
     /** New tasks in this project wait for the sign-off chain in approval_steps (unless the creator is in approval_bypass). */
     requiresApproval: boolean("requires_approval").notNull().default(false),
+    /** Code red (2026-12-01 log): while set, the project is in incident mode. `strict` freezes unflagged tasks; `flexible` only greys them. */
+    codeRedMode: codeRedModeEnum("code_red_mode"),
+    codeRedNote: text("code_red_note"),
+    codeRedAt: tstz("code_red_at"),
+    codeRedBy: text("code_red_by").references(() => users.id, { onDelete: "set null" }),
     createdBy: text("created_by")
       .notNull()
       .references(() => users.id),
@@ -584,6 +591,8 @@ export const tasks = pgTable(
     workflowPolicyTemplateId: text("workflow_policy_template_id"),
     workflowPolicyName: text("workflow_policy_name"),
     workflowPolicyChecklistItemId: text("workflow_policy_checklist_item_id"),
+    /** Flagged as the critical work while its project is under code red (2026-12-01 log); a leader or admin sets it. */
+    codeRed: boolean("code_red").notNull().default(false),
     /** Manual importance; higher sorts first within the smart order. */
     sortRank: doublePrecision("sort_rank").notNull().default(0),
     createdAt: createdAt(),
@@ -665,6 +674,9 @@ export const taskUpdates = pgTable(
     /** Comments only: when and by whom it was marked resolved. A task can't be completed while a comment is open. */
     resolvedAt: tstz("resolved_at"),
     resolvedBy: text("resolved_by").references(() => users.id, { onDelete: "set null" }),
+    /** Comments only: the members tagged in it, who hear about it and find the task in Needs attention. */
+    mentions: text("mentions").array(),
+    link_mentions: text("link_mentions").array(),
     createdAt: createdAt(),
   },
   (t) => [index("task_updates_task_idx").on(t.taskId, t.createdAt.desc())],

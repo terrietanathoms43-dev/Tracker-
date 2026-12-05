@@ -172,6 +172,17 @@ export const GOAL_STATUS_LABELS: Record<GoalStatus, string> = {
   paused: "Paused",
 };
 
+// --- code red (project-level incident mode, 2026-12-01 log) --------------------
+
+/** How a project under code red treats its unflagged tasks: `flexible` only greys them, `strict` also refuses changes to them. */
+export const CODE_RED_MODES = ["flexible", "strict"] as const;
+export type CodeRedMode = (typeof CODE_RED_MODES)[number];
+
+export const CODE_RED_MODE_LABELS: Record<CodeRedMode, string> = {
+  flexible: "Flexible",
+  strict: "Strict",
+};
+
 // --- notifications -----------------------------------------------------------
 
 export const NOTIFICATION_KINDS = [
@@ -184,6 +195,8 @@ export const NOTIFICATION_KINDS = [
   "proposal_decided",
   "commented",
   "comment_resolved",
+  /** Tagged in a comment on a task; the task sits in their Needs attention while the comment is open. */
+  "mentioned",
   "goal_achieved",
   /** A completed task is in progress again: a comment on it opened again when the task made from it was reopened (2026-11-11 log). */
   "reopened",
@@ -208,6 +221,9 @@ export const PROJECT_SCOPE_COOKIE = "trackwise.project";
 
 /** Cookie holding which entries a task page's Comments and history card shows (absent = everything; written client-side, 2026-11-30). */
 export const HISTORY_FILTER_COOKIE = "trackwise.historyFilter";
+
+/** Session cookie holding the code-red strip tucked to a thin line ("1"; absent = the full alert; written client-side, 2026-12-01). */
+export const CODE_RED_COLLAPSED_COOKIE = "trackwise.code-red-collapsed";
 
 export const INVITE_TTL_DAYS = 7;
 

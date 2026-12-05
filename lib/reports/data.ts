@@ -50,6 +50,10 @@ export type ReportTask = {
   goalId: string | null;
   goalTitle: string | null;
   project: { id: string; name: string } | null;
+  /** Flagged as the critical work while its project is under code red (2026-12-01 log). */
+  codeRed: boolean;
+  /** Its project's code-red mode while the alert is on, else null. */
+  projectCodeRedMode: "strict" | "flexible" | null;
   evidence: { url: string; label: string | null }[];
 };
 
@@ -259,6 +263,8 @@ async function reportTasks(viewer: Viewer, project: ReportProject, where: SQL, o
       goalTitle: goals.title,
       projectId: projects.id,
       projectName: projects.name,
+      projectCodeRedMode: projects.codeRedMode,
+      codeRed: tasks.codeRed,
       people: assigneesJson,
       evidence: sql<ReportTask["evidence"]>`coalesce((select json_agg(json_build_object('url', l.url, 'label', l.label) order by l.created_at) from task_links l where l.task_id = ${tasks}.id), '[]'::json)`,
     })

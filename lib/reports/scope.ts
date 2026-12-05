@@ -1,4 +1,5 @@
 import { statusDef, type StatusCatalog, type TaskStatusDef } from "@/lib/statuses";
+import { isCodeRedLive } from "@/lib/tasks/code-red";
 import type { ReportTask } from "./data";
 import type { ReportRange } from "./range";
 
@@ -34,6 +35,8 @@ export type ScopeGroup = {
 
 export type ActiveScope = {
   range: ReportRange;
+  /** The flagged critical work in a project under code red (2026-12-01 log), ahead of every status group. */
+  codeRed: ReportTask[];
   /** Only the groups with anything in them, in SCOPE_GROUPS order. */
   groups: ScopeGroup[];
   total: number;
@@ -61,17 +64,21 @@ const byClosed = (a: ReportTask, b: ReportTask) => (b.closedDay ?? "").localeCom
 
 /** Groups the scope's rows (every one of them has a group) for the view and the CSV, and counts them. */
 export function groupActiveScope(tasks: ReportTask[], range: ReportRange, today: string, catalog: StatusCatalog): ActiveScope {
+  // Flagged code-red work leaves its status group to lead the view; it still counts in the totals below.
+  const codeRed = tasks.filter((task) => isCodeRedLive(task) && !statusDef(catalog, task.status).closed).sort(byDue);
+  const rest = tasks.filter((task) => !codeRed.includes(task));
   const groups = catalog
     .map((status): ScopeGroup => ({
       status: status.key,
       label: status.label,
-      tasks: tasks.filter((task) => task.status === status.key).sort(!status.closed ? byDue : byClosed),
+      tasks: rest.filter((task) => task.status === status.key).sort(!status.closed ? byDue : byClosed),
     }))
     .sort((a, b) => groupRank(statusDef(catalog, a.status)) - groupRank(statusDef(catalog, b.status)));
-  const inScope = groups.flatMap((group) => group.tasks);
+  const inScope = [...codeRed, ...groups.flatMap((group) => group.tasks)];
   const notCompleted = inScope.filter((task) => !["completed", "merged"].includes(statusDef(catalog, task.status).kind));
   return {
     range,
+    codeRed,
     groups: groups.filter((group) => group.tasks.length > 0),
     total: inScope.length,
     notCompleted: notCompleted.length,

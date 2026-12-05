@@ -3,16 +3,17 @@ import "server-only";
 import { and, asc, desc, eq, gte, ilike, inArray, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db, type Tx } from "@/db";
-import { goals, projects, taskActivity, taskLinks, tasks, users } from "@/db/schema";
+import { goals, projects, taskActivity, taskLinks, tasks, taskUpdates, users } from "@/db/schema";
 import { DUE_SOON_DAYS, RECENTLY_FINISHED_DAYS, type ProposalStatus, type TaskPriority } from "@/lib/constants";
 import { assignmentOf } from "@/lib/dal/assignments";
 import { listWorkers } from "@/lib/dal/orgs";
 import { pinnedProjectIds } from "@/lib/dal/projects";
-import { canDeleteTask, canReadTask, canUpdateProgress, isStakeholder, type TaskScope, type Viewer } from "@/lib/permissions";
+import { canDeleteTask, canManagePlanning, canReadTask, canUpdateProgress, isStakeholder, type TaskScope, type Viewer } from "@/lib/permissions";
 import { describeRecurrence, type Recurrence } from "@/lib/recurrence";
 import { closedStatusKeys, incompleteStatusKeys, isClosedStatusKey, statusDef, type StatusCatalog } from "@/lib/statuses";
 import type { TaskPolicyItem } from "@/lib/tasks/policy-checklist";
 import { boardStatuses, toBoardColumns, type BoardColumns } from "@/lib/tasks/board";
+import { codeRedFrozen } from "@/lib/tasks/code-red";
 import type { TaskFilters, TaskSort } from "@/lib/tasks/filters";
 import { FEED_KINDS, phraseFeed, type FeedKind } from "@/lib/tasks/history";
 import { groupMyWork, resumeOrder, type MyWorkGroups, type MyWorkRow } from "@/lib/tasks/my-work";
@@ -30,6 +31,7 @@ import type {
   TaskListItem,
   TaskPage,
   TaskProgress,
+  TaggedComment,
   WorkloadRow,
 } from "@/lib/tasks/types";
 import { dayKey } from "@/lib/time";
@@ -221,6 +223,8 @@ const listColumns = {
   goalTitle: goals.title,
   projectId: projects.id,
   projectName: projects.name,
+  projectCodeRedMode: projects.codeRedMode,
+  codeRed: tasks.codeRed,
   parentTaskId: tasks.parentTaskId,
   parentTitle: parentTitleSql,
   subTasks: subTasksSql,
@@ -252,6 +256,8 @@ type ListRow = {
   goalTitle: string | null;
   projectId: string | null;
   projectName: string | null;
+  projectCodeRedMode: "strict" | "flexible" | null;
+  codeRed: boolean;
   parentTaskId: string | null;
   parentTitle: string | null;
   subTasks: number;
@@ -283,6 +289,10 @@ export function toListItem(row: ListRow, viewer: Viewer): TaskListItem {
     latestProgress: row.latestProgress,
     updatedAt: row.updatedAt.toISOString(),
     project: row.projectId && row.projectName ? { id: row.projectId, name: row.projectName } : null,
+    codeRed: row.codeRed,
+    projectCodeRedMode: row.projectCodeRedMode,
+    frozen: codeRedFrozen(row, viewer),
+    canFlagCodeRed: canManagePlanning(viewer),
     goal: row.goalId && row.goalTitle ? { id: row.goalId, title: row.goalTitle } : null,
     parent: row.parentTaskId && row.parentTitle !== null ? { id: row.parentTaskId, title: row.parentTitle } : null,
     subTasks: row.subTasks,
@@ -683,6 +693,54 @@ export async function myWorkTasks(viewer: Viewer, project = ""): Promise<TaskLis
   return resumeOrder(await myWorkGroups(viewer, todayFor(viewer), { project }));
 }
 
+/**
+ * The open comments that tag the viewer, newest first — My Work's "Tagged in comments" section, which shows the
+ * comments themselves with enough of their task to know what each is about (the 2026-12-03 ticket: a dedicated
+ * group above Needs attention, replacing mentions-as-attention-reason). A resolved comment, or one on a task the
+ * viewer cannot see, drops out.
+ */
+export async function myWorkMentions(viewer: Viewer, project = ""): Promise<TaggedComment[]> {
+  const rows = await db
+    .select({
+      id: taskUpdates.id,
+      body: taskUpdates.body,
+      createdAt: taskUpdates.createdAt,
+      authorId: users.id,
+      authorName: users.name,
+      authorEmail: users.email,
+      authorImage: users.image,
+      taskId: tasks.id,
+      taskTitle: taskLabelSql,
+      taskStatus: tasks.status,
+      projectId: projects.id,
+      projectName: projects.name,
+    })
+    .from(taskUpdates)
+    .innerJoin(tasks, eq(tasks.id, taskUpdates.taskId))
+    .innerJoin(users, eq(users.id, taskUpdates.authorId))
+    .leftJoin(projects, eq(projects.id, tasks.projectId))
+    .where(
+      and(
+        eq(tasks.orgId, viewer.orgId),
+        or(visibleWork(viewer), localOnly(viewer)),
+        projectCondition(project),
+        eq(taskUpdates.kind, "comment"),
+        isNull(taskUpdates.resolvedAt),
+        sql`${viewer.userId} = any(${taskUpdates.mentions})`,
+      ),
+    )
+    .orderBy(desc(taskUpdates.createdAt))
+    .limit(50);
+  return rows.map((row) => ({
+    id: row.id,
+    body: row.body,
+    author: { id: row.authorId, name: row.authorName, email: row.authorEmail, image: row.authorImage },
+    at: row.createdAt.toISOString(),
+    task: { id: row.taskId, title: row.taskTitle, status: row.taskStatus },
+    project: row.projectId && row.projectName ? { id: row.projectId, name: row.projectName } : null,
+  }));
+}
+
 // --- projects, goals, counts, workload ---------------------------------------------------------------------
 
 const groupedOrder = (viewer: Viewer, today: string) => [sql`(${tasks.status} in (${closedList(viewer.statuses)}))`, ...orderBy("smart", today, viewer.statuses)];
@@ -926,6 +984,7 @@ export async function getTask(viewer: Viewer, id: string): Promise<{ detail: Tas
     .select({
       task: tasks,
       projectName: projects.name,
+      projectCodeRedMode: projects.codeRedMode,
       goalTitle: goals.title,
       assignees: assigneesJson,
       approvals: approvalsJson,
@@ -961,6 +1020,8 @@ export async function getTask(viewer: Viewer, id: string): Promise<{ detail: Tas
     recurrence: t.recurrence ?? null,
     seriesId: t.seriesId,
     project: t.projectId && row.projectName ? { id: t.projectId, name: row.projectName } : null,
+    codeRed: t.codeRed,
+    projectCodeRedMode: row.projectCodeRedMode,
     goal: t.goalId && row.goalTitle ? { id: t.goalId, title: row.goalTitle } : null,
     parent: t.parentTaskId && row.parentTitle !== null ? { id: t.parentTaskId, title: row.parentTitle } : null,
     subTasks: row.subTasks,
@@ -1010,6 +1071,8 @@ export async function getTaskBasics(viewer: Viewer, id: string) {
       blockedBy: tasks.blockedBy,
       recurrence: tasks.recurrence,
       dueDate: tasks.dueDate,
+      codeRed: tasks.codeRed,
+      projectCodeRedMode: projects.codeRedMode,
       parentTaskId: tasks.parentTaskId,
       parentTitle: parentTitleSql,
       openSubTasks: openSubTasksSql(viewer.statuses),
@@ -1023,6 +1086,7 @@ export async function getTaskBasics(viewer: Viewer, id: string) {
       fromCommentRow: fromCommentJson(viewer.statuses),
     })
     .from(tasks)
+    .leftJoin(projects, eq(projects.id, tasks.projectId))
     .where(and(eq(tasks.id, id), eq(tasks.orgId, viewer.orgId)));
   if (!row) return null;
   const { assignees, fromCommentRow, ...basics } = row;
@@ -1056,12 +1120,13 @@ export async function listLinks(viewer: Viewer, taskId: string): Promise<Evidenc
  */
 export async function lockTask(tx: Tx, orgId: string, id: string, catalog: StatusCatalog) {
   const [row] = await tx
-    .select({ task: tasks, openComments: openCommentsSql, commentsWaitingOnTasks: commentsWaitingSql(catalog), goalTitle: goalTitleSql })
+    .select({ task: tasks, projectCodeRedMode: projects.codeRedMode, openComments: openCommentsSql, commentsWaitingOnTasks: commentsWaitingSql(catalog), goalTitle: goalTitleSql })
     .from(tasks)
+    .leftJoin(projects, eq(projects.id, tasks.projectId))
     .where(and(eq(tasks.id, id), eq(tasks.orgId, orgId)))
     .for("update", { of: tasks });
   if (!row) return null;
-  const t = { ...row.task, goalCloser: isCloser(row.task), openComments: row.openComments, commentsWaitingOnTasks: row.commentsWaitingOnTasks, goalTitle: row.goalTitle };
+  const t = { ...row.task, projectCodeRedMode: row.projectCodeRedMode, goalCloser: isCloser(row.task), openComments: row.openComments, commentsWaitingOnTasks: row.commentsWaitingOnTasks, goalTitle: row.goalTitle };
   const assignment = await assignmentOf(tx, t.id);
   return { task: t, assignment, scope: scopeOf(t, assignment) };
 }

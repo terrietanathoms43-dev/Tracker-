@@ -1,6 +1,6 @@
 "use client";
 
-import { Flag, Link2, MessageSquareText, MessageSquareWarning, Repeat } from "lucide-react";
+import { Flag, Link2, MessageSquareText, MessageSquareWarning, Repeat, Siren } from "lucide-react";
 import { useState, useTransition, type RefObject } from "react";
 import { updateProgress } from "@/actions/tasks";
 import { EvidenceFields, emptyEvidence, evidenceToSend, type EvidenceDraft } from "@/components/tasks/evidence-fields";
@@ -95,6 +95,17 @@ export function UpdateProgressForm({
   });
   // A blocked task that stays blocked may still get its reason brought up to date.
   const blockedFields = effective.kind === "blocked";
+
+  // Strict code red froze this task for the viewer (2026-12-01 log): the server refuses the save either way, so
+  // the form says why instead of showing fields that cannot move.
+  if (context.frozen) {
+    return (
+      <p className="flex items-start gap-2 rounded-lg border border-status-red-dot/40 bg-status-red-bg px-4 py-3 text-sm text-status-red-fg" role="alert" data-code-red-frozen>
+        <Siren className="mt-0.5 size-4 shrink-0" aria-hidden />
+        Code red is on for this project: only tasks flagged as code red can be worked on until it&apos;s lifted.
+      </p>
+    );
+  }
 
   function submit() {
     startTransition(async () => {

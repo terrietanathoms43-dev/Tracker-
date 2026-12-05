@@ -59,9 +59,30 @@ export type TaskListItem = {
   goalCloser: boolean;
   /** Whether the row's menu offers Delete (leaders, the proposer of an open proposal, the maker of a local task; never a goal's closer). */
   canDelete: boolean;
+  /** Flagged as the critical work while its project is under code red (2026-12-01 log). */
+  codeRed: boolean;
+  /** Its project's code-red mode while the alert is on, else null (`strict` freezes unflagged tasks, `flexible` only greys them). */
+  projectCodeRedMode: "strict" | "flexible" | null;
+  /** Strict code red and this viewer may not touch it (leaders and admins still can): the row greys and refuses actions. */
+  frozen: boolean;
+  /** Whether the viewer may set or clear the flag (leaders and admins). */
+  canFlagCodeRed: boolean;
   updatedAt: string;
   /** Attention lists only: why it is there ("Overdue", "Your approval", …). */
   reason?: string;
+};
+
+/**
+ * An open comment that tags the viewer, for My Work's Tagged-in-comments section: the comment itself plus enough of
+ * its task to know what it is about. Opening one lands on the task page at the comment (#comment-<id>).
+ */
+export type TaggedComment = {
+  id: string;
+  body: string;
+  author: Person;
+  at: string;
+  task: { id: string; title: string; status: string };
+  project: { id: string; name: string } | null;
 };
 
 /** A page of the task list; `nextCursor` is the id of the last row, or null when there is no more. */
@@ -177,6 +198,10 @@ export type TaskDetail = {
   latestProgress: string | null;
   nextAction: string | null;
   completionSummary: string | null;
+  /** Flagged as the critical work while its project is under code red (2026-12-01 log). */
+  codeRed: boolean;
+  /** Its project's code-red mode while the alert is on, else null. */
+  projectCodeRedMode: "strict" | "flexible" | null;
   policyChecklist: TaskPolicyItem[];
   /** Comments nobody has marked resolved yet; while there are any, the task can't be completed. */
   openComments: number;
@@ -215,6 +240,10 @@ export type UpdateContext = {
     openSubTasks: number;
     /** A goal's "Everything completed" task: the goal it marks achieved, and the other tasks under it still open, which it waits for. */
     closer: { goalTitle: string | null; openOthers: number } | null;
+    /** Flagged as the critical work while its project is under code red. */
+    codeRed: boolean;
+    /** Its project's code-red mode while the alert is on, else null. */
+    projectCodeRedMode: "strict" | "flexible" | null;
   };
   people: PersonOption[];
   defaultApprover: string | null;
@@ -223,6 +252,8 @@ export type UpdateContext = {
   statuses: StatusCatalog;
   /** How many evidence links one save may carry (org_config.limits over LIMITS.evidenceLinks). */
   evidenceLimit: number;
+  /** Strict code red froze this task for this viewer: the forms show the freeze note instead of the fields. */
+  frozen: boolean;
 };
 
 /** One entry of a task's comments and history, already phrased and timed in the viewer's timezone. */
@@ -244,6 +275,10 @@ export type HistoryItem = {
    * resolved by hand; it resolves itself when the last of them is closed.
    */
   tasks: TaskRef[];
+  /** Comments only: the members tagged in it; a task made from the comment starts assigned to them. */
+  mentions: Person[];
+  /** Comments only: the task's evidence links referenced in it. */
+  links: { id: string; label: string | null; url: string }[];
   at: string;
   day: string;
   dayLabel: string;
