@@ -11,6 +11,7 @@ import { deleteStatusRow, saveStatusRow, statusRowsFor, statusesFor } from "@/li
 import { ORG_ROLES } from "@/lib/constants";
 import { requireOrgAdmin } from "@/lib/guards";
 import { HOME_TAB_KEYS, tabsForRole } from "@/lib/home-tabs";
+import { LIMIT_BOUNDS, LIMITS } from "@/lib/limits";
 import { log } from "@/lib/log";
 import { encryptSecret } from "@/lib/secrets";
 import { archiveLocked, closedLocked, newStatusKey, STATUS_ICONS, STATUS_TONES, statusOf } from "@/lib/statuses";
@@ -79,6 +80,28 @@ export async function setPermissionToggles(input: z.input<typeof togglesSchema>)
     log.info("config.permissions_saved", { orgId: viewer.orgId, ...data, by: viewer.userId });
     refresh();
     return ok(undefined, "Permissions saved.");
+  });
+}
+
+const limitSchema = z.object({ key: z.enum(["evidenceLinks"]), value: z.number().int() });
+
+/**
+ * One workspace-tuned limit (Settings → Workspace → Limits, 2026-11-26). Values are clamped to the key's
+ * LIMIT_BOUNDS; saving the code default clears the override so the row always says what is really set.
+ */
+export async function setWorkspaceLimit(input: z.input<typeof limitSchema>): Promise<ActionResult> {
+  return runAction("config.limit", limitSchema, input, async (data) => {
+    const { viewer } = await requireOrgAdmin();
+    const bounds = LIMIT_BOUNDS[data.key];
+    const value = Math.min(Math.max(data.value, bounds.min), bounds.max);
+    const existing = await getOrgConfig(viewer.orgId);
+    const limits = { ...existing.limits };
+    if (value === LIMITS[data.key]) delete limits[data.key];
+    else limits[data.key] = value;
+    await db.transaction(async (tx) => saveOrgConfig(viewer.orgId, { limits }, viewer.userId, tx));
+    log.info("config.limit_saved", { orgId: viewer.orgId, key: data.key, value, by: viewer.userId });
+    refresh();
+    return ok(undefined, "Limit saved.");
   });
 }
 

@@ -3,7 +3,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 // The loading.tsx fallback for the dashboard pages (Team, Home): header, optional count tiles, then two columns
 // of panels the same shape as the real ones, so nothing jumps when the page streams in.
 
-function PanelSkeleton({ rows }: { rows: number }) {
+export function PanelSkeleton({ rows }: { rows: number }) {
   return (
     <div className="overflow-hidden rounded-lg border bg-card">
       <div className="border-b px-4 py-3">

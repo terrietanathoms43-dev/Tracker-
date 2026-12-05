@@ -32,7 +32,21 @@ function verdictSentence(summary: ReportSummary): { ok: boolean; text: string } 
 }
 
 /** The one line the page leads with, then the counts behind it. "Am I cool, or should I be doing something?" */
-export function ReportVerdict({ summary, project, statuses, anchorBase = "" }: { summary: ReportSummary; project: ReportProject; statuses: StatusCatalog; /** Where "#health" and "#stalled" live when the strip is shown away from the report ("/reports"). */ anchorBase?: string }) {
+export function ReportVerdict({
+  summary,
+  project,
+  statuses,
+  anchorBase = "",
+  compact = false,
+}: {
+  summary: ReportSummary;
+  project: ReportProject;
+  statuses: StatusCatalog;
+  /** Where "#health" and "#stalled" live when the strip is shown away from the report ("/reports"). */
+  anchorBase?: string;
+  /** Home: the sentence at body size and the counts on the card colour, a coloured dot and number marking a problem. */
+  compact?: boolean;
+}) {
   const verdict = verdictSentence(summary);
   const tiles: Tile[] = [
     { label: "Off track", value: summary.problems, href: `${anchorBase}#health`, tone: "problem" },
@@ -47,11 +61,12 @@ export function ReportVerdict({ summary, project, statuses, anchorBase = "" }: {
       <p
         role="status"
         className={cn(
-          "flex items-center gap-3 rounded-lg border px-5 py-4 text-lg font-semibold md:text-xl",
+          "flex items-center gap-3 rounded-lg border font-semibold",
+          compact ? "px-4 py-3 text-base" : "px-5 py-4 text-lg md:text-xl",
           verdict.ok ? "border-status-green-dot/30 bg-status-green-bg text-status-green-fg" : "border-status-red-dot/30 bg-status-red-bg text-status-red-fg",
         )}
       >
-        {verdict.ok ? <CheckCircle2 className="size-6 shrink-0" aria-hidden /> : <OctagonAlert className="size-6 shrink-0" aria-hidden />}
+        {verdict.ok ? <CheckCircle2 className={cn("shrink-0", compact ? "size-5" : "size-6")} aria-hidden /> : <OctagonAlert className={cn("shrink-0", compact ? "size-5" : "size-6")} aria-hidden />}
         {verdict.text}
       </p>
       <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6" aria-label="The report in numbers">
@@ -59,19 +74,24 @@ export function ReportVerdict({ summary, project, statuses, anchorBase = "" }: {
           const tinted = value > 0 && tone !== "plain";
           const problem = tinted && tone === "problem";
           const waiting = tinted && tone === "waiting";
+          const filled = tinted && !compact;
           return (
             <li key={label}>
               <Link
                 href={href}
                 className={cn(
-                  "block rounded-lg border px-4 py-3 transition-colors break-inside-avoid",
-                  problem && "border-status-red-dot/30 bg-status-red-bg hover:bg-status-red-bg/70",
-                  waiting && "border-status-amber-dot/30 bg-status-amber-bg hover:bg-status-amber-bg/70",
-                  !tinted && "bg-card hover:bg-accent/60",
+                  "block rounded-lg border transition-colors break-inside-avoid",
+                  compact ? "px-4 py-2.5" : "px-4 py-3",
+                  filled && problem && "border-status-red-dot/30 bg-status-red-bg hover:bg-status-red-bg/70",
+                  filled && waiting && "border-status-amber-dot/30 bg-status-amber-bg hover:bg-status-amber-bg/70",
+                  !filled && "bg-card hover:bg-accent/60",
                 )}
               >
-                <p className={cn("truncate text-[13px]", problem ? "text-status-red-fg" : waiting ? "text-status-amber-fg" : "text-muted-foreground")}>{label}</p>
-                <p className={cn("mt-1 text-2xl font-semibold", problem && "text-status-red-fg", waiting && "text-status-amber-fg")}>{value}</p>
+                <p className={cn("flex items-center gap-1.5 truncate text-[13px]", filled && problem ? "text-status-red-fg" : filled && waiting ? "text-status-amber-fg" : "text-muted-foreground")}>
+                  {tinted && compact ? <span className={cn("size-1.5 shrink-0 rounded-full", problem ? "bg-status-red-dot" : "bg-status-amber-dot")} aria-hidden /> : null}
+                  {label}
+                </p>
+                <p className={cn("mt-1 font-semibold", compact ? "text-xl" : "text-2xl", problem && "text-status-red-fg", waiting && "text-status-amber-fg")}>{value}</p>
               </Link>
             </li>
           );

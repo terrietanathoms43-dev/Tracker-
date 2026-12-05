@@ -3,6 +3,7 @@
 import { Flag, Link2, MessageSquareText, MessageSquareWarning, Repeat } from "lucide-react";
 import { useState, useTransition, type RefObject } from "react";
 import { updateProgress } from "@/actions/tasks";
+import { EvidenceFields, emptyEvidence, evidenceToSend, type EvidenceDraft } from "@/components/tasks/evidence-fields";
 import { CharacterCounter } from "@/components/character-counter";
 import { NativeSelect } from "@/components/native-select";
 import { StatusIcon } from "@/components/status-badge";
@@ -19,6 +20,7 @@ import { nameOf, roleSuffix } from "@/lib/tasks/people";
 import { openCommentsMessage } from "@/lib/tasks/transitions";
 import type { UpdateContext } from "@/lib/tasks/types";
 import { toastResult } from "@/lib/toast-result";
+import { AssigneePicker } from "./assignee-picker";
 
 // Update progress: the form behind the product's signature action. One Status control, with the same statuses
 // every list, board and report uses (docs/PLAN.md, 2026-11-03 log): picking Blocked asks what blocks it,
@@ -50,9 +52,8 @@ export function UpdateProgressForm({
   const [reason, setReason] = useState(statusDef(statuses, task.status).kind === "blocked" ? (task.blockedReason ?? "") : "");
   const [blockedBy, setBlockedBy] = useState(statusDef(statuses, task.status).kind === "blocked" ? (task.blockedBy ?? "") : "");
   const [showEvidence, setShowEvidence] = useState(false);
-  const [evidenceUrl, setEvidenceUrl] = useState("");
-  const [evidenceLabel, setEvidenceLabel] = useState("");
-  const [handOverTo, setHandOverTo] = useState("");
+  const [evidence, setEvidence] = useState<EvidenceDraft[]>([emptyEvidence]);
+  const [handOverTo, setHandOverTo] = useState<string[]>([]);
   const [approverId, setApproverId] = useState(context.defaultApprover ?? "");
   const [summary, setSummary] = useState("");
   const [errors, setErrors] = useState<Record<string, string[] | undefined>>({});
@@ -60,14 +61,9 @@ export function UpdateProgressForm({
 
   const field = (name: string) => `${name}-${task.id}`;
   const current = task.assigneeIds.map((id) => people.find((person) => person.id === id)).filter((person) => person !== undefined);
-  // Who will be on the task after this update: the handover target alone, or whoever is on it now.
-  const assigneesAfter = handOverTo ? [handOverTo] : task.assigneeIds;
-  const keepLabel =
-    current.length === 0
-      ? "Keep unassigned"
-      : current.length === 1
-        ? `Keep with ${nameOf(current[0])}`
-        : `Keep with ${current.map((person) => nameOf(person)).join(", ")}`;
+  // Who will be on the task after this update: the people it is handed over to, or whoever is on it now.
+  const assigneesAfter = handOverTo.length > 0 ? handOverTo : task.assigneeIds;
+  const keepLabel = current.length === 0 ? "Keep unassigned" : current.length === 1 ? `Keep with ${nameOf(current[0])}` : `Keep with ${current.map((person) => nameOf(person)).join(", ")}`;
   const currentDef = statusDef(statuses, task.status);
   const effectiveKey = status === "" ? task.status : status;
   const effective = statusDef(statuses, effectiveKey);
@@ -88,8 +84,7 @@ export function UpdateProgressForm({
   const summaryMissing = completing && !held && summary.trim() === "";
   // Made from a comment (2026-11-11 log): what closing or reopening it does to that comment, said before the save.
   const reopening = currentDef.closed && !effective.closed;
-  const linkedComment =
-    task.fromComment === null ? null : closing && !held && !currentDef.closed ? closingResolvesMessage(task.fromComment) : reopening ? reopeningMessage(task.fromComment) : null;
+  const linkedComment = task.fromComment === null ? null : closing && !held && !currentDef.closed ? closingResolvesMessage(task.fromComment) : reopening ? reopeningMessage(task.fromComment) : null;
   // The statuses this person may move the task to: completing a task that waits for approval is approving it;
   // rejecting and cancelling are edit rights; only a sub-task can be merged.
   const choices = activeStatuses(statuses).filter((each) => {
@@ -110,8 +105,7 @@ export function UpdateProgressForm({
         status,
         reason: blockedFields || closingWithReason ? reason : "",
         blockedBy: blockedFields ? blockedBy : "",
-        evidenceUrl: showEvidence ? evidenceUrl.trim() : "",
-        evidenceLabel: showEvidence ? evidenceLabel : "",
+        evidence: showEvidence ? evidenceToSend(evidence) : [],
         handOverTo,
         approverId: status !== "" && statusDef(statuses, status).kind === "awaiting_approval" ? approverId : "",
         summary: completing ? summary : "",
@@ -125,10 +119,9 @@ export function UpdateProgressForm({
       setErrors({});
       setProgress("");
       setNextAction("");
-      setEvidenceUrl("");
-      setEvidenceLabel("");
+      setEvidence([emptyEvidence]);
       setShowEvidence(false);
-      setHandOverTo("");
+      setHandOverTo([]);
       setSummary("");
       onSaved?.();
     });
@@ -212,23 +205,23 @@ export function UpdateProgressForm({
             </NativeSelect>
           </div>
           {error("status")}
-          {heldByStart ? <p className="rounded-md border bg-muted/60 px-3 py-2 text-[12px] text-muted-foreground" role="status">Move this task to In progress before {effective.kind === "completed" ? "completing it" : "sending it for approval"}.</p> : null}
-          {heldByPolicies ? <p className="rounded-md border border-status-awaiting-dot/30 bg-status-awaiting-bg px-3 py-2 text-[12px] text-status-awaiting-fg" role="status">{incompletePoliciesMessage(missingPolicies)}</p> : null}
+          {heldByStart ? (
+            <p className="rounded-md border bg-muted/60 px-3 py-2 text-[12px] text-muted-foreground" role="status">
+              Move this task to In progress before {effective.kind === "completed" ? "completing it" : "sending it for approval"}.
+            </p>
+          ) : null}
+          {heldByPolicies ? (
+            <p className="rounded-md border border-status-awaiting-dot/30 bg-status-awaiting-bg px-3 py-2 text-[12px] text-status-awaiting-fg" role="status">
+              {incompletePoliciesMessage(missingPolicies)}
+            </p>
+          ) : null}
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor={field("handover")} className="text-[13px] text-muted-foreground">
             Hand over to
           </Label>
-          <NativeSelect id={field("handover")} value={handOverTo} onChange={(event) => setHandOverTo(event.target.value)} title="Hands the task to one person.">
-            <option value="">{keepLabel}</option>
-            {people
-              .filter((person) => !(task.assigneeIds.length === 1 && task.assigneeIds[0] === person.id))
-              .map((person) => (
-                <option key={person.id} value={person.id}>
-                  {nameOf(person)}
-                </option>
-              ))}
-          </NativeSelect>
+          {/* Any number of people, like the assignees (2026-12-05): the ones picked become everyone on the task. */}
+          <AssigneePicker id={field("handover")} value={handOverTo} onChange={setHandOverTo} options={{ people, viewerId: null }} placeholder={keepLabel} className="w-full" />
         </div>
       </div>
 
@@ -308,7 +301,9 @@ export function UpdateProgressForm({
           <MessageSquareWarning className="mt-0.5 size-4 shrink-0" aria-hidden />
           <span>
             {openCommentsMessage(task.openComments, task.commentsWaitingOnTasks)}{" "}
-            {task.commentsWaitingOnTasks > 0 ? `${task.openComments === 1 ? "It is" : "They are"} under Comments and history; keep the task open for now.` : "Resolve them under Comments and history, or keep the task open for now."}
+            {task.commentsWaitingOnTasks > 0
+              ? `${task.openComments === 1 ? "It is" : "They are"} under Comments/Updates; keep the task open for now.`
+              : "Resolve them under Comments/Updates, or keep the task open for now."}
           </span>
         </p>
       ) : null}
@@ -368,29 +363,7 @@ export function UpdateProgressForm({
         </div>
       ) : null}
 
-      {showEvidence ? (
-        <div className="grid items-start gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <div className="grid gap-1.5">
-            <Input
-              aria-label="Evidence link"
-              placeholder="https://…"
-              value={evidenceUrl}
-              onChange={(event) => setEvidenceUrl(event.target.value)}
-              inputMode="url"
-              maxLength={LIMITS.url}
-              autoFocus
-              aria-invalid={errors.evidenceUrl ? true : undefined}
-            />
-            {error("evidenceUrl")}
-          </div>
-          <div className="grid gap-1.5">
-            <Input aria-label="Evidence label" placeholder="Label (optional)" value={evidenceLabel} onChange={(event) => setEvidenceLabel(event.target.value)} maxLength={LIMITS.evidenceLabel} />
-            <div className="flex justify-end">
-              <CharacterCounter value={evidenceLabel} max={LIMITS.evidenceLabel} />
-            </div>
-          </div>
-        </div>
-      ) : null}
+      {showEvidence ? <EvidenceFields links={evidence} onChange={setEvidence} max={context.evidenceLimit} autoFocus error={errors.evidence?.[0]} /> : null}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         {!showEvidence ? (

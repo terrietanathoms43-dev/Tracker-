@@ -1,5 +1,6 @@
 "use server";
 
+import { materializePolicies } from "@/lib/dal/workflow-policies";
 import { eq } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
@@ -13,6 +14,7 @@ import { submitLocalTask } from "@/lib/approvals/submit";
 import { lockTaskApprovals } from "@/lib/dal/approvals";
 import { recordActivity } from "@/lib/dal/activity";
 import { lockTask } from "@/lib/dal/tasks";
+import { assertNotEditLocked } from "@/lib/dal/edit-locks";
 import { LIMITS } from "@/lib/limits";
 import { log } from "@/lib/log";
 import { dispatch, type Notice } from "@/lib/notify";
@@ -48,6 +50,8 @@ export async function decideProposal(input: z.input<typeof decideSchema>): Promi
     const notices: Notice[] = [];
     const outcome = await db.transaction(async (tx): Promise<{ error: string } | { live: boolean }> => {
       const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
+      // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
+      await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");
       const { task, assignment } = locked;
       if (task.proposalStatus !== "pending") return { error: "This proposal isn't waiting for sign-off any more." };
@@ -75,6 +79,7 @@ export async function decideProposal(input: z.input<typeof decideSchema>): Promi
       const next = currentStep(remaining);
       if (next === null) {
         await tx.update(tasks).set({ proposalStatus: "approved", updatedAt: now }).where(eq(tasks.id, task.id));
+        await materializePolicies(tx, viewer.orgId, task.id, viewer.userId, now);
         drafts.push({ kind: "proposal_approved", after: { steps: steps.length } });
         notices.push({ ...base, recipients: [task.createdBy], kind: "proposal_decided", title: `Approved: ${task.title}`, body: data.note || "It is a live task now." });
         if (assignment.length > 0) notices.push({ ...base, recipients: assignment, kind: "assigned", title: `New task for you: ${task.title}`, body: task.nextAction ? `First step: ${task.nextAction}` : null });
@@ -127,6 +132,8 @@ export async function resubmitProposal(input: z.input<typeof resubmitSchema>): P
     const notices: Notice[] = [];
     const outcome = await db.transaction(async (tx): Promise<string | null> => {
       const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
+      // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
+      await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");
       const { task, scope } = locked;
       if (!isOpenProposal(task) || task.proposalStatus !== "declined") return "Only a declined proposal can be sent again.";
@@ -137,6 +144,7 @@ export async function resubmitProposal(input: z.input<typeof resubmitSchema>): P
       if (chain === null) {
         // The rule that made it a proposal is gone: it is live now.
         await tx.update(tasks).set({ proposalStatus: "approved", updatedAt: now }).where(eq(tasks.id, task.id));
+        await materializePolicies(tx, viewer.orgId, task.id, viewer.userId, now);
         await recordActivity(tx, { orgId: viewer.orgId, taskId: task.id, actorId: viewer.userId }, [{ kind: "proposal_approved", note: "No sign-off is required here any more." }], new Date(now.getTime() + 1));
         return null;
       }

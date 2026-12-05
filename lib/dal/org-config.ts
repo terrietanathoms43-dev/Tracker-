@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { db, type Db, type Tx } from "@/db";
 import { orgConfig } from "@/db/schema";
 import type { OrgRole } from "@/lib/constants";
+import type { ConfigurableLimit } from "@/lib/limits";
 import type { PermissionToggles } from "@/lib/permissions";
 
 // The workspace's admin-panel settings (Settings → Workspace, admins only). No row means defaults:
@@ -21,9 +22,11 @@ export type OrgConfig = {
   aiApiKeyTail: string | null;
   /** Admin-set switches: toggle key → boolean (PERMISSION_TOGGLES in lib/permissions.ts). */
   permissionOverrides: PermissionToggles;
+  /** Admin-tuned limits (2026-11-26): ConfigurableLimit key → value; absent keys keep the LIMITS default (limitOf). */
+  limits: Partial<Record<ConfigurableLimit, number>>;
 };
 
-const EMPTY: OrgConfig = { homeTabOrder: null, aiProvider: null, aiApiKey: null, aiApiKeyTail: null, permissionOverrides: {} };
+const EMPTY: OrgConfig = { homeTabOrder: null, aiProvider: null, aiApiKey: null, aiApiKeyTail: null, permissionOverrides: {}, limits: {} };
 
 /** The workspace's config row, or defaults when none exists yet. */
 export async function getOrgConfig(orgId: string, executor: Db | Tx = db): Promise<OrgConfig> {
@@ -36,6 +39,7 @@ export async function getOrgConfig(orgId: string, executor: Db | Tx = db): Promi
     aiApiKey: row.aiApiKey,
     aiApiKeyTail: row.aiApiKeyTail,
     permissionOverrides: row.permissionOverrides ?? {},
+    limits: row.limits ?? {},
   };
 }
 

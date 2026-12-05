@@ -1,3 +1,4 @@
+import { WorkflowPolicySection } from "@/components/tasks/workflow-policy-section";
 import { Archive, AudioLines, Target } from "lucide-react";
 import Link from "next/link";
 import type { Metadata } from "next";
@@ -85,6 +86,7 @@ export default async function ProjectPage(props: PageProps<"/projects/[id]">) {
           </>
         }
       />
+      {manage ? <WorkflowPolicySection orgId={viewer.orgId} kind="project" id={project.id} /> : null}
       {active && canCreateTask(viewer) ? <QuickAddTask today={today} defaults={{ projectId: project.id }} /> : null}
       <div className="grid gap-8">
         <div className="grid gap-3">
@@ -94,7 +96,7 @@ export default async function ProjectPage(props: PageProps<"/projects/[id]">) {
               This project is archived. Its goals and tasks stay readable.
             </p>
           ) : null}
-          <PlanningSummary description={project.description} progress={project.progress} />
+          <PlanningSummary description={project.description} progress={project.progress} tone="primary" />
         </div>
         <section aria-labelledby="project-goals-heading" className="min-w-0">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">

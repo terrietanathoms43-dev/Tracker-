@@ -10,6 +10,7 @@ import { recordActivity } from "@/lib/dal/activity";
 import { hasPendingDueChange, lockDueChange } from "@/lib/dal/due-changes";
 import { adminIds } from "@/lib/dal/orgs";
 import { lockTask } from "@/lib/dal/tasks";
+import { assertNotEditLocked } from "@/lib/dal/edit-locks";
 import { LIMITS } from "@/lib/limits";
 import { log } from "@/lib/log";
 import { dispatch, type Notice } from "@/lib/notify";
@@ -57,6 +58,8 @@ export async function requestDueChange(input: z.input<typeof requestSchema>): Pr
     const notices: Notice[] = [];
     const outcome = await db.transaction(async (tx): Promise<{ error: string } | { kind: DueChangeKind; from: string | null; applied: boolean } | null> => {
       const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
+      // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
+      await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");
       const { task, scope } = locked;
       if (!canEditTask(viewer, scope)) throw new GuardError("forbidden");
@@ -134,6 +137,8 @@ export async function decideDueChange(input: z.input<typeof decideSchema>): Prom
       if (change === null) throw new GuardError("not_found");
       if (change.status !== "pending") return { error: "This date change was already decided or withdrawn." };
       const locked = await lockTask(tx, viewer.orgId, change.taskId, viewer.statuses);
+      // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
+      await assertNotEditLocked(tx, viewer, change.taskId);
       if (locked === null) throw new GuardError("not_found");
       const { task } = locked;
       const title = task.goalCloser ? closerLabel(task.title, task.goalTitle) : task.title;

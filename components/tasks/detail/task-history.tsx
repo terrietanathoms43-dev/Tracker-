@@ -1,9 +1,10 @@
 "use client";
 
 import { cn } from "cn";
+import { Markdown } from "@/components/markdown";
 import { ArrowRight, CheckCircle2, Hourglass, ListPlus, RotateCcw } from "lucide-react";
 import Link from "next/link";
-import { Fragment, useState, useTransition } from "react";
+import { Fragment, useEffect, useState, useTransition } from "react";
 import { loadHistory, setCommentResolved } from "@/actions/tasks";
 import { StatusIcon } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
@@ -12,8 +13,9 @@ import { useStatusCatalog } from "@/components/status-catalog";
 import { statusDef } from "@/lib/statuses";
 import { LIMITS } from "@/lib/limits";
 import { commentWaitsMessage, titleFromComment, waitsForLabel } from "@/lib/tasks/comment-tasks";
+import { historyFilterCookie } from "@/lib/tasks/history-filter";
 import { nameOf } from "@/lib/tasks/people";
-import type { HistoryItem, HistoryPage } from "@/lib/tasks/types";
+import type { HistoryFilter, HistoryItem, HistoryPage } from "@/lib/tasks/types";
 import { toastResult } from "@/lib/toast-result";
 import { useTaskActions } from "../task-actions";
 import { CommentForm } from "./comment-form";
@@ -27,7 +29,12 @@ import { CommentForm } from "./comment-form";
 // reopening one opens the comment again. "Make a task" stays, for a second task from the same comment.
 
 /** Where the comments live, for the task the button makes. */
-export type HistoryTask = { id: string; title: string; projectId: string | null; goalId: string | null };
+export type HistoryTask = {
+  id: string;
+  title: string;
+  projectId: string | null;
+  goalId: string | null;
+};
 
 /** "Make a task" on one open comment: the New task dialog, prefilled from the comment and linked to it. */
 function MakeTaskButton({ task, item }: { task: HistoryTask; item: HistoryItem }) {
@@ -68,7 +75,18 @@ function ResolveButton({ taskId, item }: { taskId: string; item: HistoryItem }) 
       className={cn("h-7 shrink-0 text-[13px]", resolved && "text-muted-foreground")}
       disabled={pending}
       aria-label={`${resolved ? "Reopen" : "Resolve"} the comment by ${nameOf(item.actor)}`}
-      onClick={() => startTransition(async () => void toastResult(await setCommentResolved({ taskId, commentId: item.id, resolved: !resolved })))}
+      onClick={() =>
+        startTransition(
+          async () =>
+            void toastResult(
+              await setCommentResolved({
+                taskId,
+                commentId: item.id,
+                resolved: !resolved,
+              }),
+            ),
+        )
+      }
     >
       {resolved ? <RotateCcw aria-hidden /> : <CheckCircle2 aria-hidden />}
       {pending ? "Saving…" : resolved ? "Reopen" : "Resolve"}
@@ -123,7 +141,7 @@ function Entry({ task, item, canResolve }: { task: HistoryTask; item: HistoryIte
         ) : null}
         {item.type === "progress" ? (
           <div className="mt-1.5 grid gap-1 rounded-md bg-muted/60 px-3 py-2 text-base">
-            {item.body ? <p className="whitespace-pre-line">{item.body}</p> : null}
+            {item.body ? <Markdown text={item.body} /> : null}
             {item.nextAction ? (
               <p className="text-muted-foreground">
                 <span className="font-medium text-foreground/80">Next:</span> {item.nextAction}
@@ -142,7 +160,7 @@ function Entry({ task, item, canResolve }: { task: HistoryTask; item: HistoryIte
             data-comment={item.id}
             data-comment-state={resolved ? "resolved" : waitingFor.length > 0 ? "waiting" : "open"}
           >
-            <p className={cn("px-3 py-2 text-base break-words whitespace-pre-line", resolved && "text-muted-foreground")}>{item.body}</p>
+            <Markdown text={item.body ?? ""} className={cn("px-3 py-2 text-base", resolved && "text-muted-foreground")} />
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-inherit px-3 py-1.5 text-[13px]">
               {resolved ? (
                 <span className="inline-flex items-center gap-1.5 text-muted-foreground">
@@ -160,7 +178,11 @@ function Entry({ task, item, canResolve }: { task: HistoryTask; item: HistoryIte
                   ))}
                   {canResolve && !resolved ? <MakeTaskButton task={task} item={item} /> : null}
                   {waitingFor.length > 0 ? (
-                    <span className="inline-flex h-7 min-w-0 items-center gap-1.5 px-1.5 font-medium text-status-amber-fg" title={commentWaitsMessage(waitingFor.map((made) => made.title))} data-comment-waits>
+                    <span
+                      className="inline-flex h-7 min-w-0 items-center gap-1.5 px-1.5 font-medium text-status-amber-fg"
+                      title={commentWaitsMessage(waitingFor.map((made) => made.title))}
+                      data-comment-waits
+                    >
                       <Hourglass className="size-3.5 shrink-0" aria-hidden />
                       <span className="truncate">{waitsForLabel(waitingFor.map((made) => made.title))}</span>
                     </span>
@@ -179,40 +201,136 @@ function Entry({ task, item, canResolve }: { task: HistoryTask; item: HistoryIte
   );
 }
 
+/** Fired by the header's open-comments warning: the card scrolls into view showing the comments alone. */
+export const SHOW_COMMENTS_EVENT = "trackwise:show-comments";
+
+/** The switch in the card's heading (2026-11-30), and what each choice says when it has nothing to show. */
+const FILTERS: { value: HistoryFilter; label: string; empty: string }[] = [
+  { value: "all", label: "Everything", empty: "Nothing has happened yet." },
+  { value: "comments", label: "Comments", empty: "No comments yet." },
+  { value: "updates", label: "Updates", empty: "No updates yet." },
+];
+
 /**
  * Comments and history, merged newest first and grouped by day, 20 at a time (docs/PLAN.md §5). People who may
  * work on the task get the "Add a comment" box above it and Resolve on each comment; the heading counts what
- * is still open.
+ * is still open. A switch in the heading (2026-11-30) splits it in two: Comments (the conversation) and Updates
+ * (everything that happened to the task: progress notes, status, assignment, approvals, dates and the rest). Each
+ * choice pages through the server's own filtered list, so nothing older is missed. The choice is kept for the
+ * browser in a cookie (lib/tasks/history-filter.ts) and the server renders that view, so a refresh keeps it;
+ * Everything is the default. The header's open-comments warning shows Comments without changing the kept choice.
  */
-export function TaskHistory({ task, initial, canComment, openComments }: { task: HistoryTask; initial: HistoryPage; canComment: boolean; openComments: number }) {
+export function TaskHistory({
+  task,
+  initial,
+  initialFilter = "all",
+  canComment,
+  openComments,
+}: {
+  task: HistoryTask;
+  /** The first page the server rendered, of `initialFilter`'s entries. */
+  initial: HistoryPage;
+  /** The view this browser last picked (the history-filter cookie), which the server rendered. */
+  initialFilter?: HistoryFilter;
+  canComment: boolean;
+  openComments: number;
+}) {
   const taskId = task.id;
-  // Earlier pages are keyed to the first page the server sent: after an action refreshes the page, `initial`
-  // is a new object, so the list starts over from the fresh first page instead of keeping stale entries.
-  const [extra, setExtra] = useState<{ key: HistoryPage; pages: HistoryPage[] } | null>(null);
+  const [show, setShow] = useState<HistoryFilter>(initialFilter);
+  // Pages beyond the first are keyed to the first page the server sent, and to the choice: after an action refreshes
+  // the page, `initial` is a new object, so the list starts over from fresh data instead of keeping stale entries.
+  const [loaded, setLoaded] = useState<{
+    key: HistoryPage;
+    show: HistoryFilter;
+    pages: HistoryPage[];
+  } | null>(null);
   const [pending, startTransition] = useTransition();
-  const pages = extra !== null && extra.key === initial ? [initial, ...extra.pages] : [initial];
-  const items = pages.flatMap((page) => page.items);
-  const cursor = pages[pages.length - 1].nextCursor;
+  const current = loaded !== null && loaded.key === initial && loaded.show === show ? loaded.pages : null;
+  // The view the server rendered starts from its page; any other choice waits for its own first page.
+  const pages = show === initialFilter ? [initial, ...(current ?? [])] : current;
+  const items = pages?.flatMap((page) => page.items) ?? [];
+  const cursor = pages === null ? null : pages[pages.length - 1].nextCursor;
+
+  // Another choice fetches its first page when it is picked, and again whenever the page is refreshed under it.
+  useEffect(() => {
+    if (show === initialFilter || current !== null) return;
+    let live = true;
+    loadHistory({ taskId, cursor: null, show }).then((result) => {
+      if (live && toastResult(result)) setLoaded({ key: initial, show, pages: [result.data] });
+    });
+    return () => {
+      live = false;
+    };
+  }, [show, initial, initialFilter, taskId, current]);
+
+  // The header's "N open comments to resolve" warning: switch to Comments and bring the card into view.
+  useEffect(() => {
+    function showComments() {
+      setShow("comments");
+      document.getElementById("history-heading")?.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+    window.addEventListener(SHOW_COMMENTS_EVENT, showComments);
+    return () => window.removeEventListener(SHOW_COMMENTS_EVENT, showComments);
+  }, []);
+
+  const more = () =>
+    startTransition(async () => {
+      if (cursor === null) return;
+      const result = await loadHistory({ taskId, cursor, show });
+      if (toastResult(result))
+        setLoaded({
+          key: initial,
+          show,
+          pages: [...(current ?? []), result.data],
+        });
+    });
 
   return (
-    <section aria-labelledby="history-heading" className="rounded-xl border bg-card">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3 md:px-6">
-        <h2 id="history-heading" className="text-base font-semibold">
-          Comments and history
-        </h2>
-        {openComments > 0 ? (
-          <span className="rounded-md bg-status-amber-bg px-2 py-0.5 text-[13px] font-medium text-status-amber-fg tabular-nums">
-            {openComments === 1 ? "1 open comment" : `${openComments} open comments`}
-          </span>
-        ) : null}
+    <section aria-labelledby="history-heading" className="min-w-0 rounded-xl border bg-card" data-history>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b px-5 py-3 md:px-6">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h2 id="history-heading" className="scroll-mt-20 text-base font-semibold">
+            Comments/Updates
+          </h2>
+          {openComments > 0 ? (
+            <span className="rounded-md bg-status-amber-bg px-2 py-0.5 text-[13px] font-medium text-status-amber-fg tabular-nums">
+              {openComments === 1 ? "1 open comment" : `${openComments} open comments`}
+            </span>
+          ) : null}
+        </div>
+        <div role="group" aria-label="Show" className="inline-flex shrink-0 rounded-md bg-muted p-0.5" data-history-filter={show}>
+          {FILTERS.map((filter) => (
+            <button
+              key={filter.value}
+              type="button"
+              aria-pressed={show === filter.value}
+              onClick={() => {
+                setShow(filter.value);
+                // Kept for this browser, so a refresh (or the next task) opens on the same view.
+                document.cookie = historyFilterCookie(filter.value);
+              }}
+              className={cn(
+                "h-7 rounded-[5px] px-2.5 text-[13px] font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+                show === filter.value && "bg-background text-foreground shadow-xs",
+              )}
+              data-history-show={filter.value}
+            >
+              {filter.label}
+            </button>
+          ))}
+        </div>
       </div>
       {canComment ? (
         <div className="border-b px-5 py-4 md:px-6">
           <CommentForm taskId={taskId} />
         </div>
       ) : null}
-      {items.length === 0 ? (
-        <p className="px-5 py-4 text-base text-muted-foreground md:px-6">Nothing has happened yet.</p>
+      {pages === null ? (
+        <p className="px-5 py-4 text-base text-muted-foreground md:px-6" aria-live="polite">
+          Loading…
+        </p>
+      ) : items.length === 0 ? (
+        <p className="px-5 py-4 text-base text-muted-foreground md:px-6">{FILTERS.find((filter) => filter.value === show)?.empty}</p>
       ) : (
         <ol className="px-5 py-2 md:px-6">
           {items.map((item, index) => (
@@ -229,17 +347,7 @@ export function TaskHistory({ task, initial, canComment, openComments }: { task:
       )}
       {cursor ? (
         <div className="flex justify-center border-t p-3">
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={pending}
-            onClick={() =>
-              startTransition(async () => {
-                const result = await loadHistory({ taskId, cursor });
-                if (toastResult(result)) setExtra((current) => ({ key: initial, pages: [...(current !== null && current.key === initial ? current.pages : []), result.data] }));
-              })
-            }
-          >
+          <Button variant="ghost" size="sm" disabled={pending} onClick={more}>
             {pending ? "Loading…" : "Load more"}
           </Button>
         </div>

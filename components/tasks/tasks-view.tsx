@@ -1,7 +1,6 @@
 import { SearchX, SquareCheckBig } from "lucide-react";
 import Link from "next/link";
 import { EmptyState } from "@/components/empty-state";
-import { PageHeader } from "@/components/page-header";
 import { LastFilters } from "@/components/tasks/last-filters";
 import { LocalTasksSection } from "@/components/tasks/local-section";
 import { QuickAddTask } from "@/components/tasks/quick-add-task";
@@ -9,6 +8,7 @@ import { SelectionProvider } from "@/components/tasks/selection";
 import { TaskBoard } from "@/components/tasks/task-board";
 import { TaskList } from "@/components/tasks/task-list";
 import { TaskToolbar } from "@/components/tasks/task-toolbar";
+import { TabContentMotion } from "@/components/home/tab-motion";
 import { ViewTabs } from "@/components/home/view-tabs";
 import { Button } from "@/components/ui/button";
 import { boardTasks, listTasks, localTasks, taskFormOptions } from "@/lib/dal/tasks";
@@ -37,51 +37,62 @@ export async function TasksView({ viewer, filters, view, tabsConfig, scope }: { 
 
   return (
     <>
-      <PageHeader title="Tasks" description={scope ? `In ${scope.name}` : undefined} />
-      <QuickAddTask today={today} defaults={scope && scope.status === "active" ? { projectId: scope.id } : {}} />
+      {/* The tab row is the top of the page here (only Overview has a greeting above it); the heading stays for
+          screen readers, and the selected tab names the page for everyone else. */}
       <ViewTabs active={view} query={query.toString()} config={tabsConfig} />
-      <TaskToolbar filters={filters} view={view} people={options.people} goals={options.goals} today={today} statuses={viewer.statuses} />
-      <LastFilters current={query.toString()} view={view} />
-      {local.length > 0 ? (
-        <div className="mb-6">
-          <LocalTasksSection items={local} today={today} />
-        </div>
-      ) : null}
-      {empty ? (
-        isFiltered(filters) ? (
-          <EmptyState
-            icon={SearchX}
-            title="Nothing matches these filters"
-            action={
-              <Button asChild variant="outline">
-                <Link href={tasksHref({ sort: filters.sort }, view)}>Clear filters</Link>
-              </Button>
-            }
-          />
-        ) : (
-          <EmptyState
-            icon={SquareCheckBig}
-            title={local.length > 0 ? "Nothing on the main board yet" : view === "board" ? "No tasks yet" : "No open tasks"}
-            description={
-              local.length > 0
-                ? "Your local tasks above are yours alone until you send them on."
-                : scope
-                  ? `Nothing in ${scope.name} yet. Add the first task above, or pick All projects in the navigation.`
-                  : view === "board"
-                    ? "Add the first one above and it will show up in its column."
-                    : "Add the first one above, or switch on Show closed to see finished work."
-            }
-          />
-        )
-      ) : page ? (
-        <SelectionProvider canDelete={isLeader(viewer)}>
-          <div className="overflow-hidden rounded-lg border bg-card">
-            <TaskList page={page} today={today} query={Object.fromEntries(query)} />
+      <TabContentMotion tab={view}>
+        {/* First inside the content, not above the tab row: an absolutely placed first element makes the router scroll the page to it on arrival. */}
+        <h1 className="sr-only">Tasks</h1>
+        {scope ? <p className="-mt-1 mb-3 text-sm text-muted-foreground">In {scope.name}</p> : null}
+        <QuickAddTask today={today} defaults={scope && scope.status === "active" ? { projectId: scope.id } : {}} />
+        <TaskToolbar filters={filters} view={view} people={options.people} goals={options.goals} today={today} statuses={viewer.statuses} />
+        <LastFilters current={query.toString()} view={view} />
+        {local.length > 0 ? (
+          <div className="mb-6">
+            <LocalTasksSection items={local} today={today} />
           </div>
-        </SelectionProvider>
-      ) : columns ? (
-        <TaskBoard columns={columns} today={today} statuses={(() => { const board = boardStatuses(viewer.statuses); return filters.status.length > 0 ? board.filter((status) => filters.status.includes(status.key)) : board; })()} />
-      ) : null}
+        ) : null}
+        {empty ? (
+          isFiltered(filters) ? (
+            <EmptyState
+              icon={SearchX}
+              title="Nothing matches these filters"
+              action={
+                <Button asChild variant="outline">
+                  <Link href={tasksHref({ sort: filters.sort }, view)}>Clear filters</Link>
+                </Button>
+              }
+            />
+          ) : (
+            <EmptyState
+              icon={SquareCheckBig}
+              title={local.length > 0 ? "Nothing on the main board yet" : view === "board" ? "No tasks yet" : "No open tasks"}
+              description={
+                local.length > 0
+                  ? "Your local tasks above are yours alone until you send them on."
+                  : scope
+                    ? `Nothing in ${scope.name} yet. Add the first task above, or pick All projects in the navigation.`
+                    : view === "board"
+                      ? "Add the first one above and it will show up in its column."
+                      : "Add the first one above, or switch on Show closed to see finished work."
+              }
+            />
+          )
+        ) : page ? (
+          <SelectionProvider canDelete={isLeader(viewer)}>
+            {filters.sort === "smart" || filters.sort === "due" ? (
+              // In date order the list draws one card per date section itself, with gaps between them.
+              <TaskList page={page} today={today} query={Object.fromEntries(query)} dateSections />
+            ) : (
+              <div className="overflow-hidden rounded-lg border bg-card">
+                <TaskList page={page} today={today} query={Object.fromEntries(query)} />
+              </div>
+            )}
+          </SelectionProvider>
+        ) : columns ? (
+          <TaskBoard columns={columns} today={today} statuses={(() => { const board = boardStatuses(viewer.statuses); return filters.status.length > 0 ? board.filter((status) => filters.status.includes(status.key)) : board; })()} />
+        ) : null}
+      </TabContentMotion>
     </>
   );
 }

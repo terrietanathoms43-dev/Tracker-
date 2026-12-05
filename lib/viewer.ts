@@ -53,7 +53,7 @@ const resolve = cache(async (): Promise<Resolved> => {
 
   return {
     status: "ok",
-    viewer: { userId: user.id, orgId: org.orgId, orgRole: org.role, timezone: safeTimeZone(user.timezone ?? org.timezone), toggles: config.permissionOverrides, statuses },
+    viewer: { userId: user.id, orgId: org.orgId, orgRole: org.role, timezone: safeTimeZone(user.timezone ?? org.timezone), toggles: config.permissionOverrides, limits: config.limits, statuses },
     user,
     org,
     orgs: memberships,

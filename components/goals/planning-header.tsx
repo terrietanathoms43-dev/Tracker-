@@ -29,7 +29,7 @@ export function PlanningHeader({ back, title, actions, meta }: { back: { href: s
  * What it is for (a goal's success criteria lead in larger type) and how far along it is. Counts only, from the
  * tasks underneath: the page's answer to "how far along is this?".
  */
-export function PlanningSummary({ successCriteria, description, progress }: { successCriteria?: string | null; description: string | null; progress: TaskProgress }) {
+export function PlanningSummary({ successCriteria, description, progress, tone }: { successCriteria?: string | null; description: string | null; progress: TaskProgress; tone?: "highlight" | "primary" }) {
   const hasText = Boolean(successCriteria || description);
   return (
     <section aria-label="Progress" className="rounded-lg border bg-card p-4 md:p-5">
@@ -40,7 +40,7 @@ export function PlanningSummary({ successCriteria, description, progress }: { su
         </>
       ) : null}
       {description ? <p className={cn("max-w-prose text-base whitespace-pre-line", successCriteria && "mt-3 text-muted-foreground")}>{description}</p> : null}
-      <ProgressBar {...progress} size="lg" className={hasText ? "mt-5" : undefined} />
+      <ProgressBar {...progress} size="lg" tone={tone} className={hasText ? "mt-5" : undefined} />
     </section>
   );
 }

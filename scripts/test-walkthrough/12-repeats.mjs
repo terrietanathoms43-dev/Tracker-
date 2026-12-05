@@ -5,7 +5,7 @@
 // of its tasks, closer included; a member can't mark a goal completed from its page.
 //
 // Usage: node scripts/test-walkthrough/12-repeats.mjs [--base=http://localhost:3021]
-import { closePool, finish, openBrowser, query, sleep, step, stoppedOn, tidy } from "./lib.mjs";
+import { closePool, finish, openBrowser, openUpdateForm, query, sleep, step, stoppedOn, tidy } from "./lib.mjs";
 
 const browsers = {};
 const org = "select id from organizations where slug = 'trackwise-demo'";
@@ -18,6 +18,7 @@ try {
   const jordan = (browsers.jordan = await openBrowser({ role: "member", width: 1280, height: 900 }));
   await jordan.goto(`/tasks/${tapes.id}`, 4000);
   step("the task page says how it repeats", (await jordan.waitFor("Change the backup tapes")) && (await jordan.has("Every day at 8:00 AM")));
+  await openUpdateForm(jordan);
   const statusOptions = await jordan.evaluate(`[...document.querySelectorAll('select[id^="status-"] option')].map((o) => o.textContent.trim())`);
   step(
     "the Update progress form offers the one set of statuses, no separate Mark as",
