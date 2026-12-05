@@ -37,7 +37,7 @@ export function CreateTaskDialog({
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>New task</DialogTitle>
+          <DialogTitle>{defaults.sourceComment ? "Create sub-task from comment" : "New task"}</DialogTitle>
           <DialogDescription className="sr-only">Say what needs doing; everything else is optional.</DialogDescription>
         </DialogHeader>
         {open ? <CreateTaskForm

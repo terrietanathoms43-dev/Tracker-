@@ -15,7 +15,7 @@ import { describeRegate, regateMovedTask } from "@/lib/approvals/move";
 import { submitLocalTask } from "@/lib/approvals/submit";
 import { recordActivity } from "@/lib/dal/activity";
 import { applyAssignment, snapshotAssignment, validateAssignment } from "@/lib/dal/assignments";
-import { describeLinked, lockSourceComment, openTasksFromComment, syncLinkedWork, type LinkedOutcome } from "@/lib/dal/comment-tasks";
+import { describeLinked, findSourceComment, lockSourceComment, openTasksFromComment, syncLinkedWork, type LinkedOutcome } from "@/lib/dal/comment-tasks";
 import { findGoal } from "@/lib/dal/goals";
 import { listHistory, lockComment } from "@/lib/dal/history";
 import { findMembership, leaderIds } from "@/lib/dal/orgs";
@@ -282,8 +282,8 @@ async function attachUnder(tx: Tx, viewer: Viewer, child: Locked, parent: Locked
   if ((await subTaskIds(tx, viewer.orgId, child.task.id)).length > 0) throw new GuardError("forbidden", "That task has sub-tasks of its own: detach them first (one level only).");
   if (child.task.parentTaskId === parent.task.id) return;
   if (child.task.sourceCommentId !== null) {
-    const source = await lockSourceComment(tx, viewer.orgId, child.task.sourceCommentId, viewer.statuses);
-    if (source !== null && source.comment.taskId !== parent.task.id) throw new GuardError("conflict", "A comment sub-task must stay under the task its comment is on.");
+    const source = await findSourceComment(tx, viewer.orgId, child.task.sourceCommentId);
+    if (source !== null && source.taskId !== parent.task.id) throw new GuardError("conflict", "A comment sub-task must stay under the task its comment is on.");
   }
   // A sub-task goes where its parent goes, so it leaves a group of its own (2026-11-11 log).
   await leaveGroup(tx, { orgId: viewer.orgId, actorId: viewer.userId }, child.task, now, { note: "It became a sub-task, which goes where its parent goes." });
@@ -333,8 +333,8 @@ export async function detachTask(input: z.input<typeof detachSchema>): Promise<A
       assertCodeRedThawed(viewer, task);
       if (task.parentTaskId === null) throw new GuardError("conflict", "This task is not attached to another.");
       if (task.sourceCommentId !== null) {
-        const source = await lockSourceComment(tx, viewer.orgId, task.sourceCommentId, viewer.statuses);
-        if (source?.comment.taskId === task.parentTaskId) throw new GuardError("conflict", "A comment sub-task must stay under its source task.");
+        const source = await findSourceComment(tx, viewer.orgId, task.sourceCommentId);
+        if (source?.taskId === task.parentTaskId) throw new GuardError("conflict", "A comment sub-task must stay under its source task.");
       }
       const [parent] = await tx.select({ title: tasks.title }).from(tasks).where(eq(tasks.id, task.parentTaskId));
       const reopen = statusDef(viewer.statuses, task.status).kind === "merged";

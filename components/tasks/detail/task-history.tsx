@@ -51,7 +51,7 @@ function MakeTaskButton({ task, item }: { task: HistoryTask; item: HistoryItem }
       onClick={() =>
         openCreate({
           title: titleFromComment(item.body ?? "", LIMITS.taskTitle),
-          description: `From a comment by ${nameOf(item.actor)} on “${task.title}” (/tasks/${task.id}):\n\n${item.body ?? ""}`,
+          description: `From a comment by ${nameOf(item.actor)} on “${task.title}” (/tasks/${task.id}#comment-${item.id}):\n\n${item.body ?? ""}`,
           parentId: task.id,
           projectId: task.projectId ?? "",
           goalId: task.goalId ?? "",
