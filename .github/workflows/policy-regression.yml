@@ -1,0 +1,63 @@
+name: Policy browser regression
+on:
+  pull_request:
+    branches: [staging]
+    paths:
+      - 'actions/**'
+      - 'app/**'
+      - 'components/**'
+      - 'lib/**'
+      - 'db/**'
+      - 'scripts/test-policy-browser.mjs'
+      - '.github/workflows/policy-regression.yml'
+permissions:
+  contents: read
+jobs:
+  policy-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: policy_ci
+          POSTGRES_PASSWORD: policy_ci
+          POSTGRES_DB: policy_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U policy_ci -d policy_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://policy_ci:policy_ci@localhost:5432/policy_ci
+      BETTER_AUTH_SECRET: local-ci-secret-only-not-for-production
+      BETTER_AUTH_URL: http://localhost:3015
+      TEST_MODE_SECRET: isolated-ci-test-mode-only
+      TEST_BASE_URL: http://localhost:3015
+      POLICY_TEST_ISOLATED: '1'
+      CHROME_PATH: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run db:push -- --force
+      - run: npm run test:seed
+      - name: Start isolated development server
+        run: |
+          npm run dev > /tmp/policy-ci-server.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl -fsS --max-time 10 http://localhost:3015/login > /dev/null; then exit 0; fi
+            sleep 2
+          done
+          cat /tmp/policy-ci-server.log
+          exit 1
+      - name: Authenticated policy browser test
+        run: node scripts/test-policy-browser.mjs
+      - name: Server diagnostics
+        if: failure()
+        run: cat /tmp/policy-ci-server.log || true
