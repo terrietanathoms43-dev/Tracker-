@@ -75,3 +75,27 @@ export async function applyWorkflowPolicies(input: z.input<typeof applySchema>) 
     return ok(undefined, "Policies applied.");
   });
 }
+
+const updateSchema = z.object({ policyId: id, name: z.string().trim().min(1).max(100), labels: z.array(z.string().trim().min(1).max(200)).min(1).max(20) });
+
+/** Update the reusable definition, never an existing task's signed snapshot. */
+export async function updateWorkflowPolicy(input: z.input<typeof updateSchema>) {
+  return runAction("policies.update", updateSchema, input, async (data) => {
+    const viewer = await requireViewer();
+    const [owner] = await db.select({ kind: workflowPolicies.ownerKind, id: workflowPolicies.ownerId }).from(workflowPolicies).where(and(eq(workflowPolicies.orgId, viewer.orgId), eq(workflowPolicies.id, data.policyId)));
+    if (!owner) throw new GuardError("not_found");
+    await validateScope(viewer, owner);
+    await db.transaction(async (tx) => {
+      const [policy] = await tx.select().from(workflowPolicies).where(and(eq(workflowPolicies.orgId, viewer.orgId), eq(workflowPolicies.id, data.policyId))).for("update");
+      if (!policy) throw new GuardError("not_found");
+      const remaining = [...policy.templates];
+      const templates = data.labels.map((label) => {
+        const index = remaining.findIndex((item) => item.label === label);
+        return index === -1 ? { id: crypto.randomUUID(), label } : remaining.splice(index, 1)[0];
+      });
+      await tx.update(workflowPolicies).set({ name: data.name, templates, updatedAt: new Date() }).where(and(eq(workflowPolicies.orgId, viewer.orgId), eq(workflowPolicies.id, data.policyId)));
+    });
+    refresh();
+    return ok(undefined, "Policy updated for future applications.");
+  });
+}
