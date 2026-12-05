@@ -32,7 +32,7 @@ export default async function PoliciesPage() {
       </header>
       <PolicyLibrary
         scopes={scopes}
-        policies={policies.map((p) => ({ id: p.id, name: p.name, ownerKind: p.ownerKind, ownerId: p.ownerId, labels: p.templates.map((t) => t.label), editable: p.ownerKind !== "workspace" || admin }))}
+        policies={policies.map((p) => ({ id: p.id, name: p.name, ownerKind: p.ownerKind, ownerId: p.ownerId, labels: p.templates.map((t) => t.label), description: p.description, signoff: p.signoff, retired: p.retiredAt !== null, editable: p.ownerKind !== "workspace" || admin }))}
         attachments={attachments.map((a) => ({ policyId: a.policyId, scopeKind: a.scopeKind, scopeId: a.scopeId }))}
       />
     </div>
