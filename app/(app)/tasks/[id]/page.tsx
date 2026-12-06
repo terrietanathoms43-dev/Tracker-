@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { GroupSection } from "@/components/tasks/detail/group-section";
-import { ResumeCard } from "@/components/tasks/detail/resume-card";
 import { SubTasksSection } from "@/components/tasks/detail/sub-tasks-section";
-import { TaskDetails } from "@/components/tasks/detail/task-details";
 import { TaskDrafts } from "@/components/tasks/detail/task-drafts";
 import { TaskHeader } from "@/components/tasks/detail/task-header";
 import { TaskHistory } from "@/components/tasks/detail/task-history";
+import { TaskOverview } from "@/components/tasks/detail/task-overview";
 import { UpstreamCard } from "@/components/tasks/detail/upstream-card";
 import { CurrentTask } from "@/components/tasks/task-actions";
 import { db } from "@/db";
@@ -17,37 +17,43 @@ import { pendingDueChangeForTask } from "@/lib/dal/due-changes";
 import { listHistory } from "@/lib/dal/history";
 import { pinnedProjectIds } from "@/lib/dal/projects";
 import { activePlanning, getTask, listLinks, taskPeople, tasksForGroup, tasksForParent } from "@/lib/dal/tasks";
+import { limitOf } from "@/lib/limits";
 import { canApproveTask, canEditTask, canGroupTask, canReadTask, canRejectTask, canUpdateProgress, isAdmin, isWorker } from "@/lib/permissions";
 import { describeRecurrence } from "@/lib/recurrence";
 import { statusDef } from "@/lib/statuses";
 import { defaultApproverFor } from "@/lib/tasks/approver";
 import { closerLabel } from "@/lib/tasks/closer";
+import { HISTORY_FILTER_COOKIE, parseHistoryFilter } from "@/lib/tasks/history-filter";
 import { nameOf } from "@/lib/tasks/people";
 import type { TaskAbilities, UpdateContext } from "@/lib/tasks/types";
 import { dayKey, formatRelative } from "@/lib/time";
 import { requireViewer } from "@/lib/viewer";
 
-// /tasks/[id]: one task, Resume card first.
+// /tasks/[id]: one task.
 
 export const metadata: Metadata = { title: "Task" };
 
 /**
- * "What is this, what happened, what happens next, who must act?" (docs/BRIEF.md §5), answered top down:
- * the header, the Resume card with its inline update form (or the proposal's sign-off strip, or a local task's
- * strip with the chain a send would start), the details, the viewer's own drafts attached to the task (private to
- * them, 2026-11-11 log), then comments and history. A local task is found only by its maker (lib/permissions.ts
- * canReadTask). What the task is tied to comes before the details: the comment it was made from above the Resume
- * card, then its sub-tasks, then the tasks it is grouped with (2026-11-11 log, task groups and comment tasks).
+ * "What is this, what happened, what happens next, who must act?" (docs/BRIEF.md §5), answered top down
+ * (2026-11-30 layout): the header (title, copy link, Update progress opening its form downward, + for a sub-task;
+ * then status, assignees and priority), one card with the strip for a state that needs someone, the description,
+ * the supporting facts in small type, the evidence and where the work stopped; the comment it was made from; then
+ * comments and history. After them come its sub-tasks, the tasks it is grouped with and the viewer's own drafts
+ * attached to it (private to them, 2026-11-11 log). The task page has no policy card (2026-11-30): policies are
+ * attached on the workspace, project and goal, and their steps show as the task's checklist in the card above. A local task is found only by its maker
+ * (lib/permissions.ts canReadTask).
  */
 export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
   const { id } = await props.params;
   const viewer = await requireViewer();
   const worker = isWorker(viewer);
+  // The Comments and history view this browser last picked (2026-11-30): its first page comes with the page.
+  const historyFilter = parseHistoryFilter((await cookies()).get(HISTORY_FILTER_COOKIE)?.value);
   // One round trip; nothing is rendered unless the viewer may read the task (a foreign id is simply not found).
   const [found, links, history, people, planning, pinnedProjects, drafts, dueChange] = await Promise.all([
     getTask(viewer, id),
     listLinks(viewer, id),
-    listHistory(viewer, id, null),
+    listHistory(viewer, id, null, new Date(), historyFilter),
     worker ? taskPeople(viewer) : [],
     activePlanning(viewer),
     pinnedProjectIds(viewer),
@@ -100,40 +106,52 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
         people,
         defaultApprover: defaultApproverFor(people, detail.approver?.id ?? null, scope.assigneeIds),
         abilities,
+        evidenceLimit: limitOf(viewer.limits, "evidenceLinks"),
       }
     : null;
 
+  const status = statusDef(viewer.statuses, detail.status);
   return (
-    <div className="mx-auto max-w-3xl">
+    // min-w-0 all the way down: the page column is never wider than the page gives it, whatever a card holds.
+    <div className="mx-auto max-w-3xl min-w-0">
       <CurrentTask id={detail.id} title={detail.goalCloser ? closerLabel(detail.title, detail.goal?.title) : detail.title} actionable={abilities.progress} />
-      <TaskHeader detail={detail} abilities={abilities} today={today} />
-      <div className="grid gap-5">
-        {detail.fromComment !== null ? <UpstreamCard fromComment={detail.fromComment} closed={statusDef(viewer.statuses, detail.status).closed} /> : null}
-        <ResumeCard statuses={viewer.statuses} detail={detail} links={links} removableLinks={removableLinks} abilities={abilities} updateContext={updateContext} localChain={localChain} timeZone={viewer.timezone} now={now} />
-        {subTasks !== null ? (
-          <SubTasksSection task={{ id: detail.id, projectId: detail.project?.id ?? null, goalId: detail.goal?.id ?? null }} items={subTasks} today={today} canEdit={abilities.edit} readOnly={!abilities.progress} />
-        ) : null}
-        {detail.group !== null && groupTasks !== null ? (
-          <GroupSection task={{ id: detail.id, title: detail.title }} group={detail.group} others={groupTasks.filter((item) => item.id !== detail.id)} today={today} canEdit={canGroupTask(viewer, scope)} readOnly={!abilities.progress} />
-        ) : null}
-        <TaskDetails
+      <TaskHeader
+        detail={detail}
+        abilities={abilities}
+        today={today}
+        updateContext={updateContext}
+        people={people.map(({ id: personId, name, email, image }) => ({ id: personId, name, email, image }))}
+        viewerId={viewer.userId}
+        subTaskIds={subTasks === null ? null : subTasks.map((item) => item.id)}
+      />
+      {/* One column, never wider than the page gives it (grid-cols-1 is minmax(0, 1fr)): what a card cannot wrap, a
+          sub-task row's "Part of …" chip say, is cut off inside the card instead of widening every card on the page. */}
+      <div className="grid grid-cols-1 gap-5">
+        <TaskOverview
           detail={detail}
-          canGroup={canGroupTask(viewer, scope) && detail.parent === null && !detail.goalCloser}
+          links={links}
+          removableLinks={removableLinks}
           abilities={abilities}
-          people={people.map(({ id: personId, name, email, image }) => ({ id: personId, name, email, image }))}
-          viewerId={viewer.userId}
+          statuses={viewer.statuses}
+          localChain={localChain}
+          canGroup={canGroupTask(viewer, scope) && detail.parent === null && !detail.goalCloser}
           dueChange={dueChange}
+          viewerId={viewer.userId}
           viewerIsAdmin={isAdmin(viewer)}
           projects={planning.projects}
           pinnedProjects={pinnedProjects}
           goals={planning.goals}
           today={today}
           timeZone={viewer.timezone}
-          statuses={viewer.statuses}
           now={now}
         />
+        {detail.fromComment !== null ? <UpstreamCard fromComment={detail.fromComment} closed={status.closed} /> : null}
+        <TaskHistory task={{ id: detail.id, title: detail.title, projectId: detail.project?.id ?? null, goalId: detail.goal?.id ?? null }} initial={history} initialFilter={historyFilter} canComment={abilities.progress} openComments={detail.openComments} />
+        {subTasks !== null && subTasks.length > 0 ? <SubTasksSection items={subTasks} today={today} readOnly={!abilities.progress} /> : null}
+        {detail.group !== null && groupTasks !== null ? (
+          <GroupSection task={{ id: detail.id, title: detail.title }} group={detail.group} others={groupTasks.filter((item) => item.id !== detail.id)} today={today} canEdit={canGroupTask(viewer, scope)} readOnly={!abilities.progress} />
+        ) : null}
         <TaskDrafts drafts={drafts.map((draft) => ({ ...draft, updated: formatRelative(new Date(draft.updatedAt), now, viewer.timezone) }))} />
-        <TaskHistory task={{ id: detail.id, title: detail.title, projectId: detail.project?.id ?? null, goalId: detail.goal?.id ?? null }} initial={history} canComment={abilities.progress} openComments={detail.openComments} />
       </div>
     </div>
   );

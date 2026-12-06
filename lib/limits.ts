@@ -20,6 +20,8 @@ export const LIMITS = {
   /** The note a proposal is declined with (the proposer reads it). */
   approvalNote: 1_000,
   evidenceLabel: 120,
+  /** How many evidence links one update, transition or "Add link" save may carry (2026-11-26). */
+  evidenceLinks: 5,
   /** What a group of tasks has in common ("Login revamp"); optional. */
   groupName: 80,
   /** Anything longer is not a link a person would click; http(s) is checked on top of this. */
@@ -60,3 +62,12 @@ export const LIMITS = {
   // Transient text (filters and the command palette) — never stored, capped to keep URLs and queries sane.
   search: 100,
 } as const;
+
+/** A LIMITS key an admin may tune for their workspace (org_config.limits; Settings → Workspace → Limits). */
+export type ConfigurableLimit = "evidenceLinks";
+
+/** Each configurable limit's allowed range: the admin form's min/max and the action's clamp. */
+export const LIMIT_BOUNDS: Record<ConfigurableLimit, { min: number; max: number }> = { evidenceLinks: { min: 1, max: 20 } };
+
+/** The value a screen or action enforces: the workspace's override, else the default in LIMITS. */
+export const limitOf = (overrides: Partial<Record<ConfigurableLimit, number>> | null | undefined, key: ConfigurableLimit): number => overrides?.[key] ?? LIMITS[key];

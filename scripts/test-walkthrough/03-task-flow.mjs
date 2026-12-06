@@ -6,14 +6,15 @@
 // task get Not found.
 //
 // Usage: node scripts/test-walkthrough/03-task-flow.mjs [--base=http://localhost:3021]
-import { closePool, finish, openBrowser, query, sleep, step, stoppedOn, tidy } from "./lib.mjs";
+import { closePool, finish, openBrowser, openUpdateForm, query, sleep, step, stoppedOn, tidy } from "./lib.mjs";
 
 const TITLE = `Walkthrough rotate the API keys ${Date.now().toString().slice(-5)}`;
 const started = new Date();
 const browsers = {};
 
-/** Fills the Resume card's Update progress form and saves it; `mark` picks the Status. */
+/** Opens the Update progress area under the title, fills the form and saves it; `mark` picks the Status. */
 async function updateProgress(browser, taskId, { progress, next, mark }) {
+  await openUpdateForm(browser);
   await browser.type(`#progress-${taskId}`, progress);
   if (next) await browser.type(`#next-${taskId}`, next);
   if (mark) await browser.select(`#status-${taskId}`, mark);
@@ -85,6 +86,7 @@ try {
   step("Mark unblocked clears the blocker", unblocked?.status === "in_progress" && unblocked?.blocked_reason === null, JSON.stringify(unblocked));
 
   // --- 4. send for approval: Morgan by default -------------------------------------------------------------------
+  await openUpdateForm(jordan);
   await jordan.select(`#status-${created.id}`, "awaiting_approval");
   await sleep(500);
   const approver = await jordan.evaluate(`document.querySelector("#approver-${created.id}")?.selectedOptions?.[0]?.textContent ?? null`);

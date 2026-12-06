@@ -123,13 +123,15 @@ try {
   const [grouped] = await query("select count(*)::int as n from tasks where parent_task_id = $1", [target.id]);
   step("the target has two sub-tasks in the database", grouped?.n === 2, JSON.stringify(grouped));
 
-  // --- 6. a sub-task from the parent page's add bar -----------------------------------------------------------------------------
+  // --- 6. a sub-task from the + beside Update progress (2026-11-30: the section only lists them) -------------------------------
   await morgan.goto(`/tasks/${target.id}`, 4000);
   await morgan.waitFor("Sub-tasks");
-  await sleep(1000);
-  await morgan.type('[data-sub-tasks] textarea[id="quick-add-text"]', SUB);
-  await morgan.click("Add task", { exact: true, within: "[data-sub-tasks]", wait: 3000 });
-  step("the add bar in the section makes a sub-task", await morgan.waitFor("Task created.", 10_000));
+  await morgan.clickSelector("[data-add-sub-task]", { wait: 1200 });
+  await morgan.waitForSelector("[data-sub-task-dialog]", 6000);
+  await sleep(800);
+  await morgan.type('[data-sub-task-dialog] textarea[id="quick-add-text"]', SUB);
+  await morgan.click("Add task", { exact: true, within: "[data-sub-task-dialog]", wait: 3000 });
+  step("the + opens an add bar that makes a sub-task", await morgan.waitFor("Task created.", 10_000));
   const [made] = await query("select parent_task_id, project_id, proposal_status from tasks where title = $1", [SUB]);
   step("it is attached to the parent, in its project, live", made?.parent_task_id === target.id && made?.project_id !== undefined && made?.proposal_status === null, JSON.stringify(made));
   step("no console errors", morgan.problems.length === 0, JSON.stringify(morgan.problems.slice(0, 3)));

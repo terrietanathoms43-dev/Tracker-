@@ -4,7 +4,7 @@ import { db, type Tx } from "@/db";
 import { taskUpdates } from "@/db/schema";
 import type { Viewer } from "@/lib/permissions";
 import { phraseHistory, type HistoryRow } from "@/lib/tasks/history";
-import type { HistoryPage } from "@/lib/tasks/types";
+import type { HistoryFilter, HistoryPage } from "@/lib/tasks/types";
 
 // A task's comments and history, merged into one timeline for the bottom of the task page.
 
@@ -15,12 +15,19 @@ export const HISTORY_PAGE = 20;
  * `commented`, `comment_resolved` and `comment_reopened` audit rows are left out because the update or the comment
  * itself (with its resolved state) is shown, except a comment resolved or opened again by the task made from it
  * (2026-11-11 log): that line says which task did it. A comment carries the live tasks made from it (`linked`). The
- * cursor is the id of the last entry shown; callers must already know the viewer may read the task.
+ * cursor is the id of the last entry shown; callers must already know the viewer may read the task. `show` keeps to
+ * the comments alone, or to the updates alone, which is everything else (2026-11-30); the cursor works the same
+ * within either.
  */
-export async function listHistory(viewer: Viewer, taskId: string, cursor: string | null, now: Date = new Date()): Promise<HistoryPage> {
+export async function listHistory(viewer: Viewer, taskId: string, cursor: string | null, now: Date = new Date(), show: HistoryFilter = "all"): Promise<HistoryPage> {
   const after = cursor
     ? sql`and (h.created_at, h.id) < (coalesce((select created_at from task_updates where id = ${cursor}), (select created_at from task_activity where id = ${cursor})), ${cursor})`
     : sql``;
+  // Comments and the lines about them (one resolved or opened again by the task made from it) on one side; everything
+  // that happened to the task (progress notes, status, assignment, approvals, dates, links, sign-off…) on the other.
+  // Together they are everything. h.kind is null on the comment and progress rows, hence the coalesce.
+  const aboutComments = sql`(h.type = 'comment' or coalesce(h.kind, '') in ('comment_resolved', 'comment_reopened'))`;
+  const only = show === "comments" ? sql`and ${aboutComments}` : show === "updates" ? sql`and not ${aboutComments}` : sql``;
   const result = await db.execute<HistoryRow>(sql`
     select h.type, h.id, h.created_at, h.kind, h.body, h.next_action, h.blocker, h.before, h.after, h.note, h.resolved_at, h.linked,
            actor.id as actor_id, actor.name as actor_name, actor.email as actor_email, actor.image as actor_image,
@@ -48,7 +55,7 @@ export async function listHistory(viewer: Viewer, taskId: string, cursor: string
     left join users after_user on after_user.id = h.after->>'assigneeId'
     left join users approver on approver.id = h.after->>'approverId'
     left join users resolver on resolver.id = h.resolved_by
-    where true ${after}
+    where true ${after} ${only}
     order by h.created_at desc, h.id desc
     limit ${HISTORY_PAGE + 1}`);
   const rows = result.rows;

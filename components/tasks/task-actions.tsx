@@ -15,6 +15,17 @@ import { prefetchTaskFormOptions } from "./use-task-form-options";
 /** Fired on the task page to scroll to and focus its inline Update progress form. */
 export const FOCUS_UPDATE_EVENT = "trackwise:focus-update";
 
+/** Fired on the task page (S, or the palette) to open the + button's "Add a sub-task" dialog. */
+export const ADD_SUB_TASK_EVENT = "trackwise:add-sub-task";
+
+/** The task page's + button carries this attribute; S and the palette act only where it is (a task that may have sub-tasks, for someone who may add them). */
+export const ADD_SUB_TASK_ATTRIBUTE = "data-add-sub-task";
+
+/** Whether the page shows a + for a sub-task (a page the router keeps hidden doesn't count). */
+export function canAddSubTaskHere(): boolean {
+  return [...document.querySelectorAll<HTMLElement>(`[${ADD_SUB_TASK_ATTRIBUTE}]`)].some((button) => button.checkVisibility?.() ?? button.offsetParent !== null);
+}
+
 /** The quick-add bar's text box carries this attribute, so N can find it. */
 export const QUICK_ADD_ATTRIBUTE = "data-quick-add";
 
@@ -102,6 +113,11 @@ export function TaskActionsProvider({ children }: { children: ReactNode }) {
     },
     onUpdate: () => {
       if (currentTaskId) openUpdate(currentTaskId);
+    },
+    onSubTask: () => {
+      if (!canAddSubTaskHere()) return false;
+      window.dispatchEvent(new Event(ADD_SUB_TASK_EVENT));
+      return true;
     },
     onPalette: () => setPaletteOpen((open) => !open),
   });
