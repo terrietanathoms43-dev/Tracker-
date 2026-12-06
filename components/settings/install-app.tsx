@@ -24,9 +24,11 @@ export function InstallApp() {
                   if (!accepted) setShowHelp(true);
                 }}>{busy ? "Installing…" : "Install app"}</Button>
               ) : null}
-              <Button type="button" variant="outline" aria-expanded={showHelp} onClick={() => setShowHelp(v => !v)}>
-                {showHelp ? "Hide installation instructions" : "Installation instructions"}
-              </Button>
+              {canPrompt || busy ? (
+                <Button type="button" variant="outline" aria-expanded={showHelp} onClick={() => setShowHelp(v => !v)}>
+                  {showHelp ? "Hide installation instructions" : "Installation instructions"}
+                </Button>
+              ) : null}
             </div>
             {showHelp || (!canPrompt && !busy) ? (
               <div className="grid gap-2 text-sm text-muted-foreground">
