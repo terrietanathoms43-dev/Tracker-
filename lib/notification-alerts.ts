@@ -76,7 +76,7 @@ function applicationKey(value: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
 }
 
-async function activeWorker(): Promise<ServiceWorkerRegistration> {
+export async function activeWorker(): Promise<ServiceWorkerRegistration> {
   const registration = await navigator.serviceWorker.register("/trackwise-alerts-sw.js", { scope: "/" });
   if (registration.active) return registration;
   return Promise.race([
@@ -94,7 +94,9 @@ export async function enableDeviceAlerts(publicKey: string) {
   const registration = await activeWorker();
   const key = applicationKey(publicKey);
   let subscription = await registration.pushManager.getSubscription();
-  if (subscription && new Uint8Array(subscription.options.applicationServerKey ?? new ArrayBuffer(0)).some((byte, i) => byte !== key[i])) {
+  const previousKey = subscription?.options.applicationServerKey;
+  if (subscription && (!previousKey || previousKey.byteLength !== key.byteLength ||
+      new Uint8Array(previousKey).some((byte, i) => byte !== key[i]))) {
     await subscription.unsubscribe();
     subscription = null;
   }
