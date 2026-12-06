@@ -16,7 +16,6 @@ export function LiveNotificationAlerts() {
     let stopped = false;
     let busy = false;
     let snapshot: Snapshot | null = null;
-    let timer: number | undefined;
     let controller: AbortController | undefined;
 
     const unlock = () => {
@@ -80,7 +79,7 @@ export function LiveNotificationAlerts() {
     const pushed = (event: MessageEvent) => { if (event.data?.type === "trackwise-push") void poll(); };
     if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", pushed);
     void poll();
-    timer = window.setInterval(() => void poll(), INTERVAL);
+    const timer = window.setInterval(() => void poll(), INTERVAL);
     window.addEventListener("pointerdown", unlock);
     window.addEventListener("keydown", unlock);
     window.addEventListener("online", visible);
