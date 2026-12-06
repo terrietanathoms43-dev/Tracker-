@@ -255,7 +255,8 @@ function Entry({ task, item, canResolve }: { task: HistoryTask; item: HistoryIte
                   {item.tasks.map((made) => (
                     <MadeTaskChip key={made.id} made={made} />
                   ))}
-                  {canResolve && !resolved ? task.commentSubtaskBlock === null ? <MakeTaskButton task={task} item={item} /> : <span className="text-xs text-muted-foreground" title={task.commentSubtaskBlock}>{task.commentSubtaskBlock}</span> : null}
+                  {/* One sub-task per comment: once it has one, the chip above is the way to it (2026-12-06). */}
+                  {canResolve && !resolved && item.tasks.length === 0 ? task.commentSubtaskBlock === null ? <MakeTaskButton task={task} item={item} /> : <span className="text-xs text-muted-foreground" title={task.commentSubtaskBlock}>{task.commentSubtaskBlock}</span> : null}
                   {waitingFor.length > 0 ? (
                     <span
                       className="inline-flex h-7 min-w-0 items-center gap-1.5 px-1.5 font-medium text-status-amber-fg"
