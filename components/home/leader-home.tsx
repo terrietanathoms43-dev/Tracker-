@@ -96,7 +96,7 @@ export function LeaderHome({
               value: "activity",
               label: "Recent Activity",
               aside: <ActivityTypeFilter value={data.activityTypes} />,
-              content: <OverviewActivity preview={data.feed.preview} types={data.activityTypes} now={now} timeZone={timeZone} empty="Nothing of the kinds picked has happened yet." />,
+              content: <OverviewActivity preview={data.feed.preview} types={data.activityTypes} glide={false} now={now} timeZone={timeZone} empty="Nothing of the kinds picked has happened yet." />,
             },
             {
               // Open comments that tag this person (2026-12-05): the latest few, the rest on My Work.

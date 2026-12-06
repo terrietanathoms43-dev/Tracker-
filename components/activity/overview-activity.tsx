@@ -19,9 +19,43 @@ import { ActivityHistory } from "./activity-history";
 // two numbers to move between (the same curve as the Home tabs), and the full history floats up as it fades in
 // (globals.css `--animate-home-tab-in`). Nothing moves on the first paint or for someone who asks for reduced motion.
 // Show less also brings the panel's top (its tab row or title) back into view when the person had scrolled past it,
-// so folding a long history doesn't leave them stranded further down the page.
+// so folding a long history doesn't leave them stranded further down the page: the page scrolls up in step with the
+// fold, on the same curve and over the same time, so the screen travels with the list as it closes.
 
-export function OverviewActivity({ preview, types, now, timeZone, empty }: { preview: FeedEntry[]; types: ActivityType[]; now: Date; timeZone: string; empty: string }) {
+/** The fold's length and curve, matching the height transition below (an ease-out "quint", like the Home tabs). */
+const FOLD_MS = 480;
+const easeOutQuint = (t: number) => 1 - (1 - t) ** 5;
+/** Room kept above the panel once it is back in view: the phone's top bar and a code-red strip clear, plus a gap. */
+const TOP_ROOM = 72;
+
+/** The element that scrolls the page around `el`: the nearest scrolling ancestor, or the document. */
+function scrollerOf(el: HTMLElement): HTMLElement {
+  for (let node = el.parentElement; node; node = node.parentElement) {
+    const { overflowY } = getComputedStyle(node);
+    if ((overflowY === "auto" || overflowY === "scroll") && node.scrollHeight > node.clientHeight) return node;
+  }
+  return (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
+}
+
+export function OverviewActivity({
+  preview,
+  types,
+  now,
+  timeZone,
+  empty,
+  glide = true,
+}: {
+  preview: FeedEntry[];
+  types: ActivityType[];
+  now: Date;
+  timeZone: string;
+  empty: string;
+  /**
+   * Whether the list animates its own height. Off inside a Home tab panel (components/home/panel-tabs.tsx), whose body
+   * already glides to its tab's height on the same curve: two height animations chasing each other fold in two steps.
+   */
+  glide?: boolean;
+}) {
   const [all, setAll] = useState<{ items: FeedEntry[]; next: ActivityCursor | null; key: FeedEntry[] } | null>(null);
   const [pending, startTransition] = useTransition();
   // A new filter brings a new preview: the history opened for the old one closes with it.
@@ -32,7 +66,7 @@ export function OverviewActivity({ preview, types, now, timeZone, empty }: { pre
   useLayoutEffect(() => {
     const outer = outerRef.current;
     const inner = innerRef.current;
-    if (!outer || !inner) return;
+    if (!glide || !outer || !inner) return;
     const follow = () => {
       outer.style.height = `${inner.offsetHeight}px`;
     };
@@ -44,17 +78,31 @@ export function OverviewActivity({ preview, types, now, timeZone, empty }: { pre
     const observer = new ResizeObserver(follow);
     observer.observe(inner);
     return () => observer.disconnect();
-  }, []);
+  }, [glide]);
 
   const showLess = () => {
     const panel = outerRef.current?.closest<HTMLElement>("[data-panel-tabs], section");
-    if (panel && panel.getBoundingClientRect().top < 80) {
-      // Clear of the phone's top bar and a code-red strip, with a little room above the tabs.
-      panel.style.scrollMarginTop = "calc(var(--code-red-h, 0px) + 72px)";
-      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      panel.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
-    }
     setAll(null);
+    if (!panel) return;
+    const codeRed = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--code-red-h")) || 0;
+    const room = TOP_ROOM + codeRed;
+    const travel = panel.getBoundingClientRect().top - room;
+    if (travel >= 0) return; // the tabs are still on screen: nothing to bring back
+    const scroller = scrollerOf(panel);
+    const from = scroller.scrollTop;
+    const to = Math.max(0, from + travel);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      scroller.scrollTop = to;
+      return;
+    }
+    // Step the scroll ourselves rather than smooth-scrolling, so it keeps pace with the fold frame by frame.
+    const start = performance.now();
+    const step = (time: number) => {
+      const t = Math.min(1, (time - start) / FOLD_MS);
+      scroller.scrollTop = from + (to - from) * easeOutQuint(t);
+      if (t < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   };
 
   const showAll = () =>
@@ -68,7 +116,7 @@ export function OverviewActivity({ preview, types, now, timeZone, empty }: { pre
 
   return (
     <div data-overview-activity>
-      <div ref={outerRef} className="overflow-hidden transition-[height] duration-[480ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none">
+      <div ref={outerRef} className={glide ? "overflow-hidden transition-[height] duration-[480ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none" : undefined}>
         <div ref={innerRef}>
           {open ? (
             <div key="all" className="animate-home-tab-in motion-reduce:animate-none" data-activity-expanded>
