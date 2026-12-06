@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { alertEnabled, playAlertSound, showDeviceAlert, unlockAlertSound } from "@/lib/notification-alerts";
+import { alertEnabled, playAlertSound, unlockAlertSound } from "@/lib/notification-alerts";
 
 type Item = { id: string; title: string; href: string; readAt: string | null };
 type Snapshot = { userId: string; orgId: string; unread: number; items: Item[] };
@@ -35,14 +35,12 @@ export function LiveNotificationAlerts() {
         const fresh = arrivals.filter((item) => !seen.includes(item.id));
         try { localStorage.setItem(key, JSON.stringify([...new Set([...next.items.map((item) => item.id), ...seen])].slice(0, 200))); } catch { /* private mode */ }
         if (!fresh.length) return;
-        if (alertEnabled(next.userId, "sound")) playAlertSound();
+        if (document.visibilityState === "visible" && alertEnabled(next.userId, "sound") && !alertEnabled(next.userId, "device")) playAlertSound();
         const latest = fresh[0];
         if (document.visibilityState === "visible") {
           toast(fresh.length === 1 ? latest.title : fresh.length + " new notifications", {
             action: { label: "View", onClick: () => router.push(fresh.length === 1 ? latest.href : "/notifications") },
           });
-        } else if (alertEnabled(next.userId, "device")) {
-          await showDeviceAlert(latest.id, fresh.length === 1 ? latest.href : "/notifications").catch(() => {});
         }
       };
       if ("locks" in navigator) await navigator.locks.request(key, deliver);
