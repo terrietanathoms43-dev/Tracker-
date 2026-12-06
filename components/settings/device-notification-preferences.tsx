@@ -4,7 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { alertEnabled, disableDeviceAlerts, enableDeviceAlerts, getDeviceStatus, playAlertSound, setAlertEnabled, subscribeAlertPreferences, testDeviceAlert, unlockAlertSound, type DeviceStatus } from "@/lib/notification-alerts";
+import { activeWorker, alertEnabled, disableDeviceAlerts, enableDeviceAlerts, getDeviceStatus, playAlertSound, setAlertEnabled, subscribeAlertPreferences, testDeviceAlert, unlockAlertSound, type DeviceStatus } from "@/lib/notification-alerts";
 import { Section } from "./section";
 
 export function DeviceNotificationPreferences({ userId }: { userId: string }) {
@@ -18,6 +18,8 @@ export function DeviceNotificationPreferences({ userId }: { userId: string }) {
     void getDeviceStatus().then((value) => {
       if (!current) return;
       setStatus(value);
+      // Warm up the worker before the user's opt-in gesture, especially on iOS.
+      if (value.publicKey && "serviceWorker" in navigator && "PushManager" in window) void activeWorker().catch(() => {});
       try { setAlertEnabled(userId, "device", value.enabled); } catch { /* storage unavailable */ }
     }).catch(() => { if (current) setMessage("Could not check device notification settings."); });
     return () => { current = false; };
@@ -51,7 +53,14 @@ export function DeviceNotificationPreferences({ userId }: { userId: string }) {
     try {
       await testDeviceAlert();
       setMessage("The push service accepted the test. Check your device notifications.");
-    } catch (error) { setMessage(error instanceof Error ? error.message : "Test failed."); }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Test failed.");
+      const next = await getDeviceStatus().catch(() => null);
+      if (next) {
+        setStatus(next);
+        try { setAlertEnabled(userId, "device", next.enabled); } catch { /* storage unavailable */ }
+      }
+    }
     finally { setBusy(false); }
   }
 
