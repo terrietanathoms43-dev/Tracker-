@@ -7,12 +7,16 @@ self.addEventListener("push", (event) => {
     const payload = event.data?.json();
     if (typeof payload?.tag === "string") tag = "trackwise-" + payload.tag;
   } catch { /* still show a visible alert */ }
-  event.waitUntil(self.registration.showNotification("TrackWise", {
+  event.waitUntil((async () => {
+    await self.registration.showNotification("TrackWise", {
     body: "You have new activity. Open TrackWise to view it.",
     tag,
     icon: "/icon.svg",
     data: { href: "/notifications" },
-  }));
+    });
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const client of windows) client.postMessage({ type: "trackwise-push" });
+  })());
 });
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
