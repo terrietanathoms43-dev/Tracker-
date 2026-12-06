@@ -7,14 +7,14 @@ import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { AutoHeight } from "@/components/auto-height";
 import { StatusIcon } from "@/components/status-badge";
 import { useStatusCatalog } from "@/components/status-catalog";
-import { statusDef } from "@/lib/statuses";
+import { statusDef, type StatusCatalog, type TaskStatusDef } from "@/lib/statuses";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { Timeline, TimelineBlock } from "@/lib/reports/data";
 import { HEALTH_LABELS, HEALTH_ORDER, type HealthStatus } from "@/lib/reports/health";
 import type { Pace } from "@/lib/reports/pace";
 import { TIMELINE_LOOKAHEAD_DAYS } from "@/lib/reports/range";
-import { BAND_LABELS, BLOCK_KIND_LABELS, HEALTHY_FROM_DAYS, WARM_FROM_DAYS, type BlockKind, type Shade } from "@/lib/tasks/model";
+import { BAND_LABELS, blockKindOf, HEALTHY_FROM_DAYS, WARM_FROM_DAYS, type BlockKind, type Shade } from "@/lib/tasks/model";
 import { formatDay } from "@/lib/time";
 
 // The Activity widget (docs/PLAN.md, 2026-11-01, 2026-11-03 and 2026-11-24 logs). One column per calendar day from
@@ -100,6 +100,23 @@ const KIND_BADGE: Record<BlockKind, string> = {
   cancelled: "bg-status-stone-bg text-status-stone-fg",
 };
 
+/**
+ * A kind's name as the workspace calls it (2026-12-05): every kind is a built-in status's key, and an admin may rename
+ * those, so the key and the day list say "Declined" once Rejected has been renamed so.
+ */
+const kindLabel = (statuses: StatusCatalog, kind: BlockKind) => statusDef(statuses, kind).label;
+
+/**
+ * The kinds a status is drawn as, by the same rule the blocks follow (lib/tasks/model.ts blockKindOf): one for most,
+ * Not started or In progress for a workspace's own open status (whether the work had started). Blocked is a mark over
+ * the phase, not a kind, so it draws as none here.
+ */
+const kindsOf = (status: TaskStatusDef): BlockKind[] => (status.kind === "blocked" ? [] : [...new Set([blockKindOf(status, false), blockKindOf(status, true)])]);
+
+/** Every other status a kind's colour stands for, custom ones included: the key lists them under the kind's own name. */
+const alsoDrawnAs = (statuses: StatusCatalog, kind: BlockKind, used: ReadonlySet<string>): TaskStatusDef[] =>
+  statuses.filter((status) => status.key !== kind && (!status.archived || used.has(status.key)) && kindsOf(status).includes(kind));
+
 const isOverdue = (block: TimelineBlock) => block.band === "overdue";
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -118,11 +135,13 @@ function closedText(block: TimelineBlock): string {
   return block.timing === "early" ? "before its due date" : block.timing === "current" ? "on its due date" : "after its due date";
 }
 
-/** The whole of a block in one line, for its tooltip: "In progress · blocked · due in 3 days (Warm)". */
-function describeBlock(block: TimelineBlock): string {
-  if (block.state === "closed") return `${BLOCK_KIND_LABELS[block.kind]}, ${closedText(block)}`;
+/** The whole of a block in one line, for its tooltip: "In review · due in 3 days (Warm)", "In progress · blocked · …". */
+function describeBlock(block: TimelineBlock, statuses: StatusCatalog): string {
+  // The task's own status names it; a blocked task names the phase it was in, then its blocked status.
+  const own = statusDef(statuses, block.status).label;
+  if (block.state === "closed") return `${own}, ${closedText(block)}`;
   const due = dueText(block);
-  return [BLOCK_KIND_LABELS[block.kind], block.blocked ? "blocked" : null, block.band !== null && block.band !== "overdue" ? `${due.toLowerCase()} (${BAND_LABELS[block.band]})` : due.toLowerCase()]
+  return [block.blocked ? kindLabel(statuses, block.kind) : own, block.blocked ? own.toLowerCase() : null, block.band !== null && block.band !== "overdue" ? `${due.toLowerCase()} (${BAND_LABELS[block.band]})` : due.toLowerCase()]
     .filter(Boolean)
     .join(" · ");
 }
@@ -353,6 +372,7 @@ export function RangeChart({
   // How many blocks of each kind the window draws: the legend's counts, and a kind with none is dimmed there.
   const all = days.flatMap((day) => day.blocks);
   const countOf = (kind: BlockKind) => all.filter((block) => block.kind === kind).length;
+  const usedStatuses = new Set(all.map((block) => block.status));
   const totals = {
     blocks: all.length,
     completed: all.filter((block) => block.phase === "completed").length,
@@ -459,7 +479,7 @@ export function RangeChart({
     [
       formatDay(day.date, today),
       !day.future ? `${day.activity} ${day.activity === 1 ? "event" : "events"}` : null,
-      ...KINDS.filter((kind) => day.blocks.some((block) => block.kind === kind)).map((kind) => `${day.blocks.filter((block) => block.kind === kind).length} ${BLOCK_KIND_LABELS[kind].toLowerCase()}`),
+      ...KINDS.filter((kind) => day.blocks.some((block) => block.kind === kind)).map((kind) => `${day.blocks.filter((block) => block.kind === kind).length} ${kindLabel(statuses, kind).toLowerCase()}`),
       day.blocks.some(isOverdue) ? `${day.blocks.filter(isOverdue).length} overdue` : null,
       day.blocks.length === 0 ? "no tasks" : null,
       day.goalDeadlines.length > 0 ? `${day.goalDeadlines.length} goal deadline${day.goalDeadlines.length === 1 ? "" : "s"}` : null,
@@ -533,14 +553,29 @@ export function RangeChart({
                 <div className="grid content-start gap-2.5 md:pr-6">
                   <p className={KEY_HEADING}>{showMyWork ? "Status · your tasks" : "Status"}</p>
                   <ul className="grid gap-2" aria-label="Blocks on the chart" data-status-legend>
-                    {KINDS.map((kind) => (
-                      <li key={kind} className={cn("flex items-center gap-2.5", countOf(kind) === 0 && "opacity-60")} data-legend-kind={kind} data-count={countOf(kind)}>
-                        <Swatch kind={kind} hatchId={hatchId} size={18} />
-                        <span>
-                          {BLOCK_KIND_LABELS[kind]} <span className="text-muted-foreground tabular-nums">({countOf(kind)})</span>
-                        </span>
-                      </li>
-                    ))}
+                    {KINDS.map((kind) => {
+                      // The other statuses drawn in this colour (custom ones, and a custom open status under both open
+                      // phases), each with its own icon, so every status the workspace has can be found in the key.
+                      const also = alsoDrawnAs(statuses, kind, usedStatuses);
+                      return (
+                        <li key={kind} className={cn("flex gap-2.5", also.length > 0 ? "items-start" : "items-center", countOf(kind) === 0 && "opacity-60")} data-legend-kind={kind} data-count={countOf(kind)}>
+                          <Swatch kind={kind} hatchId={hatchId} size={18} />
+                          <span className="min-w-0">
+                            {kindLabel(statuses, kind)} <span className="text-muted-foreground tabular-nums">({countOf(kind)})</span>
+                            {also.length > 0 ? (
+                              <span className="mt-0.5 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[12px] text-muted-foreground" data-legend-also={kind}>
+                                {also.map((status) => (
+                                  <span key={status.key} className="inline-flex items-center gap-1" data-legend-status={status.key}>
+                                    <StatusIcon status={status} className="size-3" />
+                                    {status.label}
+                                  </span>
+                                ))}
+                              </span>
+                            ) : null}
+                          </span>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
                 <div className="grid content-start gap-2.5 md:px-6">
@@ -600,7 +635,7 @@ export function RangeChart({
                     <li className={cn("flex items-center gap-2.5", totals.blocked === 0 && "opacity-60")} data-legend-mark="blocked" data-count={totals.blocked}>
                       <Swatch kind="in_progress" blocked hatchId={hatchId} size={18} />
                       <span>
-                        Blocked <span className="text-muted-foreground tabular-nums">({totals.blocked})</span>
+                        {statusDef(statuses, "blocked").label} <span className="text-muted-foreground tabular-nums">({totals.blocked})</span>
                       </span>
                     </li>
                     <li className={cn("flex items-center gap-2.5", totals.undated === 0 && "opacity-60")} data-legend-mark="undated" data-count={totals.undated}>
@@ -857,7 +892,7 @@ export function RangeChart({
                     onMouseLeave: () => setHoverTask(null),
                     className: "pointer-events-auto",
                   } as const;
-                  const tip = `${block.title}: ${describeBlock(block)}`;
+                  const tip = `${block.title}: ${describeBlock(block, statuses)}`;
                   return (
                     <g key={key}>
                       <rect x={x} y={top} width={bar} height={height} rx={blockRadius(bar, height)} {...common}>
@@ -993,15 +1028,18 @@ export function RangeChart({
                       data-day-task={block.id}
                     >
                       <div className="flex min-w-0 items-center gap-1.5">
-                        <StatusIcon status={statusDef(statuses, block.blocked ? "blocked" : block.kind)} className="size-3.5" />
+                        <StatusIcon status={statusDef(statuses, block.status)} className="size-3.5" />
                         <Link href={`/tasks/${block.id}`} className="truncate font-medium text-foreground hover:underline">
                           {block.title}
                         </Link>
                         {block.project ? <span className="hidden truncate text-muted-foreground sm:inline">· {block.project}</span> : null}
                       </div>
                       <span className="flex shrink-0 flex-wrap items-center justify-end gap-1">
-                        {block.blocked ? <span className="rounded-xs bg-status-red-bg px-1.5 py-0.5 text-[10px] font-medium text-status-red-fg">Blocked</span> : null}
-                        <span className={cn("rounded-xs px-1.5 py-0.5 text-[10px] font-medium", KIND_BADGE[block.kind])}>{BLOCK_KIND_LABELS[block.kind]}</span>
+                        {block.blocked ? <span className="rounded-xs bg-status-red-bg px-1.5 py-0.5 text-[10px] font-medium text-status-red-fg">{statusDef(statuses, block.status).label}</span> : null}
+                        {/* The task's own status, in its block's colour; a blocked task shows the phase it was in beside its blocked badge. */}
+                        <span className={cn("rounded-xs px-1.5 py-0.5 text-[10px] font-medium", KIND_BADGE[block.kind])} data-day-task-status={block.status}>
+                          {block.blocked ? kindLabel(statuses, block.kind) : statusDef(statuses, block.status).label}
+                        </span>
                         {block.state === "open" ? (
                           <span
                             className={cn(

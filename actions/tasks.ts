@@ -15,7 +15,7 @@ import { describeRegate, regateMovedTask } from "@/lib/approvals/move";
 import { submitLocalTask } from "@/lib/approvals/submit";
 import { recordActivity } from "@/lib/dal/activity";
 import { applyAssignment, snapshotAssignment, validateAssignment } from "@/lib/dal/assignments";
-import { describeLinked, lockSourceComment, openTasksFromComment, syncLinkedWork, type LinkedOutcome } from "@/lib/dal/comment-tasks";
+import { describeLinked, findSourceComment, lockSourceComment, openTasksFromComment, syncLinkedWork, type LinkedOutcome } from "@/lib/dal/comment-tasks";
 import { findGoal } from "@/lib/dal/goals";
 import { listHistory, lockComment } from "@/lib/dal/history";
 import { findMembership, leaderIds } from "@/lib/dal/orgs";
@@ -53,7 +53,7 @@ import { CODE_RED_FROZEN_MESSAGE, codeRedFrozen } from "@/lib/tasks/code-red";
 import { sameIds } from "@/lib/tasks/assignees";
 import { titleFromText } from "@/lib/tasks/title-from";
 import { closerDeleteMessage, closerLabel, closerRepeatMessage, closerStaysMessage } from "@/lib/tasks/closer";
-import { commentWaitsMessage } from "@/lib/tasks/comment-tasks";
+import { commentSubtaskBlockedReason, commentSubtaskParentId, commentWaitsMessage } from "@/lib/tasks/comment-tasks";
 import { parseFilters } from "@/lib/tasks/filters";
 import { isClosedStatusKey, reopenTarget, requiresEditToEnter, statusDef, statusLabel, statusOf, statusToast, statusWord, type StatusCatalog, type TaskStatusDef } from "@/lib/statuses";
 import { asksReason, MERGE_NEEDS_PARENT, planTransition, reasonPrompt, SUMMARY_REQUIRED, type ActivityDraft, type TransitionInput, type TransitionVia } from "@/lib/tasks/transitions";
@@ -267,6 +267,21 @@ async function moveSubTasksWith(tx: Tx, viewer: Viewer, parentId: string, placem
 }
 
 /**
+ * A line on the PARENT's own history when a sub-task joins or leaves it (2026-12-05): made under it, attached, detached
+ * or deleted, with how many sub-tasks it has afterwards. The sub-task's history keeps its own line ("attached it to
+ * …"). It reuses the attached / detached kinds with the child in the payload (lib/tasks/history.ts phrases them), so
+ * no new history kind and no schema change. Skipped when the parent is gone (deleted in the same batch).
+ */
+async function recordOnParent(tx: Tx, viewer: Viewer, parentId: string, how: "added" | "attached" | "detached" | "deleted", child: { id: string; title: string }, now: Date): Promise<void> {
+  const [parent] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.id, parentId), eq(tasks.orgId, viewer.orgId)));
+  if (!parent) return;
+  const subTasks = (await subTaskIds(tx, viewer.orgId, parentId)).length;
+  const payload = { childId: child.id, childTitle: child.title, how, subTasks };
+  const draft: ActivityDraft = how === "added" || how === "attached" ? { kind: "attached", after: payload } : { kind: "detached", before: payload };
+  await recordActivity(tx, { orgId: viewer.orgId, taskId: parentId, actorId: viewer.userId }, [draft], now);
+}
+
+/**
  * Attaches `task` under `parent` inside the caller's transaction: one level only, both live, both editable by the
  * viewer. The child takes the parent's project and goal (a sub-task lives where its parent lives), which is why a
  * goal's closer is never a child, and why an open child makes an achieved goal it lands under active again.
@@ -281,12 +296,17 @@ async function attachUnder(tx: Tx, viewer: Viewer, child: Locked, parent: Locked
   if (parent.task.parentTaskId !== null) throw new GuardError("forbidden", "That task is a sub-task itself: attach to its parent instead (one level only).");
   if ((await subTaskIds(tx, viewer.orgId, child.task.id)).length > 0) throw new GuardError("forbidden", "That task has sub-tasks of its own: detach them first (one level only).");
   if (child.task.parentTaskId === parent.task.id) return;
+  if (child.task.sourceCommentId !== null) {
+    const source = await findSourceComment(tx, viewer.orgId, child.task.sourceCommentId);
+    if (source !== null && source.taskId !== parent.task.id) throw new GuardError("conflict", "A comment sub-task must stay under the task its comment is on.");
+  }
   // A sub-task goes where its parent goes, so it leaves a group of its own (2026-11-11 log).
   await leaveGroup(tx, { orgId: viewer.orgId, actorId: viewer.userId }, child.task, now, { note: "It became a sub-task, which goes where its parent goes." });
   await tx.update(tasks).set({ parentTaskId: parent.task.id, projectId: parent.task.projectId, goalId: parent.task.goalId, updatedAt: now }).where(eq(tasks.id, child.task.id));
   if (!isClosedStatusKey(viewer.statuses, child.task.status)) await materializePolicies(tx, viewer.orgId, child.task.id, viewer.userId, now);
   await tx.update(tasks).set({ updatedAt: now }).where(eq(tasks.id, parent.task.id));
   await recordActivity(tx, { orgId: viewer.orgId, taskId: child.task.id, actorId: viewer.userId }, [{ kind: "attached", before: { parentId: child.task.parentTaskId }, after: { parentId: parent.task.id, parentTitle: parent.task.title } }], now);
+  await recordOnParent(tx, viewer, parent.task.id, "attached", child.task, now);
   if (parent.task.goalId !== null && parent.task.goalId !== child.task.goalId && !isClosedStatusKey(viewer.statuses, child.task.status)) await reopenGoalForNewWork(tx, viewer, parent.task.goalId, now);
 }
 
@@ -328,6 +348,10 @@ export async function detachTask(input: z.input<typeof detachSchema>): Promise<A
       if (!canEditTask(viewer, scope)) throw new GuardError("forbidden");
       assertCodeRedThawed(viewer, task);
       if (task.parentTaskId === null) throw new GuardError("conflict", "This task is not attached to another.");
+      if (task.sourceCommentId !== null) {
+        const source = await findSourceComment(tx, viewer.orgId, task.sourceCommentId);
+        if (source?.taskId === task.parentTaskId) throw new GuardError("conflict", "A comment sub-task must stay under its source task.");
+      }
       const [parent] = await tx.select({ title: tasks.title }).from(tasks).where(eq(tasks.id, task.parentTaskId));
       const reopen = statusDef(viewer.statuses, task.status).kind === "merged";
       const reopenedTo = reopenTarget(viewer.statuses);
@@ -339,6 +363,7 @@ export async function detachTask(input: z.input<typeof detachSchema>): Promise<A
       const drafts: ActivityDraft[] = [{ kind: "detached", before: { parentId: task.parentTaskId, parentTitle: parent?.title ?? null }, after: { parentId: null } }];
       if (reopen) drafts.push({ kind: "reopened", before: { status: task.status }, after: { status: reopenedTo }, note: "Detached, so it is a task of its own again." });
       await recordActivity(tx, { orgId: viewer.orgId, taskId: task.id, actorId: viewer.userId }, drafts, now);
+      await recordOnParent(tx, viewer, task.parentTaskId, "detached", task, now);
       // Open again, it opens the comment it was made from again (lib/dal/comment-tasks.ts).
       const linked = reopen ? await syncLinkedWork(tx, viewer, task, reopenedTo, now) : null;
       if (linked !== null) notices.push(...linked.notices);
@@ -362,8 +387,8 @@ const createSchema = z.object({
   /** A sub-task (2026-11-08 log): made attached to this task, in its project and goal, live like its parent. */
   parentId: z.string().max(64).default(""),
   /**
-   * "Make a task" on a comment (2026-11-11 log): the comment this task is made from. A link, not a sub-task: the
-   * comment then waits for the task, and resolves itself when it is closed.
+   * A new task made from a comment is a sub-task of the task the comment belongs to.
+   * The comment waits until all live tasks made from it are closed.
    */
   sourceCommentId: z.string().max(64).default(""),
   priority: z.enum(TASK_PRIORITIES).default("normal"),
@@ -404,9 +429,25 @@ export async function createTask(input: z.input<typeof createSchema>): Promise<A
       const source = data.sourceCommentId ? await lockSourceComment(tx, viewer.orgId, data.sourceCommentId, viewer.statuses) : null;
       if (data.sourceCommentId && (source === null || !canReadTask(viewer, source.commented.scope))) throw new GuardError("not_found", "That comment doesn't exist any more, or you can't see it.");
       if (source !== null && source.comment.resolvedAt !== null) throw new GuardError("conflict", "That comment is already resolved. Reopen it first to make a task from it.");
-      // A sub-task is made where its parent is, live like its parent (the parent already passed sign-off there).
-      const parent = data.parentId ? await lockTask(tx, viewer.orgId, data.parentId, viewer.statuses) : null;
-      if (data.parentId && parent === null) throw new GuardError("not_found", "That parent task does not exist, or you cannot see it.");
+      // Derive the parent server-side from the locked source comment, even when older clients omit parentId.
+      const parentId = commentSubtaskParentId(source?.comment.taskId ?? null, data.parentId);
+      if (parentId === null) throw new GuardError("conflict", "A comment sub-task must belong to the task the comment is on.");
+      if (source !== null) {
+        const blocked = commentSubtaskBlockedReason({
+          editable: canEditTask(viewer, source.commented.scope) && canUpdateProgress(viewer, source.commented.scope),
+          live: isLive(source.commented.task),
+          nested: source.commented.task.parentTaskId !== null,
+          closed: isClosedStatusKey(viewer.statuses, source.commented.task.status),
+          locked: false,
+          frozen: codeRedFrozen(source.commented.task, viewer),
+        });
+        if (blocked !== null) throw new GuardError("conflict", blocked);
+        await assertNotEditLocked(tx, viewer, source.commented.task.id);
+        if (data.recurrence !== null) throw new GuardError("conflict", "Comment sub-tasks cannot repeat independently of their source comment.");
+      }
+      // Reuse the already locked source parent; the same placement is mandatory.
+      const parent = source?.commented ?? (parentId ? await lockTask(tx, viewer.orgId, parentId, viewer.statuses) : null);
+      if (parentId && parent === null) throw new GuardError("not_found", "That parent task does not exist, or you cannot see it.");
       if (parent !== null) {
         if (!canEditTask(viewer, parent.scope)) throw new GuardError("forbidden", "You need to be able to edit a task to add sub-tasks to it.");
         if (!isLive(parent.task)) throw new GuardError("forbidden", "Only a live task can have sub-tasks: send it on first.");
@@ -454,6 +495,8 @@ export async function createTask(input: z.input<typeof createSchema>): Promise<A
       const justMe = sameIds(assignment, [viewer.userId]);
       if (!justMe && assignment.length > 0) drafts.push({ kind: "assigned", after: await snapshotAssignment(tx, assignment) });
       await recordActivity(tx, { orgId: viewer.orgId, taskId: created.id, actorId: viewer.userId }, drafts, now);
+      // The parent's history says so too, once the sub-task is live (a local task or a proposal is nobody else's news yet).
+      if (parent !== null && !local && !proposal) await recordOnParent(tx, viewer, parent.task.id, "added", { id: created.id, title }, now);
       if (chain === null) notices.push(...assignedNotice(viewer, { id: created.id, title, nextAction: data.nextAction || null }, assignment, true));
       else if (proposal) notices.push(...(await startChain(tx, viewer, { id: created.id, title }, chain, now)));
       if (data.nextAction) await tx.update(tasks).set({ nextAction: data.nextAction }).where(eq(tasks.id, created.id));
@@ -470,7 +513,7 @@ export async function createTask(input: z.input<typeof createSchema>): Promise<A
         : outcome.proposal
           ? "Proposed. It goes live once it is signed off."
           : fromComment
-            ? "Task created from the comment. The comment resolves itself when this task is closed."
+            ? "Sub-task created from the comment. The comment resolves when all its linked tasks are closed."
             : "Task created.") + (reopened ? ` “${reopened.title}” is active again.` : ""),
     );
   });
@@ -562,6 +605,10 @@ export async function editTask(input: z.input<typeof editSchema>): Promise<Actio
         const before = task.recurrence ?? null;
         if (sameRecurrence(before, data.value)) return false;
         if (data.value !== null && task.goalCloser) throw new GuardError("forbidden", closerRepeatMessage(task.goalTitle));
+        if (data.value !== null && task.sourceCommentId !== null && task.parentTaskId !== null) {
+          const source = await findSourceComment(tx, viewer.orgId, task.sourceCommentId);
+          if (source?.taskId === task.parentTaskId) throw new GuardError("forbidden", "Comment sub-tasks cannot repeat independently of their source comment.");
+        }
         if (data.value !== null && task.dueDate === null) throw new GuardError("forbidden", "Set a due date first: a repeating task counts from its first due day.");
         patch = { recurrence: data.value, seriesId: data.value === null ? task.seriesId : (task.seriesId ?? task.id) };
         draft = { kind: "edited", before: { recurrence: before ? describeRecurrence(before, task.dueDate) : null }, after: { recurrence: data.value ? describeRecurrence(data.value, task.dueDate) : null } };
@@ -1190,6 +1237,7 @@ export async function deleteTask(input: z.input<typeof deleteSchema>): Promise<A
       await leaveGroup(tx, { orgId: viewer.orgId, actorId: viewer.userId }, locked.task, new Date(), { record: false });
       await deletePolicyChildren(tx, viewer.orgId, data.taskId);
       await tx.delete(tasks).where(and(eq(tasks.id, data.taskId), eq(tasks.orgId, viewer.orgId)));
+      if (locked.task.parentTaskId !== null && isLive(locked.task)) await recordOnParent(tx, viewer, locked.task.parentTaskId, "deleted", locked.task, new Date());
       await tx.delete(notifications).where(and(eq(notifications.orgId, viewer.orgId), eq(notifications.href, `/tasks/${data.taskId}`)));
       return locked.task.proposalStatus;
     });
@@ -1424,6 +1472,7 @@ export async function bulkDelete(input: z.input<typeof bulkDeleteSchema>): Promi
       await leaveGroup(tx, { orgId: viewer.orgId, actorId: viewer.userId }, task, new Date(), { record: false });
       await deletePolicyChildren(tx, viewer.orgId, task.id);
       await tx.delete(tasks).where(and(eq(tasks.id, task.id), eq(tasks.orgId, viewer.orgId)));
+      if (task.parentTaskId !== null && isLive(task)) await recordOnParent(tx, viewer, task.parentTaskId, "deleted", task, new Date());
       await tx.delete(notifications).where(and(eq(notifications.orgId, viewer.orgId), eq(notifications.href, `/tasks/${task.id}`)));
       return [];
     });

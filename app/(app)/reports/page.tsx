@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import { Clock } from "lucide-react";
 import { GoalProgressList } from "@/components/dashboard/goal-progress";
 import { Panel } from "@/components/dashboard/panel";
@@ -20,8 +21,8 @@ import { closedStatusNames, statusDef } from "@/lib/statuses";
 import { scopedProject } from "@/lib/project-scope-server";
 import { catchUpRecurrences } from "@/lib/dal/recurrence";
 import { buildActiveScope, buildReport } from "@/lib/reports/build";
-import { defaultReportCut, parseReportCadence, parseReportCut, parseReportRange, reportCutsFor } from "@/lib/reports/params";
-import { cadenceRange } from "@/lib/reports/range";
+import { defaultReportCut, parseReportCut, reportCutsFor } from "@/lib/reports/params";
+import { datesForReport, decodeReportDates, reportDateBucket, reportDateCookie, resolveReportDates } from "@/lib/reports/date-memory";
 import { addDays, dayKey, formatAbsolute, formatDay, weekdayName } from "@/lib/time";
 import { requireViewerContext } from "@/lib/viewer";
 
@@ -38,7 +39,7 @@ export default async function ReportsPage(props: PageProps<"/reports">) {
   await catchUpRecurrences(viewer);
   const now = new Date();
   const today = dayKey(now, viewer.timezone);
-  const [searchParams, scope] = await Promise.all([props.searchParams, scopedProject(viewer)]);
+  const [searchParams, scope, jar] = await Promise.all([props.searchParams, scopedProject(viewer), cookies()]);
   const project = scope?.id ?? "";
 
   // Views: every role has the Active scope beside its own; otherwise a leader or admin may switch, a member only
@@ -50,8 +51,11 @@ export default async function ReportsPage(props: PageProps<"/reports">) {
   const since = cut === "scope";
   // Its daily read (2026-11-12 log): the address names a cadence and the Since day is worked out from today, so the
   // same link is right tomorrow. Every other address carries its dates.
-  const cadence = parseReportCadence(searchParams, cut);
-  const range = cadence !== null ? cadenceRange(cadence, today) : parseReportRange(searchParams, today);
+  const dateCookies = { scope: reportDateCookie(viewer.userId, viewer.orgId, "scope"), activity: reportDateCookie(viewer.userId, viewer.orgId, "activity") };
+  const savedDates = { scope: decodeReportDates(jar.get(dateCookies.scope)?.value, "scope"), activity: decodeReportDates(jar.get(dateCookies.activity)?.value, "activity") };
+  const selection = resolveReportDates(searchParams, cut, today, savedDates[reportDateBucket(cut)]);
+  const cadence = selection.kind === "cadence" ? selection.cadence : null;
+  const range = datesForReport(selection, today);
 
   const scopeLabel = scope ? scope.name : "All projects";
   const stakeholder = isStakeholder(viewer);
@@ -65,8 +69,8 @@ export default async function ReportsPage(props: PageProps<"/reports">) {
       />
 
       <div className="mb-6 grid gap-4">
-        <ReportCutTabs current={cut} cuts={cuts} range={range} project={project} cadence={cadence} />
-        <ReportControls range={range} today={today} cut={cut} project={project} since={since} cadence={cadence} />
+        <ReportCutTabs current={cut} cuts={cuts} selection={selection} project={project} today={today} dateCookies={dateCookies} savedDates={savedDates} />
+        <ReportControls key={`${cut}:${selection.kind}:${range.from}:${range.to}:${cadence ?? ""}`} range={range} today={today} cut={cut} project={project} since={since} cadence={cadence} customSelected={selection.kind === "custom"} />
       </div>
     </>
   );

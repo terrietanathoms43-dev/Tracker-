@@ -1,0 +1,63 @@
+name: Comment sub-task browser regression
+on:
+  pull_request:
+    branches: [staging]
+    paths:
+      - 'actions/**'
+      - 'app/**'
+      - 'components/**'
+      - 'lib/**'
+      - 'db/**'
+      - 'scripts/test-comment-subtask-browser.mjs'
+      - '.github/workflows/comment-subtask-regression.yml'
+permissions:
+  contents: read
+jobs:
+  comment-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: comment_ci
+          POSTGRES_PASSWORD: comment_ci
+          POSTGRES_DB: comment_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U comment_ci -d comment_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://comment_ci:comment_ci@localhost:5432/comment_ci
+      BETTER_AUTH_SECRET: local-ci-secret-only-not-for-production
+      BETTER_AUTH_URL: http://localhost:3015
+      TEST_MODE_SECRET: isolated-ci-test-mode-only
+      TEST_BASE_URL: http://localhost:3015
+      COMMENT_TEST_ISOLATED: '1'
+      CHROME_PATH: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run db:push -- --force
+      - run: npm run test:seed
+      - name: Start isolated development server
+        run: |
+          npm run dev > /tmp/comment-ci-server.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl -fsS --max-time 10 http://localhost:3015/login > /dev/null; then exit 0; fi
+            sleep 2
+          done
+          cat /tmp/comment-ci-server.log
+          exit 1
+      - name: Authenticated comment sub-task browser test
+        run: node scripts/test-comment-subtask-browser.mjs
+      - name: Server diagnostics
+        if: failure()
+        run: cat /tmp/comment-ci-server.log || true

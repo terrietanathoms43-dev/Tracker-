@@ -127,12 +127,12 @@ export async function openBrowser({ role = "public", width = 390, height = 844, 
   const profile = path.join(os.tmpdir(), `trackwise-test-profile-${port}`);
   const chrome = spawn(
     findChrome(),
-    [`--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--headless=new", "--disable-gpu", "--no-first-run", "--hide-scrollbars", "about:blank"],
-    { stdio: "ignore" }
+    [`--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--headless=new", "--disable-gpu", "--no-first-run", "--hide-scrollbars", ...(process.env.CI === "true" ? ["--no-sandbox", "--disable-dev-shm-usage"] : []), "about:blank"],
+    { stdio: process.env.CI === "true" ? ["ignore", "ignore", "inherit"] : "ignore" }
   );
 
   let wsUrl;
-  for (let attempt = 0; attempt < 60 && wsUrl === undefined; attempt++) {
+  for (let attempt = 0; attempt < 150 && wsUrl === undefined && chrome.exitCode === null; attempt++) {
     try {
       const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
       wsUrl = targets.find((target) => target.type === "page")?.webSocketDebuggerUrl;
@@ -141,7 +141,7 @@ export async function openBrowser({ role = "public", width = 390, height = 844, 
     }
     if (wsUrl === undefined) await sleep(200);
   }
-  if (wsUrl === undefined) throw new Error("Chrome did not start");
+  if (wsUrl === undefined) { chrome.kill(); rmSync(profile, { recursive: true, force: true }); throw new Error("Chrome did not start"); }
 
   const ws = new WebSocket(wsUrl);
   await new Promise((resolve) => ws.addEventListener("open", resolve));

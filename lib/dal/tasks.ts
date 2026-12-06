@@ -3,7 +3,7 @@ import "server-only";
 import { and, asc, desc, eq, gte, ilike, inArray, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db, type Tx } from "@/db";
-import { goals, projects, taskActivity, taskLinks, tasks, taskUpdates, users } from "@/db/schema";
+import { goals, projects, taskActivity, taskAssignees, taskLinks, tasks, taskUpdates, users } from "@/db/schema";
 import { DUE_SOON_DAYS, RECENTLY_FINISHED_DAYS, type ProposalStatus, type TaskPriority } from "@/lib/constants";
 import { assignmentOf } from "@/lib/dal/assignments";
 import { listWorkers } from "@/lib/dal/orgs";
@@ -875,17 +875,26 @@ export async function taskCounts(viewer: Viewer, options: { today: string; since
 
 /**
  * Open work per person (Home's Workload): every worker, even with nothing assigned, then an "Unassigned" row
- * (person null) when open work has nobody on it. A task with three people on it is in three rows.
+ * (person null) when open work has nobody on it. A task with three people on it is in three rows. Each row also
+ * counts the tasks the person was on that were completed since `since` (2026-12-05: Home's period, like its
+ * Completed tile), so the list can be ordered by open or by completed work.
  */
-export async function workload(viewer: Viewer, project = ""): Promise<WorkloadRow[]> {
+export async function workload(viewer: Viewer, project = "", since?: Date): Promise<WorkloadRow[]> {
   if (isStakeholder(viewer)) return [];
   const today = todayFor(viewer);
-  const [workers, rows] = await Promise.all([
+  const [workers, rows, done] = await Promise.all([
     listWorkers(viewer),
     selectList()
       .where(and(visibility(viewer), liveOnly, projectCondition(project), isOpen(viewer.statuses)))
       .orderBy(...orderBy("smart", today, viewer.statuses)),
+    db
+      .select({ personId: taskAssignees.userId, n: sql<number>`count(*)::int` })
+      .from(taskAssignees)
+      .innerJoin(tasks, eq(tasks.id, taskAssignees.taskId))
+      .where(and(visibility(viewer), liveOnly, projectCondition(project), eq(tasks.status, "completed"), since ? gte(tasks.completedAt, since) : undefined))
+      .groupBy(taskAssignees.userId),
   ]);
+  const completedBy = new Map(done.map((row) => [row.personId, row.n]));
   const byPerson = new Map<string | null, TaskListItem[]>();
   const people = new Map<string, Person>();
   for (const row of rows) {
@@ -901,6 +910,7 @@ export async function workload(viewer: Viewer, project = ""): Promise<WorkloadRo
     active,
     blocked: active.filter((item) => statusDef(viewer.statuses, item.status).kind === "blocked").length,
     overdue: active.filter((item) => item.dueDate !== null && item.dueDate < today).length,
+    completed: person === null ? 0 : (completedBy.get(person.id) ?? 0),
   });
   const out = workers.map((worker) => summarise({ id: worker.userId, name: worker.name, email: worker.email, image: worker.image }, byPerson.get(worker.userId) ?? []));
   // Someone who left the workspace can still hold open work; they are listed after the members.

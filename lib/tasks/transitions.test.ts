@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { addPolicySnapshots, resolvePolicyApplications, type WorkflowPolicy, type PolicyAttachment } from "./workflow-policies";
 import { incompletePolicyCount, resetPolicyChecklist } from "./policy-checklist";
 import { DEFAULT_STATUSES as STATUSES, statusDef } from "@/lib/statuses";
-import { closingResolvesMessage, commentWaitsMessage, fromCommentHint, reopenedBecause, reopeningMessage, resolvedByTaskNote, waitsForLabel } from "./comment-tasks";
+import { closingResolvesMessage, commentSubtaskBlockedReason, commentSubtaskParentId, commentWaitsMessage, fromCommentHint, reopenedBecause, reopeningMessage, resolvedByTaskNote, waitsForLabel } from "./comment-tasks";
 import { classifyDueChange } from "./due-change";
 import { phraseHistory, type HistoryRow } from "./history";
 import { blockDayOf, blockKindOf, daysLeft, lifeStateOf, openBandOf, OVERDUE_FOLLOWS_TODAY, phaseOf, shadeOf, timingOf } from "./model";
@@ -154,7 +154,7 @@ describe("tasks made from comments (2026-11-11 log)", () => {
     expect(commentWaitsMessage(["Fix the export"])).toBe("This comment waits for “Fix the export”: it resolves itself when that task is closed.");
     expect(waitsForLabel(["A", "B"])).toBe("Waits for “A” and “B”");
     expect(waitsForLabel(["A", "B", "C"])).toBe("Waits for 3 tasks");
-    expect(fromCommentHint("Ship the report")).toBe("Made from a comment on “Ship the report”: the comment stays open until this task is closed, then resolves itself.");
+    expect(fromCommentHint("Ship the report")).toBe("A sub-task of “Ship the report”, linked to its source comment. The comment stays open until all live tasks made from it are closed.");
     const open = { resolved: false, taskTitle: "Ship the report" as string | null, taskKind: "in_progress" as const, otherOpen: 0 };
     expect(closingResolvesMessage(open)).toBe("Closing this task resolves the comment it was made from on “Ship the report”.");
     expect(closingResolvesMessage({ ...open, otherOpen: 2 })).toContain("still waits for 2 other tasks");
@@ -320,5 +320,22 @@ describe("reusable workflow policy foundation", () => {
     expect(incompletePolicyCount(resetPolicyChecklist(signed))).toBe(2);
     expect(planTransition(task({ policyChecklist: signed }), "completed", { summary: "Done" }, now, STATUSES).ok).toBe(false);
     expect(planTransition(task({ status: "awaiting_approval", policyChecklist: signed }), "completed", { note: "Reviewed" }, now, STATUSES, "approve").ok).toBe(true);
+  });
+});
+
+describe("comment to sub-task", () => {
+  it("derives the parent from the source even when a client omits the parent", () => {
+    expect(commentSubtaskParentId("source", "")).toBe("source");
+    expect(commentSubtaskParentId("source", "source")).toBe("source");
+    expect(commentSubtaskParentId("source", "unrelated")).toBeNull();
+    expect(commentSubtaskParentId(null, "regular-parent")).toBe("regular-parent");
+    expect(commentSubtaskParentId(null, "")).toBe("");
+  });
+  it("rejects noneditable, nonlive, nested, closed, locked or frozen source tasks", () => {
+    const allowed = { editable: true, live: true, nested: false, closed: false, locked: false, frozen: false };
+    expect(commentSubtaskBlockedReason(allowed)).toBeNull();
+    for (const change of [{ editable: false }, { live: false }, { nested: true }, { closed: true }, { locked: true }, { frozen: true }]) {
+      expect(commentSubtaskBlockedReason({ ...allowed, ...change })).not.toBeNull();
+    }
   });
 });

@@ -64,9 +64,8 @@ export function CreateTaskForm({ defaults = {}, onDone, onCancel }: { defaults?:
   const goalChoice = goalId ? goals.find((goal) => goal.id === goalId) : undefined;
   const projectChoice = projectId ? options?.projects.find((project) => project.id === projectId) : undefined;
   // A sub-task (2026-11-08 log) is made where its parent is, live like its parent: no project or goal to pick.
-  const subTask = Boolean(defaults.parentId);
-  // Made from a comment (2026-11-11 log): linked to it, not a sub-task; the project and goal start as the comment's task's.
   const fromComment = defaults.sourceComment ?? null;
+  const subTask = Boolean(defaults.parentId) || fromComment !== null;
   const local = !proposes && !subTask && (goalChoice ? (goalChoice.signOff ?? false) : (projectChoice?.signOff ?? false));
   /** The title the task gets when the Title box is left empty. */
   const derivedTitle = titleFromText(description);
@@ -203,9 +202,9 @@ export function CreateTaskForm({ defaults = {}, onDone, onCancel }: { defaults?:
         <Segmented className="w-fit" label="Priority" value={priority} onChange={setPriority} options={[...TASK_PRIORITIES].map((value) => ({ value, label: TASK_PRIORITY_LABELS[value] }))} />
       </div>
 
-      <Field id="repeat-unit" label="Repeat" hint="Completing a repeating task makes the next one, due on the next scheduled day." error={error("recurrence")}>
+      {fromComment === null ? <Field id="repeat-unit" label="Repeat" hint="Completing a repeating task makes the next one, due on the next scheduled day." error={error("recurrence")}>
         <RecurrencePicker value={recurrence} onChange={setRecurrence} anchor={dueDate || null} />
-      </Field>
+      </Field> : null}
 
       <Field id="task-next" label="First next action" hint="Optional: the very next step, so whoever picks it up knows where to start." count={{ value: nextAction, max: LIMITS.nextAction }}>
         <Input id="task-next" value={nextAction} onChange={(event) => setNextAction(event.target.value)} placeholder="e.g. Reproduce it on staging" maxLength={LIMITS.nextAction} />
@@ -235,7 +234,7 @@ export function CreateTaskForm({ defaults = {}, onDone, onCancel }: { defaults?:
           </Button>
         ) : null}
         <Button type="submit" disabled={pending || !nameable}>
-          {pending ? (proposes ? "Proposing…" : "Creating…") : proposes ? "Propose task" : local ? "Create local task" : "Create task"}
+          {pending ? (proposes ? "Proposing…" : "Creating…") : proposes ? "Propose task" : local ? "Create local task" : fromComment ? "Create sub-task" : "Create task"}
         </Button>
       </div>
     </form>

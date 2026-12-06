@@ -332,6 +332,13 @@ export async function deleteGoal(input: z.input<typeof deleteSchema>): Promise<A
           now,
         );
       }
+      // Prevent ON DELETE SET NULL from silently orphaning an automatic closer or a missed task.
+      const [remaining] = await tx
+        .select({ id: tasks.id })
+        .from(tasks)
+        .where(and(eq(tasks.orgId, viewer.orgId), eq(tasks.goalId, goal.id)))
+        .limit(1);
+      if (remaining) throw new GuardError("conflict", "A task is still linked to this goal, so the goal was not deleted. Please try again.");
       return detached.length;
     };
     const outcome = await db.transaction(async (tx) => {
