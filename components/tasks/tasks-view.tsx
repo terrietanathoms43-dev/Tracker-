@@ -1,6 +1,7 @@
 import { SearchX, SquareCheckBig } from "lucide-react";
 import Link from "next/link";
 import { EmptyState } from "@/components/empty-state";
+import { ApprovalStaging } from "@/components/tasks/approval-staging";
 import { LastFilters } from "@/components/tasks/last-filters";
 import { LocalTasksSection } from "@/components/tasks/local-section";
 import { QuickAddTask } from "@/components/tasks/quick-add-task";
@@ -11,7 +12,8 @@ import { TaskToolbar } from "@/components/tasks/task-toolbar";
 import { TabContentMotion } from "@/components/home/tab-motion";
 import { ViewTabs } from "@/components/home/view-tabs";
 import { Button } from "@/components/ui/button";
-import { boardTasks, listTasks, localTasks, taskFormOptions } from "@/lib/dal/tasks";
+import { pendingProposals } from "@/lib/dal/approvals";
+import { approvalStagingTasks, boardTasks, listTasks, localTasks, taskFormOptions } from "@/lib/dal/tasks";
 import type { HomeTabConfig } from "@/lib/home-tabs";
 import { isLeader, type Viewer } from "@/lib/permissions";
 import type { ScopedProject } from "@/lib/project-scope-server";
@@ -26,12 +28,19 @@ import { dayKey } from "@/lib/time";
 /** "Find the thing": the task list or board under the /home tab row. */
 export async function TasksView({ viewer, filters, view, tabsConfig, scope }: { viewer: Viewer; filters: TaskFilters; view: TaskView; tabsConfig: HomeTabConfig; scope: ScopedProject | null }) {
   const today = dayKey(new Date(), viewer.timezone);
+  // The sort always travels in the list's own links (tabs, pages), Smart order included, so they keep this order
+  // whatever the person's saved sort is (2026-12-06). "Back to your last view" remembers the filters alone.
   const query = filtersToParams(filters);
-  const [options, page, columns, local] = await Promise.all([
+  query.set("sort", filters.sort);
+  const filtersOnly = filtersToParams({ ...filters, sort: "smart" }).toString();
+  const [options, page, columns, local, staging, pending] = await Promise.all([
     taskFormOptions(viewer),
     view === "list" ? listTasks(viewer, filters, { today }) : null,
     view === "board" ? boardTasks(viewer, filters, { today }) : null,
     localTasks(viewer, filters, today),
+    // The List tab carries the Overview's Waiting for approval section too (2026-12-06), shown while anything waits.
+    view === "list" ? approvalStagingTasks(viewer, filters.project) : [],
+    view === "list" ? pendingProposals(viewer, filters.project) : [],
   ]);
   const empty = page ? page.items.length === 0 : columns ? Object.values(columns).every((items) => items.length === 0) : true;
 
@@ -46,7 +55,12 @@ export async function TasksView({ viewer, filters, view, tabsConfig, scope }: { 
         {scope ? <p className="-mt-1 mb-3 text-sm text-muted-foreground">In {scope.name}</p> : null}
         <QuickAddTask today={today} defaults={scope && scope.status === "active" ? { projectId: scope.id } : {}} />
         <TaskToolbar filters={filters} view={view} people={options.people} goals={options.goals} today={today} statuses={viewer.statuses} />
-        <LastFilters current={query.toString()} view={view} />
+        <LastFilters current={filtersOnly} view={view} />
+        {staging.length + pending.length > 0 ? (
+          <div className="mb-5">
+            <ApprovalStaging tasks={staging} proposals={pending} hideWhenEmpty />
+          </div>
+        ) : null}
         {local.length > 0 ? (
           <div className="mb-6">
             <LocalTasksSection items={local} today={today} />
@@ -59,7 +73,7 @@ export async function TasksView({ viewer, filters, view, tabsConfig, scope }: { 
               title="Nothing matches these filters"
               action={
                 <Button asChild variant="outline">
-                  <Link href={tasksHref({ sort: filters.sort }, view)}>Clear filters</Link>
+                  <Link href={tasksHref({ sort: filters.sort }, view, true)}>Clear filters</Link>
                 </Button>
               }
             />

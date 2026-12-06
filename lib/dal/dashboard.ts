@@ -3,6 +3,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { goals } from "@/db/schema";
 import { progressForGoals, recentActivity } from "@/lib/dal/tasks";
+import { kindsFor, type ActivityType } from "@/lib/activity/types";
 import { canReadPlanning, type Viewer } from "@/lib/permissions";
 import type { ActivityFeedItem, Person, TaskProgress } from "@/lib/tasks/types";
 
@@ -62,7 +63,29 @@ const fromTask = (item: ActivityFeedItem): FeedEntry => ({
  * recentActivity (completed, blocked, unblocked, approved, sent back, rejected, due changed, reopened, proposals
  * decided). Edits and progress updates are left out on purpose: this is not a log.
  */
-export async function teamFeed(viewer: Viewer, limit: number, project = "", since?: Date): Promise<FeedEntry[]> {
-  const items = await recentActivity(viewer, limit, since, project);
+export async function teamFeed(viewer: Viewer, limit: number, project = "", since?: Date, types?: readonly ActivityType[]): Promise<FeedEntry[]> {
+  const items = await recentActivity(viewer, limit, since, project, types ? { kinds: kindsFor(types) } : {});
   return items.map(fromTask);
+}
+
+/**
+ * Recent Activity on the Overview (2026-12-06): the newest `rows` entries the person's filter keeps (the preview, as
+ * before). Show all activity opens the rest in place, a page at a time (activityPage).
+ */
+export async function overviewFeed(viewer: Viewer, rows: number, project: string, types: readonly ActivityType[]): Promise<{ preview: FeedEntry[] }> {
+  const preview = await recentActivity(viewer, rows, undefined, project, { kinds: kindsFor(types) });
+  return { preview: preview.map(fromTask) };
+}
+
+/** Entries per page of the full history Recent Activity opens. */
+export const ACTIVITY_PAGE = 50;
+
+export type ActivityCursor = { at: string; id: string };
+
+/** One page of the full history (Show all activity), newest first, with where the next page starts (null at the very first entry). */
+export async function activityPage(viewer: Viewer, project: string, types: readonly ActivityType[], before?: ActivityCursor): Promise<{ items: FeedEntry[]; next: ActivityCursor | null }> {
+  const items = await recentActivity(viewer, ACTIVITY_PAGE + 1, undefined, project, { kinds: kindsFor(types), before });
+  const page = items.slice(0, ACTIVITY_PAGE);
+  const last = page.at(-1);
+  return { items: page.map(fromTask), next: items.length > ACTIVITY_PAGE && last ? { at: last.at, id: last.id } : null };
 }

@@ -714,6 +714,8 @@ export async function changeStatus(input: z.input<typeof statusSchema>): Promise
       const transition: TransitionInput = { reason: rules.reason, blockedBy: data.blockedBy, approverId: data.approverId || null, summary: data.summary, note: data.note };
       const plan = planTransition(task, data.status, transition, now, viewer.statuses, via);
       if (!plan.ok) return { error: plan.error };
+      // Approving names the person who did it as the task's approver, whoever it was sent to (2026-12-06).
+      if (via === "approve") plan.patch.approverId = viewer.userId;
       if (plan.activities.length === 0) return null;
       plan.activities = stampMerge(plan.activities, task, rules.parentTitle);
       // The goal's closer waits for the other tasks and achieves the goal when completed; reopening a task under an
@@ -829,6 +831,8 @@ export async function updateProgress(input: z.input<typeof progressSchema>): Pro
         if (!rules.ok) return { error: rules.error };
         const plan = planTransition(task, target, { reason: rules.reason, blockedBy: data.blockedBy, approverId: data.approverId || null, summary: data.summary }, now, viewer.statuses, via);
         if (!plan.ok) return { error: plan.error };
+        // Approving names the person who did it as the task's approver, whoever it was sent to (2026-12-06).
+        if (via === "approve") plan.patch.approverId = viewer.userId;
         goal = await applyGoalRules(tx, viewer, task, target, now);
         if (goal?.achieved) notices.push(...goalAchievedNotice(viewer, goal.goal, goal.notify));
         patch = plan.patch;
@@ -1319,6 +1323,8 @@ export async function bulkChangeStatus(input: z.input<typeof bulkStatusSchema>):
       if (!rules.ok) throw new GuardError("conflict", rules.error);
       const plan = planTransition(task, data.status, { reason: rules.reason, blockedBy: data.blockedBy, approverId: data.approverId || null, summary: data.summary }, now, viewer.statuses, via);
       if (!plan.ok) throw new GuardError("conflict", plan.error);
+      // Approving names the person who did it as the task's approver, whoever it was sent to (2026-12-06).
+      if (via === "approve") plan.patch.approverId = viewer.userId;
       if (plan.activities.length === 0) return [];
       const goal = await applyGoalRules(tx, viewer, task, data.status, now);
       await tx.update(tasks).set({ ...plan.patch, updatedAt: now }).where(eq(tasks.id, task.id));

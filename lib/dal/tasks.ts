@@ -4,18 +4,19 @@ import { and, asc, desc, eq, gte, ilike, inArray, ne, notInArray, or, sql, type 
 import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db, type Tx } from "@/db";
 import { goals, projects, taskActivity, taskAssignees, taskLinks, tasks, taskUpdates, users } from "@/db/schema";
-import { DUE_SOON_DAYS, RECENTLY_FINISHED_DAYS, type ProposalStatus, type TaskPriority } from "@/lib/constants";
+import { DUE_SOON_DAYS, RECENTLY_FINISHED_DAYS, type ProposalStatus, type TaskActivityKind, type TaskPriority } from "@/lib/constants";
 import { assignmentOf } from "@/lib/dal/assignments";
 import { listWorkers } from "@/lib/dal/orgs";
 import { pinnedProjectIds } from "@/lib/dal/projects";
-import { canDeleteTask, canManagePlanning, canReadTask, canUpdateProgress, isStakeholder, type TaskScope, type Viewer } from "@/lib/permissions";
+import { canDeleteTask, canManagePlanning, canReadTask, canUpdateProgress, isLeader, isStakeholder, type TaskScope, type Viewer } from "@/lib/permissions";
 import { describeRecurrence, type Recurrence } from "@/lib/recurrence";
 import { closedStatusKeys, incompleteStatusKeys, isClosedStatusKey, statusDef, type StatusCatalog } from "@/lib/statuses";
 import type { TaskPolicyItem } from "@/lib/tasks/policy-checklist";
 import { boardStatuses, toBoardColumns, type BoardColumns } from "@/lib/tasks/board";
 import { codeRedFrozen } from "@/lib/tasks/code-red";
 import type { TaskFilters, TaskSort } from "@/lib/tasks/filters";
-import { FEED_KINDS, phraseFeed, type FeedKind } from "@/lib/tasks/history";
+import { DEFAULT_ACTIVITY_TYPES, kindsFor } from "@/lib/activity/types";
+import { phraseFeed, type FeedKind } from "@/lib/tasks/history";
 import { groupMyWork, resumeOrder, type MyWorkGroups, type MyWorkRow } from "@/lib/tasks/my-work";
 import type {
   ActivityFeedItem,
@@ -582,6 +583,8 @@ export type ApprovalStagingTask = {
   /** Of those, the ones waiting for a task made from them (2026-11-11 log). */
   commentsWaitingOnTasks: number;
   policyChecklist: TaskPolicyItem[];
+  /** Whether the viewer may approve or send it back: its named approver, or a leader (canApproveTask). */
+  canApprove: boolean;
 };
 
 /**
@@ -634,6 +637,7 @@ export async function approvalStagingTasks(viewer: Viewer, project = ""): Promis
     openComments: row.openComments,
     commentsWaitingOnTasks: row.commentsWaiting,
     policyChecklist: row.policyChecklist ?? [],
+    canApprove: !isStakeholder(viewer) && (isLeader(viewer) || row.approverId === viewer.userId),
   }));
 }
 
@@ -922,15 +926,25 @@ export async function workload(viewer: Viewer, project = "", since?: Date): Prom
   return out;
 }
 
+/** Narrows the feed: which kinds (the activity filter), and older than a cursor (paging). */
+export type ActivityOptions = {
+  kinds?: readonly TaskActivityKind[];
+  /** The last entry already shown: the next page starts after it. */
+  before?: { at: string; id: string };
+};
+
 /**
- * The important changes in the workspace, newest first (Home and Members feeds): completed, blocked, unblocked,
- * approved, sent back, rejected, due date changed, reopened, proposals decided. Edits and progress updates are
- * left out on purpose.
+ * Task activity in the workspace, newest first (Home's Recent Activity and the full history it opens, 2026-12-06): the
+ * kinds the person's activity filter picks (lib/activity/types.ts), decisions and problems by default. Only tasks
+ * the viewer may see in a list (visibleWork): someone else's local task never shows.
  */
-export async function recentActivity(viewer: Viewer, limit: number, since?: Date, project = ""): Promise<ActivityFeedItem[]> {
+export async function recentActivity(viewer: Viewer, limit: number, since?: Date, project = "", options: ActivityOptions = {}): Promise<ActivityFeedItem[]> {
   const actor = alias(users, "actor_user");
-  const where: SQL[] = [eq(taskActivity.orgId, viewer.orgId), visibility(viewer), inArray(taskActivity.kind, [...FEED_KINDS])];
+  const kinds = options.kinds ?? kindsFor(DEFAULT_ACTIVITY_TYPES);
+  if (kinds.length === 0) return [];
+  const where: SQL[] = [eq(taskActivity.orgId, viewer.orgId), visibility(viewer), visibleWork(viewer), inArray(taskActivity.kind, [...kinds])];
   if (since) where.push(gte(taskActivity.createdAt, since));
+  if (options.before) where.push(sql`(date_trunc('milliseconds', ${taskActivity.createdAt}), ${taskActivity.id}) < (${options.before.at}::timestamptz, ${options.before.id})`);
   const scoped = projectCondition(project);
   if (scoped) where.push(scoped);
   const rows = await db
@@ -952,7 +966,7 @@ export async function recentActivity(viewer: Viewer, limit: number, since?: Date
     .innerJoin(tasks, eq(tasks.id, taskActivity.taskId))
     .innerJoin(actor, eq(actor.id, taskActivity.actorId))
     .where(and(...where))
-    .orderBy(desc(taskActivity.createdAt), desc(taskActivity.id))
+    .orderBy(sql`date_trunc('milliseconds', ${taskActivity.createdAt}) desc`, desc(taskActivity.id))
     .limit(limit * 2);
   const today = todayFor(viewer);
   // An approval writes "approved" and "completed" together; the feed says it once.
