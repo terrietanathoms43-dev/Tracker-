@@ -5,14 +5,14 @@ import Link from "next/link";
 import { Check, ExternalLink, MessageSquareWarning, ShieldCheck, Undo2 } from "lucide-react";
 import { changeStatus } from "@/actions/tasks";
 import { Field } from "@/components/field";
-import { useStatusCatalog } from "@/components/status-catalog";
+import { useStatusCatalogs } from "@/components/status-catalog";
 import { PriorityGlyph } from "@/components/priority-glyph";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import type { ApprovalStagingTask } from "@/lib/dal/tasks";
 import { LIMITS } from "@/lib/limits";
-import { backToWorkTarget } from "@/lib/statuses";
+import { catalogOf, backToWorkTarget } from "@/lib/statuses";
 import { describeAssignees } from "@/lib/tasks/assignees";
 import { incompletePolicyCount, incompletePoliciesMessage } from "@/lib/tasks/policy-checklist";
 import { openCommentsMessage } from "@/lib/tasks/transitions";
@@ -25,7 +25,7 @@ export function ApprovalStaging({ tasks }: { tasks: ApprovalStagingTask[] }) {
   const [selectedTask, setSelectedTask] = useState<ApprovalStagingTask | null>(null);
   const [sendBackNote, setSendBackNote] = useState("");
   const [pendingId, setPendingId] = useState<string | null>(null);
-  const statuses = useStatusCatalog();
+  const catalogs = useStatusCatalogs();
   const [, startTransition] = useTransition();
 
   const handleApprove = (taskId: string) => {
@@ -44,7 +44,7 @@ export function ApprovalStaging({ tasks }: { tasks: ApprovalStagingTask[] }) {
       const ok = toastResult(
         await changeStatus({
           taskId,
-          status: backToWorkTarget(statuses),
+          status: backToWorkTarget(catalogOf(catalogs, selectedTask.project?.id)),
           via: "send_back",
           note: sendBackNote.trim(),
         }),

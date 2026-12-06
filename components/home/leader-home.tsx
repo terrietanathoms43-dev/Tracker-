@@ -7,7 +7,7 @@ import { PanelEmpty } from "@/components/dashboard/panel";
 import { WorkloadCompact } from "@/components/dashboard/workload";
 import type { FeedEntry, GoalProgress } from "@/lib/dal/dashboard";
 import type { ApprovalStagingTask } from "@/lib/dal/tasks";
-import type { StatusCatalog } from "@/lib/statuses";
+import type { StatusCatalogs } from "@/lib/statuses";
 import { tasksHref } from "@/lib/tasks/filters";
 import type { TaskCounts, TaskListItem, WorkloadRow } from "@/lib/tasks/types";
 import { PanelTabs } from "./panel-tabs";
@@ -42,7 +42,7 @@ export function LeaderHome({
   today,
   now,
   timeZone,
-  statuses,
+  catalogs,
 }: {
   data: LeaderHomeData;
   days: number;
@@ -53,11 +53,11 @@ export function LeaderHome({
   today: string;
   now: Date;
   timeZone: string;
-  statuses: StatusCatalog;
+  catalogs: StatusCatalogs;
 }) {
   return (
     <div className="grid gap-5">
-      <CountTiles counts={data.counts} days={days} statuses={statuses} quiet />
+      <CountTiles counts={data.counts} days={days} statuses={catalogs.default} quiet />
 
       {/* Supervisor Approval Staging Area: Eliminates hallucination before sign-off */}
       <ApprovalStaging tasks={data.staging} />

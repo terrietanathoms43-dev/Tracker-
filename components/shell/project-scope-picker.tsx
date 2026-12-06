@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { setProjectPins } from "@/actions/projects";
 import { ProjectPicker } from "@/components/projects/project-picker";
+import { ProjectSettingsDialog } from "@/components/projects/project-settings-dialog";
 import type { ProjectOption } from "@/lib/dal/projects";
 import { projectScopeCookie, type ProjectScope } from "@/lib/project-scope";
 
@@ -40,8 +41,33 @@ function useScope(value: ProjectScope) {
 export function ProjectScopePicker({ options, pinned, value, variant }: { options: ProjectOption[]; pinned: string[]; value: ProjectScope; variant: "nav" | "icon" }) {
   const { current, choose, savePins, pending } = useScope(value);
   if (options.length === 0) return null;
+  const picked = options.find((option) => option.id === current);
+  const settings = <ProjectSettingsDialog projectId={current} projectName={picked?.name ?? ""} />;
+  if (variant === "nav")
+    return (
+      <div className="flex items-center gap-0.5">
+        <div className="min-w-0 flex-1">
+          <ProjectPicker
+            label="Project"
+            trigger={variant}
+            value={current}
+            onChange={choose}
+            options={options}
+            pinned={pinned}
+            onPinsChange={savePins}
+            noneLabel="All projects"
+            includeClosed
+            disabled={false}
+            className={pending ? "opacity-70" : undefined}
+            triggerProps={{ "data-project-scope": "" }}
+          />
+        </div>
+        {settings}
+      </div>
+    );
   return (
-    <ProjectPicker
+    <>
+      <ProjectPicker
       label="Project"
       trigger={variant}
       value={current}
@@ -53,7 +79,9 @@ export function ProjectScopePicker({ options, pinned, value, variant }: { option
       includeClosed
       disabled={false}
       className={pending ? "opacity-70" : undefined}
-      triggerProps={variant === "nav" ? { "data-project-scope": "" } : { "data-project-scope-button": "" }}
+      triggerProps={{ "data-project-scope-button": "" }}
     />
+      {settings}
+    </>
   );
 }

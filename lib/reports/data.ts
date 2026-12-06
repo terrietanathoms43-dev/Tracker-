@@ -1,10 +1,11 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
+import {and, asc, desc, eq, isNotNull, isNull, or, sql, type SQL} from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { goals, projects, taskActivity, taskAssignees, tasks, taskUpdates } from "@/db/schema";
 import { type ProjectStatus, type TaskPriority } from "@/lib/constants";
-import { closedStatusKeys, doneStatusKeys, incompleteStatusKeys, statusDef, type StatusCatalog } from "@/lib/statuses";
+import { taskClosedSql, taskCountsProgressSql, taskOpenSql } from "@/lib/dal/statuses";
+import { statusDefFor } from "@/lib/statuses";
 import { pendingProposals, type ProposalListItem } from "@/lib/dal/approvals";
 import { listWorkers } from "@/lib/dal/orgs";
 import { approvalStagingTasks, assigneesJson, liveOnly, progressForGoals, progressForProjects, taskLabelSql, type ApprovalStagingTask } from "@/lib/dal/tasks";
@@ -201,19 +202,19 @@ export type ReportProjectOption = {
 
 // --- helpers ------------------------------------------------------------------------------------------------
 
-const isOpen = (catalog: StatusCatalog) => notInArray(tasks.status, closedStatusKeys(catalog));
+const isOpen = () => taskOpenSql();
 /** Counts for the pace: everything but the closed-without-completion statuses (rejected, cancelled and custom closed ones). A merged sub-task is done work. */
-const countsTowardsPace = (catalog: StatusCatalog) => notInArray(tasks.status, incompleteStatusKeys(catalog));
+const countsTowardsPace = () => taskCountsProgressSql();
 /** Done work: Completed and Merged. */
-const isDone = (catalog: StatusCatalog) => inArray(tasks.status, doneStatusKeys(catalog));
+const isDone = () => sql`${tasks.status} in ('completed','merged')`;
 /** `'completed', 'rejected', …` — the workspace's closed keys for raw fragments. */
-const closedList = (catalog: StatusCatalog) => sql.join(closedStatusKeys(catalog).map((status) => sql`${status}`), sql`, `);
+
 /**
  * When a task was closed: the closure snapshot on its row (2026-11-24 log). A row closed before the snapshot existed
  * and not yet backfilled (`npm run db:migrate-task-model`) falls back to its completion time, then to the history row
  * that put it in the status it is in.
  */
-const closedAtSql = (catalog: StatusCatalog) => sql<Date | null>`(case when ${tasks.status} in (${closedList(catalog)}) then coalesce(${tasks.closedAt}, ${tasks.completedAt}, (select max(a.created_at) from task_activity a where a.task_id = ${tasks}.id and a.after->>'status' = ${tasks.status})) else null end)`;
+const closedAtSql = sql<Date | null>`(case when ${taskClosedSql()} then coalesce(${tasks.closedAt}, ${tasks.completedAt}, (select max(a.created_at) from task_activity a where a.task_id = ${tasks}.id and a.after->>'status' = ${tasks.status})) else null end)`;
 /** The due date a closed task was closed against: the snapshot, or (not yet backfilled) the date it has now. */
 const dueAtCloseSql = sql<string | null>`(case when ${tasks.closedAt} is null then ${tasks.dueDate} else ${tasks.dueDateAtClose} end)::text`;
 
@@ -251,7 +252,7 @@ async function reportTasks(viewer: Viewer, project: ReportProject, where: SQL, o
       priority: tasks.priority,
       dueDate: tasks.dueDate,
       completedAt: tasks.completedAt,
-      closedAt: closedAtSql(viewer.statuses),
+      closedAt: closedAtSql,
       createdAt: tasks.createdAt,
       updatedAt: tasks.updatedAt,
       completionSummary: tasks.completionSummary,
@@ -306,12 +307,12 @@ export function deliveredTasks(viewer: Viewer, range: ReportRange, project: Repo
 
 /** Open commitments: open work due in the range, or overdue today. Soonest due first. */
 export function openCommitments(viewer: Viewer, range: ReportRange, today: string, project: ReportProject): Promise<ReportTask[]> {
-  return reportTasks(viewer, project, and(isOpen(viewer.statuses), or(dueWithin(range), overdueOn(today)))!, "due");
+  return reportTasks(viewer, project, and(isOpen(), or(dueWithin(range), overdueOn(today)))!, "due");
 }
 
 /** Blocked and overdue, as of today: what a leader would step in on. */
 export function blockedOrOverdue(viewer: Viewer, today: string, project: ReportProject): Promise<ReportTask[]> {
-  return reportTasks(viewer, project, and(isOpen(viewer.statuses), or(eq(tasks.status, "blocked"), overdueOn(today)))!, "due");
+  return reportTasks(viewer, project, and(isOpen(), or(eq(tasks.status, "blocked"), overdueOn(today)))!, "due");
 }
 
 /** Stalled: in progress, but nothing has changed on it for STALLED_AFTER_DAYS days. The quietest first. */
@@ -326,7 +327,7 @@ export function stalledTasks(viewer: Viewer, project: ReportProject): Promise<Re
  * first; lib/reports/scope.ts regroups the rows by status.
  */
 export function activeScopeTasks(viewer: Viewer, range: ReportRange, project: ReportProject): Promise<ReportTask[]> {
-  return reportTasks(viewer, project, or(isOpen(viewer.statuses), and(isNotNull(closedAtSql(viewer.statuses)), onOrAfterDay(closedAtSql(viewer.statuses), range.from, viewer.timezone)))!, "due");
+  return reportTasks(viewer, project, or(isOpen(), and(isNotNull(closedAtSql), onOrAfterDay(closedAtSql, range.from, viewer.timezone)))!, "due");
 }
 
 /**
@@ -340,8 +341,8 @@ export async function reportPace(viewer: Viewer, today: string, project: ReportP
   const [[counts], [chosen], [goal]] = await Promise.all([
     db
       .select({
-        total: sql<number>`count(*) filter (where ${countsTowardsPace(viewer.statuses)})::int`,
-        done: sql<number>`count(*) filter (where ${isDone(viewer.statuses)})::int`,
+        total: sql<number>`count(*) filter (where ${countsTowardsPace()})::int`,
+        done: sql<number>`count(*) filter (where ${isDone()})::int`,
         first: sql<Date | null>`min(${tasks.createdAt})`,
       })
       .from(tasks)
@@ -425,7 +426,7 @@ export async function contributionCounts(viewer: Viewer, range: ReportRange, tod
       })
       .from(taskAssignees)
       .innerJoin(tasks, eq(tasks.id, taskAssignees.taskId))
-      .where(and(eq(tasks.orgId, viewer.orgId), liveOnly, scoped, isOpen(viewer.statuses)))
+      .where(and(eq(tasks.orgId, viewer.orgId), liveOnly, scoped, isOpen()))
       .groupBy(taskAssignees.userId),
   ]);
   const [completedBy, priorCompletedBy] = [tally(completed), tally(priorCompleted)];
@@ -476,7 +477,7 @@ export async function reportTimeline(viewer: Viewer, range: ReportRange, today: 
   };
   const scoped = projectCondition(project);
   const mine = mineSql(viewer);
-  const closedDaySql = sql<string>`to_char(${closedAtSql(viewer.statuses)} at time zone ${viewer.timezone}, 'YYYY-MM-DD')`;
+  const closedDaySql = sql<string>`to_char(${closedAtSql} at time zone ${viewer.timezone}, 'YYYY-MM-DD')`;
 
   const [goalRows, openRows, closedRows, activityRows] = await Promise.all([
     db
@@ -495,14 +496,14 @@ export async function reportTimeline(viewer: Viewer, range: ReportRange, today: 
         id: tasks.id,
         title: taskLabelSql,
         status: tasks.status,
-        dueDate: tasks.dueDate,
+          dueDate: tasks.dueDate,
         startedAt: tasks.startedAt,
         projectName: projects.name,
         isMine: mine,
       })
       .from(tasks)
       .leftJoin(projects, eq(projects.id, tasks.projectId))
-      .where(and(eq(tasks.orgId, viewer.orgId), liveOnly, scoped, isOpen(viewer.statuses)))
+      .where(and(eq(tasks.orgId, viewer.orgId), liveOnly, scoped, isOpen()))
       .orderBy(sql`${tasks.dueDate} asc nulls last`, asc(tasks.title))
       .limit(5000),
     // Every task closed on a day the chart draws, with the due date it was closed against.
@@ -511,6 +512,7 @@ export async function reportTimeline(viewer: Viewer, range: ReportRange, today: 
         id: tasks.id,
         title: taskLabelSql,
         status: tasks.status,
+        projectId: tasks.projectId,
         closedDay: closedDaySql,
         dueDateAtClose: dueAtCloseSql,
         dueDate: tasks.dueDate,
@@ -519,8 +521,8 @@ export async function reportTimeline(viewer: Viewer, range: ReportRange, today: 
       })
       .from(tasks)
       .leftJoin(projects, eq(projects.id, tasks.projectId))
-      .where(and(eq(tasks.orgId, viewer.orgId), liveOnly, scoped, inArray(tasks.status, closedStatusKeys(viewer.statuses)), isNotNull(closedAtSql(viewer.statuses)), withinDays(closedAtSql(viewer.statuses), past, viewer.timezone)))
-      .orderBy(asc(closedAtSql(viewer.statuses)), asc(tasks.title))
+      .where(and(eq(tasks.orgId, viewer.orgId), liveOnly, scoped, taskClosedSql(), isNotNull(closedAtSql), withinDays(closedAtSql, past, viewer.timezone)))
+      .orderBy(asc(closedAtSql), asc(tasks.title))
       .limit(5000),
     // The y axis: every history row of every live task in scope, by day (completed +1, comment +1, edit +1, …).
     db
@@ -560,9 +562,9 @@ export async function reportTimeline(viewer: Viewer, range: ReportRange, today: 
     place(blockDayOf({ state: "open", dueDate: row.dueDate, closedDay: null }, today), {
       id: row.id,
       title: row.title,
-      kind: blockKindOf(statusDef(viewer.statuses, row.status), started),
+      kind: blockKindOf(statusDefFor(viewer.catalogs, row), started),
       state: "open",
-      phase: phaseOf(statusDef(viewer.statuses, row.status), started),
+      phase: phaseOf(statusDefFor(viewer.catalogs, row), started),
       timing,
       band,
       shade: shadeOf("open", timing, band),
@@ -581,9 +583,9 @@ export async function reportTimeline(viewer: Viewer, range: ReportRange, today: 
     place(row.closedDay, {
       id: row.id,
       title: row.title,
-      kind: blockKindOf(statusDef(viewer.statuses, row.status), true),
+      kind: blockKindOf(statusDefFor(viewer.catalogs, row), true),
       state: "closed",
-      phase: phaseOf(statusDef(viewer.statuses, row.status), true),
+      phase: phaseOf(statusDefFor(viewer.catalogs, row), true),
       timing,
       band: null,
       shade: shadeOf("closed", timing, null),

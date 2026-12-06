@@ -78,12 +78,13 @@ export function UpdateProgressDialog({ taskId, onClose }: { taskId: string | nul
 
 export function TransitionDialog({ target, onClose }: { target: { taskId: string; status: string } | null; onClose: () => void }) {
   const state = useUpdateContext(target?.taskId ?? null);
-  const statuses = useStatusCatalog();
+  const defaultCatalog = useStatusCatalog();
+  const contextStatuses = state?.context?.statuses ?? defaultCatalog;
   return (
     <Dialog open={target !== null} onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto overflow-x-hidden sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{target ? transitionTitle(statusDef(statuses, target.status)) : "Change status"}</DialogTitle>
+          <DialogTitle>{target ? transitionTitle(statusDef(contextStatuses, target.status)) : "Change status"}</DialogTitle>
           <DialogDescription className="line-clamp-2 wrap-anywhere">{state?.context?.task.title ?? " "}</DialogDescription>
         </DialogHeader>
         {target === null || state === null ? (

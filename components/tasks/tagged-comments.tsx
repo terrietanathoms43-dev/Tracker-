@@ -1,6 +1,6 @@
 import { AtSign } from "lucide-react";
 import Link from "next/link";
-import { statusLabel, type StatusCatalog } from "@/lib/statuses";
+import { catalogOf, statusLabel, type StatusCatalogs } from "@/lib/statuses";
 import { nameOf } from "@/lib/tasks/people";
 import type { TaggedComment } from "@/lib/tasks/types";
 import { dayKey, formatDay } from "@/lib/time";
@@ -10,7 +10,7 @@ import { dayKey, formatDay } from "@/lib/time";
 // Sits above Needs attention; not a task group, so it keeps its own rows instead of TaskSection's.
 
 /** The comments that tag the viewer while they are still open, newest first. */
-export function TaggedCommentsSection({ items, today, timeZone, statuses }: { items: TaggedComment[]; today: string; timeZone: string; statuses: StatusCatalog }) {
+export function TaggedCommentsSection({ items, today, timeZone, catalogs }: { items: TaggedComment[]; today: string; timeZone: string; catalogs: StatusCatalogs }) {
   if (items.length === 0) return null;
   return (
     <section aria-labelledby="tagged-comments-heading" className="min-w-0">
@@ -39,7 +39,7 @@ export function TaggedCommentsSection({ items, today, timeZone, statuses }: { it
               </div>
               <p className="mt-0.5 line-clamp-2 text-[13px] break-words whitespace-pre-line text-muted-foreground">“{item.body}”</p>
               <p className="mt-1 text-xs text-muted-foreground">
-                {[item.project?.name, statusLabel(statuses, item.task.status)].filter(Boolean).join(" · ")}
+                {[item.project?.name, statusLabel(catalogOf(catalogs, item.project?.id), item.task.status)].filter(Boolean).join(" · ")}
               </p>
             </Link>
           </li>

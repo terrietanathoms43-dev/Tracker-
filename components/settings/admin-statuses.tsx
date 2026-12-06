@@ -53,8 +53,8 @@ const plural = (count: number) => (count === 1 ? "task" : "tasks");
 const counted = (count: number) => `${count} ${plural(count)}`;
 
 /** One status row: the grab surface, its icon and label, how many tasks carry it, Edit, Delete (a custom status nothing carries) and Archive (not for the two every workspace needs). */
-function SortableStatusRow({ status, tasks, onEdit, onDelete, onArchive }: { status: TaskStatusDef; tasks: number; onEdit: () => void; onDelete: () => void; onArchive: () => void }) {
-  const { setNodeRef, transform, transition, attributes, listeners, isDragging } = useSortable({ id: status.key, animateLayoutChanges });
+function SortableStatusRow({ status, tasks, onEdit, onDelete, onArchive, readOnly = false }: { status: TaskStatusDef; tasks: number; onEdit: () => void; onDelete: () => void; onArchive: () => void; readOnly?: boolean }) {
+  const { setNodeRef, transform, transition, attributes, listeners, isDragging } = useSortable({ id: status.key, animateLayoutChanges, disabled: readOnly });
   return (
     <div ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} className={cn(rowClass, "group touch-none select-none", isDragging ? "z-10 cursor-grabbing opacity-40" : "cursor-grab")} {...attributes} {...listeners}>
       <GripVertical className="size-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -65,20 +65,24 @@ function SortableStatusRow({ status, tasks, onEdit, onDelete, onArchive }: { sta
         {status.closed ? <span className="ml-2 text-xs font-normal text-muted-foreground">closes the task</span> : null}
       </span>
       <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">{tasks > 0 ? counted(tasks) : ""}</span>
-      <Button type="button" variant="ghost" size="icon-sm" aria-label={`Edit ${status.label}`} onPointerDown={(event) => event.stopPropagation()} onClick={onEdit}>
-        <Pencil aria-hidden />
-      </Button>
-      {!status.builtin && tasks === 0 ? (
-        <Button type="button" variant="ghost" size="icon-sm" aria-label={`Delete ${status.label}`} onPointerDown={(event) => event.stopPropagation()} onClick={onDelete}>
-          <Trash2 aria-hidden />
-        </Button>
-      ) : null}
-      {archiveLocked(status) ? (
-        <span className="size-7 shrink-0" title={`Every workspace needs “${status.label}”, so it can't be archived.`} aria-hidden />
-      ) : (
-        <Button type="button" variant="ghost" size="icon-sm" aria-label={`Archive ${status.label}`} onPointerDown={(event) => event.stopPropagation()} onClick={onArchive}>
-          <Archive aria-hidden />
-        </Button>
+      {readOnly ? null : (
+        <>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label={`Edit ${status.label}`} onPointerDown={(event) => event.stopPropagation()} onClick={onEdit}>
+            <Pencil aria-hidden />
+          </Button>
+          {!status.builtin && tasks === 0 ? (
+            <Button type="button" variant="ghost" size="icon-sm" aria-label={`Delete ${status.label}`} onPointerDown={(event) => event.stopPropagation()} onClick={onDelete}>
+              <Trash2 aria-hidden />
+            </Button>
+          ) : null}
+          {archiveLocked(status) ? (
+            <span className="size-7 shrink-0" title={`Every workspace needs “${status.label}”, so it can't be archived.`} aria-hidden />
+          ) : (
+            <Button type="button" variant="ghost" size="icon-sm" aria-label={`Archive ${status.label}`} onPointerDown={(event) => event.stopPropagation()} onClick={onArchive}>
+              <Archive aria-hidden />
+            </Button>
+          )}
+        </>
       )}
     </div>
   );
@@ -97,7 +101,7 @@ function StatusRowOverlay({ status }: { status: TaskStatusDef }) {
 type Draft = { label: string; icon: string; tone: StatusTone; closed: boolean };
 
 /** The edit/create dialog: label, icon and colour pickers, and the closes-the-task flag. `key`ed on the status, so each open starts fresh. */
-function StatusDialog({ status, tasks, onClose }: { status: TaskStatusDef | null; tasks: number; onClose: () => void }) {
+function StatusDialog({ status, tasks, projectId, onClose, afterSave }: { status: TaskStatusDef | null; tasks: number; projectId: string; onClose: () => void; afterSave?: () => void }) {
   const creating = status === null;
   const original: Draft = creating ? { label: "", icon: "circle", tone: "slate", closed: false } : { label: status.label, icon: status.icon, tone: status.tone, closed: status.closed };
   const [value, setValue] = useState<Draft>(original);
@@ -121,8 +125,8 @@ function StatusDialog({ status, tasks, onClose }: { status: TaskStatusDef | null
 
   const save = () =>
     startTransition(async () => {
-      const result = await saveTaskStatus({ key: creating ? "" : status.key, label: value.label.trim(), icon: value.icon, tone: value.tone, closed: value.closed });
-      if (toastResult(result)) open_(false);
+      const result = await saveTaskStatus({ projectId, key: creating ? "" : status.key, label: value.label.trim(), icon: value.icon, tone: value.tone, closed: value.closed });
+      if (toastResult(result)) { afterSave?.(); open_(false); }
     });
 
   return (
@@ -202,7 +206,7 @@ function StatusDialog({ status, tasks, onClose }: { status: TaskStatusDef | null
 }
 
 /** The archive confirmation, with the count of tasks that keep the status. */
-function ArchiveDialog({ status, tasks, onClose }: { status: TaskStatusDef; tasks: number; onClose: () => void }) {
+function ArchiveDialog({ status, tasks, projectId, onClose, afterSave }: { status: TaskStatusDef; tasks: number; projectId: string; onClose: () => void; afterSave?: () => void }) {
   const [pending, startTransition] = useTransition();
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
@@ -217,7 +221,7 @@ function ArchiveDialog({ status, tasks, onClose }: { status: TaskStatusDef; task
           <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
             Cancel
           </Button>
-          <Button type="button" disabled={pending} onClick={() => startTransition(async () => { if (toastResult(await setStatusArchived({ key: status.key, archived: true }))) onClose(); })}>
+          <Button type="button" disabled={pending} onClick={() => startTransition(async () => { if (toastResult(await setStatusArchived({ projectId, key: status.key, archived: true }))) { afterSave?.(); onClose(); } })}>
             {pending ? "Archiving…" : "Archive"}
           </Button>
         </DialogFooter>
@@ -227,7 +231,7 @@ function ArchiveDialog({ status, tasks, onClose }: { status: TaskStatusDef; task
 }
 
 /** The delete confirmation for a custom status nothing carries — the only way a status ever goes away. */
-function DeleteStatusDialog({ status, onClose }: { status: TaskStatusDef; onClose: () => void }) {
+function DeleteStatusDialog({ status, projectId, onClose, afterSave }: { status: TaskStatusDef; projectId: string; onClose: () => void; afterSave?: () => void }) {
   const [pending, startTransition] = useTransition();
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
@@ -240,7 +244,7 @@ function DeleteStatusDialog({ status, onClose }: { status: TaskStatusDef; onClos
           <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
             Cancel
           </Button>
-          <Button type="button" variant="destructive" disabled={pending} onClick={() => startTransition(async () => { if (toastResult(await deleteTaskStatus({ key: status.key }))) onClose(); })}>
+          <Button type="button" variant="destructive" disabled={pending} onClick={() => startTransition(async () => { if (toastResult(await deleteTaskStatus({ projectId, key: status.key }))) { afterSave?.(); onClose(); } })}>
             {pending ? "Deleting…" : "Delete"}
           </Button>
         </DialogFooter>
@@ -249,7 +253,7 @@ function DeleteStatusDialog({ status, onClose }: { status: TaskStatusDef; onClos
   );
 }
 
-export function StatusesCard({ statuses, usage }: { statuses: StatusCatalog; usage: Record<string, number> }) {
+export function StatusesCard({ statuses, usage, projectId = "", readOnly = false, afterSave }: { statuses: StatusCatalog; usage: Record<string, number>; projectId?: string; readOnly?: boolean; afterSave?: () => void }) {
   const [order, setOrder] = useState(() => statuses.filter((status) => !status.archived).map((status) => status.key));
   const [saved, setSaved] = useState(statuses);
   const [dragged, setDragged] = useState<UniqueIdentifier | null>(null);
@@ -281,24 +285,26 @@ export function StatusesCard({ statuses, usage }: { statuses: StatusCatalog; usa
       title="Task statuses"
       description="What a task can be set to, in picker order. Rename a status and every task follows. Closed statuses end the task — Completed and Merged always do, and the statuses for work still going on never do. Archive retires a status from the pickers without touching the tasks that have it; Not started and Completed stay."
       action={
-        <Button type="button" variant="outline" size="sm" onClick={() => setDialog({ kind: "add" })}>
-          Add status
-        </Button>
+        readOnly ? null : (
+          <Button type="button" variant="outline" size="sm" onClick={() => setDialog({ kind: "add" })}>
+            Add status
+          </Button>
+        )
       }
     >
       <DndContext id={dndId} sensors={sensors} measuring={measuringConfig} onDragStart={({ active: item }: DragStartEvent) => setDragged(item.id)} onDragEnd={dragEnd} onDragCancel={() => setDragged(null)}>
         <SortableContext items={order} strategy={verticalListSortingStrategy}>
           <div className="divide-y">
             {active.map((status) => (
-              <SortableStatusRow key={status.key} status={status} tasks={usage[status.key] ?? 0} onEdit={() => setDialog({ kind: "edit", status })} onDelete={() => setDialog({ kind: "delete", status })} onArchive={() => setDialog({ kind: "archive", status })} />
+              <SortableStatusRow key={status.key} status={status} tasks={usage[status.key] ?? 0} readOnly={readOnly} onEdit={() => setDialog({ kind: "edit", status })} onDelete={() => setDialog({ kind: "delete", status })} onArchive={() => setDialog({ kind: "archive", status })} />
             ))}
           </div>
         </SortableContext>
         <DragOverlay dropAnimation={dropAnimationConfig}>{dragged !== null ? <StatusRowOverlay status={statuses.find((status) => status.key === dragged)!} /> : null}</DragOverlay>
       </DndContext>
-      {dirty ? (
+      {dirty && !readOnly ? (
         <div className="flex justify-end border-t px-4 py-3 sm:px-5">
-          <Button type="button" size="sm" disabled={pending} onClick={() => startTransition(async () => void toastResult(await reorderTaskStatuses({ keys: order })))}>
+          <Button type="button" size="sm" disabled={pending} onClick={() => startTransition(async () => { if (toastResult(await reorderTaskStatuses({ projectId, keys: order }))) afterSave?.(); })}>
             {pending ? "Saving…" : "Save order"}
           </Button>
         </div>
@@ -316,25 +322,29 @@ export function StatusesCard({ statuses, usage }: { statuses: StatusCatalog; usa
                   {status.builtin ? <span className="ml-2 text-xs" title="Comes with every workspace — its behaviour is fixed">built-in</span> : null}
                 </span>
                 <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">{(usage[status.key] ?? 0) > 0 ? counted(usage[status.key] ?? 0) : ""}</span>
-                {!status.builtin && (usage[status.key] ?? 0) === 0 ? (
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setDialog({ kind: "delete", status })}>
-                    <Trash2 aria-hidden className="size-3.5" />
-                    Delete
-                  </Button>
-                ) : null}
-                <Button type="button" variant="ghost" size="sm" onClick={() => startTransition(async () => void toastResult(await setStatusArchived({ key: status.key, archived: false })))}>
-                  <ArchiveRestore aria-hidden className="size-3.5" />
-                  Restore
-                </Button>
+                {readOnly ? null : (
+                  <>
+                    {!status.builtin && (usage[status.key] ?? 0) === 0 ? (
+                      <Button type="button" variant="ghost" size="sm" onClick={() => setDialog({ kind: "delete", status })}>
+                        <Trash2 aria-hidden className="size-3.5" />
+                        Delete
+                      </Button>
+                    ) : null}
+                    <Button type="button" variant="ghost" size="sm" onClick={() => startTransition(async () => { if (toastResult(await setStatusArchived({ projectId, key: status.key, archived: false }))) afterSave?.(); })}>
+                      <ArchiveRestore aria-hidden className="size-3.5" />
+                      Restore
+                    </Button>
+                  </>
+                )}
               </div>
             ))}
           </div>
         </div>
       ) : null}
-      {dialog?.kind === "add" ? <StatusDialog key="new" status={null} tasks={0} onClose={() => setDialog(null)} /> : null}
-      {dialog?.kind === "edit" ? <StatusDialog key={dialog.status.key} status={dialog.status} tasks={usage[dialog.status.key] ?? 0} onClose={() => setDialog(null)} /> : null}
-      {dialog?.kind === "archive" ? <ArchiveDialog status={dialog.status} tasks={usage[dialog.status.key] ?? 0} onClose={() => setDialog(null)} /> : null}
-      {dialog?.kind === "delete" ? <DeleteStatusDialog status={dialog.status} onClose={() => setDialog(null)} /> : null}
+      {dialog?.kind === "add" ? <StatusDialog key="new" status={null} tasks={0} projectId={projectId} afterSave={afterSave} onClose={() => setDialog(null)} /> : null}
+      {dialog?.kind === "edit" ? <StatusDialog key={dialog.status.key} status={dialog.status} tasks={usage[dialog.status.key] ?? 0} projectId={projectId} afterSave={afterSave} onClose={() => setDialog(null)} /> : null}
+      {dialog?.kind === "archive" ? <ArchiveDialog status={dialog.status} tasks={usage[dialog.status.key] ?? 0} projectId={projectId} afterSave={afterSave} onClose={() => setDialog(null)} /> : null}
+      {dialog?.kind === "delete" ? <DeleteStatusDialog status={dialog.status} projectId={projectId} afterSave={afterSave} onClose={() => setDialog(null)} /> : null}
     </Section>
   );
 }

@@ -64,7 +64,7 @@ function StatusStrip({
           </p>
           {detail.blockedBy ? <p className="mt-0.5 text-[13px] opacity-80">Who or what unblocks it: {detail.blockedBy}</p> : null}
         </div>
-        {abilities.progress ? <UnblockButton taskId={detail.id} /> : null}
+        {abilities.progress ? <UnblockButton taskId={detail.id} projectId={detail.project?.id} /> : null}
       </div>
     );
   }
@@ -82,7 +82,7 @@ function StatusStrip({
             openComments={detail.openComments}
             commentsWaitingOnTasks={detail.commentsWaitingOnTasks}
             incompletePolicies={incompletePolicyCount(detail.policyChecklist)}
-          />
+           projectId={detail.project?.id} />
         ) : null}
       </div>
     );
