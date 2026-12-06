@@ -2,14 +2,15 @@
 // Can be piped from git show before the feature is merged (see docs/WEB-PUSH.md).
 import { execFileSync } from "node:child_process";
 import { createECDH } from "node:crypto";
-import { readFileSync, appendFileSync, chmodSync, statSync } from "node:fs";
+import { readFileSync, appendFileSync, chmodSync, lstatSync, realpathSync } from "node:fs";
 import { resolve, join } from "node:path";
 import dotenv from "dotenv";
 import pg from "pg";
 
 const args = process.argv.slice(2);
 const get = (name) => args[args.indexOf(name) + 1];
-function fail(message) { throw new Error(message); }
+class SetupError extends Error {}
+function fail(message) { throw new SetupError(message); }
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 const readEnv = (dir) => dotenv.parse(readFileSync(join(dir, ".env.local")));
 const origin = (env) => new URL(env.BETTER_AUTH_URL || env.AUTH_URL).origin;
@@ -44,6 +45,8 @@ async function main() {
     fail("Run from the staging checkout and supply the separate main checkout path.");
   }
   if (git(staging, "remote", "get-url", "origin") !== git(production, "remote", "get-url", "origin")) fail("The two checkouts must use the same repository remote.");
+  const envFile = join(staging, ".env.local");
+  if (!lstatSync(envFile).isFile() || lstatSync(envFile).nlink !== 1 || realpathSync(envFile) === realpathSync(join(production, ".env.local"))) fail("Staging .env.local must be a separate regular file.");
   const env = readEnv(staging);
   const prod = readEnv(production);
   if (!origin(env).startsWith("https://") || origin(env) === origin(prod)) fail("Staging must have its own HTTPS origin.");
@@ -82,15 +85,13 @@ async function main() {
   if (!env.WEB_PUSH_SUBJECT) lines.push("WEB_PUSH_SUBJECT=" + subject);
   if (lines.length) {
     const file = join(staging, ".env.local");
-    // Refuse a symlink to another environment's secret file.
-    if (statSync(file).nlink !== 1) fail("Unexpected linked .env.local; ask the VPS operator to check it.");
     chmodSync(file, 0o600);
     appendFileSync(file, "\n# TrackWise Web Push (staging)\n" + lines.join("\n") + "\n");
   }
   console.log("Staging push table and VAPID configuration prepared. No secret values displayed. Merge only after approval and green CI.");
 }
-main().catch(() => {
+main().catch((error) => {
   // Do not echo error strings that might contain a database URL or credential.
-  console.error("Staging Web Push setup stopped. Check checkout paths, distinct DB URLs, HTTPS origin, contact, and database availability locally. No production operations are performed by this script.");
+  console.error(error instanceof SetupError ? error.message : "Staging Web Push setup stopped. Check checkout paths, distinct DB URLs, HTTPS origin, contact, and database availability locally. No production operations are performed by this script.");
   process.exitCode = 1;
 });
