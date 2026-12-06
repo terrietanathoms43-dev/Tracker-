@@ -1,5 +1,18 @@
 # TrackWise Web Push — staging setup and device verification
 
+## One-time guarded helper (VPS operator)
+
+The deployment SSH key is deliberately restricted to the deploy gate; it cannot run setup commands. An authorised VPS operator should run these from the **existing staging checkout** (with npm dependencies installed), replacing the production directory and contact with real values. No secret values are printed.
+
+```bash
+git fetch origin feature/live-notification-alerts
+git show origin/feature/live-notification-alerts:scripts/setup-staging-web-push.mjs | node --input-type=module - --production-dir /actual/production/checkout --subject mailto:operator@example.com
+npm run db:backup
+git show origin/feature/live-notification-alerts:scripts/setup-staging-web-push.mjs | node --input-type=module - --production-dir /actual/production/checkout --subject mailto:operator@example.com --apply
+```
+
+The preflight compares the staging and production checkout branches, remote, HTTPS origins, database targets and existing keys. The operator must independently confirm the database identity and review the backup before applying. The helper creates only the additive table and appends missing VAPID configuration to the staging secret file; it does not change production, merge or deploy. If you use the helper, the equivalent table creation and key generation in the manual steps below are already done. After green CI and required approval, squash-merge PR #48 into staging; the existing staging deployment workflow runs automatically.
+
 ## Enable on staging only
 
 1. In the staging checkout, confirm DATABASE_URL / DATABASE_URL_DIRECT are the staging database, not production. Back it up using the existing runbook.
