@@ -1,6 +1,19 @@
-/* A deliberately narrow scope: this worker does not intercept app requests or cache private data. */
+/* Push-only worker: no fetch interception and no caching of private data. */
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+self.addEventListener("push", (event) => {
+  let tag = "trackwise";
+  try {
+    const payload = event.data?.json();
+    if (typeof payload?.tag === "string") tag = "trackwise-" + payload.tag;
+  } catch { /* still show a visible alert */ }
+  event.waitUntil(self.registration.showNotification("TrackWise", {
+    body: "You have new activity. Open TrackWise to view it.",
+    tag,
+    icon: "/icon.svg",
+    data: { href: "/notifications" },
+  }));
+});
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   let destination = new URL("/notifications", self.location.origin);
