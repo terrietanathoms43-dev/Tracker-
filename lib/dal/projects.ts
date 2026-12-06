@@ -1,8 +1,8 @@
 import "server-only";
-import { and, asc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 import { db, type Tx } from "@/db";
 import { projectPins, projects, users } from "@/db/schema";
-import type { ProjectStatus } from "@/lib/constants";
+import type { CodeRedMode, ProjectStatus } from "@/lib/constants";
 import { progressForProjects } from "@/lib/dal/tasks";
 import { canReadPlanning, type Viewer } from "@/lib/permissions";
 import type { Person, TaskProgress } from "@/lib/tasks/types";
@@ -21,6 +21,10 @@ export type ProjectListItem = {
   targetDate: string | null;
   /** New tasks here wait for the sign-off chain. */
   requiresApproval: boolean;
+  /** Code red (2026-12-01 log): the incident mode while the alert is on, else null. */
+  codeRedMode: CodeRedMode | null;
+  codeRedNote: string | null;
+  codeRedAt: string | null;
   /** Active goals under it. */
   goals: number;
   progress: TaskProgress;
@@ -35,6 +39,9 @@ const projectColumns = {
   status: projects.status,
   targetDate: projects.targetDate,
   requiresApproval: projects.requiresApproval,
+  codeRedMode: projects.codeRedMode,
+  codeRedNote: projects.codeRedNote,
+  codeRedAt: projects.codeRedAt,
   createdAt: projects.createdAt,
   updatedAt: projects.updatedAt,
   goals: sql<number>`(select count(*)::int from goals g where g.project_id = ${projects}.id and g.status = 'active' and g.parent_goal_id is null)`,
@@ -51,6 +58,9 @@ type ProjectRow = {
   status: ProjectStatus;
   targetDate: string | null;
   requiresApproval: boolean;
+  codeRedMode: CodeRedMode | null;
+  codeRedNote: string | null;
+  codeRedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
   goals: number;
@@ -71,6 +81,9 @@ function toItem(row: ProjectRow, progress: Map<string, TaskProgress>): ProjectLi
     owner: row.ownerId ? { id: row.ownerId, name: row.ownerName, email: row.ownerEmail, image: row.ownerImage } : null,
     targetDate: row.targetDate,
     requiresApproval: row.requiresApproval,
+    codeRedMode: row.codeRedMode,
+    codeRedNote: row.codeRedNote,
+    codeRedAt: row.codeRedAt?.toISOString() ?? null,
     goals: row.goals,
     progress: progress.get(row.id) ?? EMPTY_PROGRESS,
     createdAt: row.createdAt.toISOString(),
@@ -111,6 +124,22 @@ export async function getProject(viewer: Viewer, id: string): Promise<ProjectLis
   if (!canReadPlanning(viewer)) return null;
   const [project] = await selectProjects(viewer, eq(projects.id, id));
   return project ?? null;
+}
+
+/** A project under code red, as the alert header names it. */
+export type CodeRedProject = { id: string; name: string; mode: CodeRedMode; note: string | null; at: string };
+
+/** The workspace's projects currently under code red (2026-12-01 log): the alert header on the work screens lists them. */
+export async function codeRedProjects(viewer: Viewer): Promise<CodeRedProject[]> {
+  if (!canReadPlanning(viewer)) return [];
+  const rows = await db
+    .select({ id: projects.id, name: projects.name, mode: projects.codeRedMode, note: projects.codeRedNote, at: projects.codeRedAt })
+    .from(projects)
+    .where(and(eq(projects.orgId, viewer.orgId), isNotNull(projects.codeRedMode)))
+    .orderBy(asc(projects.codeRedAt));
+  return rows
+    .filter((row): row is typeof row & { mode: CodeRedMode; at: Date } => row.mode !== null && row.at !== null)
+    .map((row) => ({ id: row.id, name: row.name, mode: row.mode, note: row.note, at: row.at.toISOString() }));
 }
 
 /** Every project a picker can offer, active ones first: the navigation's scope picker lists them all. */

@@ -13,6 +13,7 @@ import { LIMITS } from "@/lib/limits";
 import { log } from "@/lib/log";
 import { canGroupTask, canManageTaskGroup, isLive, isWorker, type TaskScope, type Viewer } from "@/lib/permissions";
 import { optionalText } from "@/lib/sanitize";
+import { CODE_RED_FROZEN_MESSAGE, codeRedFrozen } from "@/lib/tasks/code-red";
 import { GROUP_REFUSALS, groupLabel } from "@/lib/tasks/groups";
 import { requireViewer } from "@/lib/viewer";
 
@@ -32,6 +33,7 @@ function refusal(viewer: Viewer, { task, scope }: Locked): string | null {
   if (task.parentTaskId !== null) return GROUP_REFUSALS.subTask;
   if (task.goalCloser) return GROUP_REFUSALS.closer;
   if (!canGroupTask(viewer, scope)) return GROUP_REFUSALS.edit;
+  if (codeRedFrozen(task, viewer)) return "code red is on for its project";
   return null;
 }
 
@@ -150,6 +152,7 @@ export async function ungroupTask(input: z.input<typeof ungroupSchema>): Promise
       if (locked === null) throw new GuardError("not_found");
       const { task } = locked;
       if (!canGroupTask(viewer, locked.scope)) throw new GuardError("forbidden", GROUP_REFUSALS.edit);
+      if (codeRedFrozen(task, viewer)) throw new GuardError("conflict", CODE_RED_FROZEN_MESSAGE);
       if (task.groupId === null) throw new GuardError("conflict", "This task is not in a group.");
       const group = await findGroup(tx, viewer.orgId, task.groupId);
       await tx.update(tasks).set({ groupId: null, updatedAt: now }).where(eq(tasks.id, task.id));

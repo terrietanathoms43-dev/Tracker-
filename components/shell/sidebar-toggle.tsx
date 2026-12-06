@@ -83,7 +83,7 @@ export function SidebarExpandButton({ className }: { className?: string }) {
           onClick={() => setCollapsed(false)}
           aria-label="Show sidebar"
           className={cn(
-            "fixed top-3 left-3 z-40 hidden size-8 place-items-center rounded-md border bg-background/90 text-muted-foreground shadow-sm outline-none backdrop-blur transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring",
+            "fixed top-[calc(var(--code-red-h,0px)_+_0.75rem)] left-3 z-40 hidden size-8 place-items-center rounded-md border bg-background/90 text-muted-foreground shadow-sm outline-none backdrop-blur transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring",
             "md:sidebar-collapsed:grid md:sidebar-collapsed:animate-in md:sidebar-collapsed:fade-in-0 md:sidebar-collapsed:slide-in-from-left-2 md:sidebar-collapsed:duration-300 md:sidebar-collapsed:delay-150 md:sidebar-collapsed:fill-mode-both",
             className,
           )}

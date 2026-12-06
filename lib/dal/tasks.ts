@@ -8,11 +8,12 @@ import { DUE_SOON_DAYS, RECENTLY_FINISHED_DAYS, type ProposalStatus, type TaskPr
 import { assignmentOf } from "@/lib/dal/assignments";
 import { listWorkers } from "@/lib/dal/orgs";
 import { pinnedProjectIds } from "@/lib/dal/projects";
-import { canDeleteTask, canReadTask, canUpdateProgress, isStakeholder, type TaskScope, type Viewer } from "@/lib/permissions";
+import { canDeleteTask, canManagePlanning, canReadTask, canUpdateProgress, isStakeholder, type TaskScope, type Viewer } from "@/lib/permissions";
 import { describeRecurrence, type Recurrence } from "@/lib/recurrence";
 import { closedStatusKeys, incompleteStatusKeys, isClosedStatusKey, statusDef, type StatusCatalog } from "@/lib/statuses";
 import type { TaskPolicyItem } from "@/lib/tasks/policy-checklist";
 import { boardStatuses, toBoardColumns, type BoardColumns } from "@/lib/tasks/board";
+import { codeRedFrozen } from "@/lib/tasks/code-red";
 import type { TaskFilters, TaskSort } from "@/lib/tasks/filters";
 import { FEED_KINDS, phraseFeed, type FeedKind } from "@/lib/tasks/history";
 import { groupMyWork, resumeOrder, type MyWorkGroups, type MyWorkRow } from "@/lib/tasks/my-work";
@@ -221,6 +222,8 @@ const listColumns = {
   goalTitle: goals.title,
   projectId: projects.id,
   projectName: projects.name,
+  projectCodeRedMode: projects.codeRedMode,
+  codeRed: tasks.codeRed,
   parentTaskId: tasks.parentTaskId,
   parentTitle: parentTitleSql,
   subTasks: subTasksSql,
@@ -252,6 +255,8 @@ type ListRow = {
   goalTitle: string | null;
   projectId: string | null;
   projectName: string | null;
+  projectCodeRedMode: "strict" | "flexible" | null;
+  codeRed: boolean;
   parentTaskId: string | null;
   parentTitle: string | null;
   subTasks: number;
@@ -283,6 +288,10 @@ export function toListItem(row: ListRow, viewer: Viewer): TaskListItem {
     latestProgress: row.latestProgress,
     updatedAt: row.updatedAt.toISOString(),
     project: row.projectId && row.projectName ? { id: row.projectId, name: row.projectName } : null,
+    codeRed: row.codeRed,
+    projectCodeRedMode: row.projectCodeRedMode,
+    frozen: codeRedFrozen(row, viewer),
+    canFlagCodeRed: canManagePlanning(viewer),
     goal: row.goalId && row.goalTitle ? { id: row.goalId, title: row.goalTitle } : null,
     parent: row.parentTaskId && row.parentTitle !== null ? { id: row.parentTaskId, title: row.parentTitle } : null,
     subTasks: row.subTasks,
@@ -926,6 +935,7 @@ export async function getTask(viewer: Viewer, id: string): Promise<{ detail: Tas
     .select({
       task: tasks,
       projectName: projects.name,
+      projectCodeRedMode: projects.codeRedMode,
       goalTitle: goals.title,
       assignees: assigneesJson,
       approvals: approvalsJson,
@@ -961,6 +971,8 @@ export async function getTask(viewer: Viewer, id: string): Promise<{ detail: Tas
     recurrence: t.recurrence ?? null,
     seriesId: t.seriesId,
     project: t.projectId && row.projectName ? { id: t.projectId, name: row.projectName } : null,
+    codeRed: t.codeRed,
+    projectCodeRedMode: row.projectCodeRedMode,
     goal: t.goalId && row.goalTitle ? { id: t.goalId, title: row.goalTitle } : null,
     parent: t.parentTaskId && row.parentTitle !== null ? { id: t.parentTaskId, title: row.parentTitle } : null,
     subTasks: row.subTasks,
@@ -1010,6 +1022,8 @@ export async function getTaskBasics(viewer: Viewer, id: string) {
       blockedBy: tasks.blockedBy,
       recurrence: tasks.recurrence,
       dueDate: tasks.dueDate,
+      codeRed: tasks.codeRed,
+      projectCodeRedMode: projects.codeRedMode,
       parentTaskId: tasks.parentTaskId,
       parentTitle: parentTitleSql,
       openSubTasks: openSubTasksSql(viewer.statuses),
@@ -1023,6 +1037,7 @@ export async function getTaskBasics(viewer: Viewer, id: string) {
       fromCommentRow: fromCommentJson(viewer.statuses),
     })
     .from(tasks)
+    .leftJoin(projects, eq(projects.id, tasks.projectId))
     .where(and(eq(tasks.id, id), eq(tasks.orgId, viewer.orgId)));
   if (!row) return null;
   const { assignees, fromCommentRow, ...basics } = row;
@@ -1056,12 +1071,13 @@ export async function listLinks(viewer: Viewer, taskId: string): Promise<Evidenc
  */
 export async function lockTask(tx: Tx, orgId: string, id: string, catalog: StatusCatalog) {
   const [row] = await tx
-    .select({ task: tasks, openComments: openCommentsSql, commentsWaitingOnTasks: commentsWaitingSql(catalog), goalTitle: goalTitleSql })
+    .select({ task: tasks, projectCodeRedMode: projects.codeRedMode, openComments: openCommentsSql, commentsWaitingOnTasks: commentsWaitingSql(catalog), goalTitle: goalTitleSql })
     .from(tasks)
+    .leftJoin(projects, eq(projects.id, tasks.projectId))
     .where(and(eq(tasks.id, id), eq(tasks.orgId, orgId)))
     .for("update", { of: tasks });
   if (!row) return null;
-  const t = { ...row.task, goalCloser: isCloser(row.task), openComments: row.openComments, commentsWaitingOnTasks: row.commentsWaitingOnTasks, goalTitle: row.goalTitle };
+  const t = { ...row.task, projectCodeRedMode: row.projectCodeRedMode, goalCloser: isCloser(row.task), openComments: row.openComments, commentsWaitingOnTasks: row.commentsWaitingOnTasks, goalTitle: row.goalTitle };
   const assignment = await assignmentOf(tx, t.id);
   return { task: t, assignment, scope: scopeOf(t, assignment) };
 }

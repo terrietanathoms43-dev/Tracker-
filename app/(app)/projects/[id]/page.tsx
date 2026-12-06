@@ -7,6 +7,7 @@ import { ApprovalSettingsDialog } from "@/components/approvals/approval-settings
 import { GoalDialog } from "@/components/goals/goal-dialog";
 import { GoalCard, OwnerLabel, TargetLabel } from "@/components/goals/goal-parts";
 import { PlanningHeader, PlanningSummary } from "@/components/goals/planning-header";
+import { CodeRedControls } from "@/components/projects/code-red-controls";
 import { ProjectDialog } from "@/components/projects/project-dialog";
 import { ApprovalBadge, ProjectStatusBadge } from "@/components/projects/project-parts";
 import { ProjectStatusActions } from "@/components/projects/project-status-actions";
@@ -72,6 +73,7 @@ export default async function ProjectPage(props: PageProps<"/projects/[id]">) {
                 </Button>
               ) : null}
               <ProjectDialog project={{ id: project.id, name: project.name, description: project.description, ownerId: project.owner?.id ?? null, targetDate: project.targetDate }} people={people} viewerId={viewer.userId} />
+              {active ? <CodeRedControls project={{ id: project.id, name: project.name, mode: project.codeRedMode, note: project.codeRedNote }} /> : null}
               {settings ? <ApprovalSettingsDialog scope={{ projectId: project.id }} settings={settings} people={people} what="this project" /> : null}
               <ProjectStatusActions projectId={project.id} status={project.status} />
             </>

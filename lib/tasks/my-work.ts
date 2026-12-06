@@ -1,11 +1,13 @@
 import { DUE_SOON_DAYS, type TaskPriority } from "@/lib/constants";
 import { statusDef, type StatusCatalog } from "@/lib/statuses";
 import { calendarDaysBetween } from "@/lib/time";
+import { isCodeRedLive } from "./code-red";
 import type { TaskListItem } from "./types";
 
 // My Work grouping (docs/PLAN.md §5) as a pure function, so it is unit-tested without a database.
-// A task appears in exactly one group. Precedence: Local (mine alone, not sent yet: 2026-11-06 log) → Needs
-// attention (I must act now) → Waiting on others (someone else must act) → Continue working → Recently finished.
+// A task appears in exactly one group. Precedence: Local (mine alone, not sent yet: 2026-11-06 log) → Code red
+// (flagged critical in a project under code red: 2026-12-01 log) → Needs attention (I must act now) → Waiting on
+// others (someone else must act) → Continue working → Recently finished.
 
 export type MyWorkRow = {
   item: TaskListItem;
@@ -21,6 +23,8 @@ export type MyWorkRow = {
 export type MyWorkGroups = {
   /** The viewer's local tasks: off the main board until they send them for sign-off or publish them. */
   local: TaskListItem[];
+  /** Flagged critical in a project under code red (2026-12-01 log): the work that moves while the alert is on. */
+  codeRed: TaskListItem[];
   attention: TaskListItem[];
   continueWorking: TaskListItem[];
   waiting: TaskListItem[];
@@ -76,7 +80,7 @@ export function attentionReason(row: MyWorkRow, viewerId: string, today: string,
 /** Sorts the viewer's tasks into the four My Work groups; attention items carry their reason chip. */
 export function groupMyWork(rows: MyWorkRow[], viewerId: string, today: string, statuses: StatusCatalog): MyWorkGroups {
   const sorted = [...rows].sort(smartCompare(today));
-  const groups: MyWorkGroups = { local: [], attention: [], continueWorking: [], waiting: [], finished: [] };
+  const groups: MyWorkGroups = { local: [], codeRed: [], attention: [], continueWorking: [], waiting: [], finished: [] };
   const finished: MyWorkRow[] = [];
   for (const row of sorted) {
     const { mine } = row;
@@ -84,6 +88,8 @@ export function groupMyWork(rows: MyWorkRow[], viewerId: string, today: string, 
     const reason = attentionReason(row, viewerId, today, statuses);
     // A local task is the viewer's whoever it is assigned to: only its maker ever sees it.
     if (row.item.proposal === "local") groups.local.push(row.item);
+    // The critical work in a project under code red leads everything else it could have fallen under.
+    else if (isCodeRedLive(row.item) && !status.closed) groups.codeRed.push(row.item);
     else if (reason !== null) groups.attention.push({ ...row.item, reason });
     else if (mine && row.item.proposal === "pending") groups.waiting.push(row.item);
     else if (mine && (status.kind === "awaiting_approval" || status.kind === "blocked")) groups.waiting.push(row.item);
@@ -94,7 +100,7 @@ export function groupMyWork(rows: MyWorkRow[], viewerId: string, today: string, 
   return groups;
 }
 
-/** "Pick up where you left off": what the viewer can act on, in order (Needs attention, then Continue working). */
+/** "Pick up where you left off": what the viewer can act on, in order (Code red, then Needs attention, then Continue working). */
 export function resumeOrder(groups: MyWorkGroups): TaskListItem[] {
-  return [...groups.attention, ...groups.continueWorking];
+  return [...groups.codeRed, ...groups.attention, ...groups.continueWorking];
 }
