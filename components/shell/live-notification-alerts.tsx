@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { alertEnabled, playAlertSound, unlockAlertSound } from "@/lib/notification-alerts";
+import { alertEnabled, getDeviceStatus, playAlertSound, setAlertEnabled, unlockAlertSound } from "@/lib/notification-alerts";
 
 type Item = { id: string; title: string; href: string; readAt: string | null };
 type Snapshot = { userId: string; orgId: string; unread: number; items: Item[] };
@@ -24,9 +24,10 @@ export function LiveNotificationAlerts() {
     };
 
     async function announce(next: Snapshot, arrivals: Item[]) {
+      if (document.visibilityState !== "visible") return;
       const key = "trackwise.alert-seen." + JSON.stringify([next.userId, next.orgId]);
       const deliver = async () => {
-        if (stopped) return;
+        if (stopped || document.visibilityState !== "visible") return;
         let seen: string[] = [];
         try {
           const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
@@ -60,6 +61,12 @@ export function LiveNotificationAlerts() {
         if (stopped) return;
         const previous = snapshot;
         snapshot = next;
+        if (!previous || previous.userId !== next.userId) {
+          // The old browser-local switch may survive sign-out, but server subscriptions do not.
+          void getDeviceStatus().then((status) => {
+            if (!stopped && snapshot?.userId === next.userId) setAlertEnabled(next.userId, "device", status.enabled);
+          }).catch(() => {});
+        }
         if (!previous || previous.userId !== next.userId || previous.orgId !== next.orgId) return;
         const known = new Set(previous.items.map((item) => item.id));
         const arrivals = next.items.filter((item) => !item.readAt && !known.has(item.id));
@@ -70,6 +77,8 @@ export function LiveNotificationAlerts() {
     }
 
     const visible = () => { if (document.visibilityState === "visible") void poll(); };
+    const pushed = (event: MessageEvent) => { if (event.data?.type === "trackwise-push") void poll(); };
+    if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", pushed);
     void poll();
     timer = window.setInterval(() => void poll(), INTERVAL);
     window.addEventListener("pointerdown", unlock);
@@ -84,6 +93,7 @@ export function LiveNotificationAlerts() {
       window.removeEventListener("keydown", unlock);
       window.removeEventListener("online", visible);
       document.removeEventListener("visibilitychange", visible);
+      if ("serviceWorker" in navigator) navigator.serviceWorker.removeEventListener("message", pushed);
     };
   }, [router]);
 
