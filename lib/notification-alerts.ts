@@ -55,21 +55,69 @@ export function playAlertSound(): boolean {
   return true;
 }
 
-export async function enableDeviceAlerts() {
-  if (!window.isSecureContext || !("Notification" in window) || !("serviceWorker" in navigator)) return false;
-  if (await Notification.requestPermission() !== "granted") return false;
-  await navigator.serviceWorker.register("/trackwise-alerts-sw.js", { scope: "/notifications/" });
-  return true;
+export type DeviceStatus = { publicKey: string | null; enabled: boolean };
+
+export async function getDeviceStatus(): Promise<DeviceStatus> {
+  const response = await fetch("/api/notifications/push", { cache: "no-store" });
+  if (!response.ok) throw new Error("Unable to check push settings");
+  return response.json();
 }
 
-/** The service worker shows system notifications on mobile too; this is not a remote push subscription. */
-export async function showDeviceAlert(id: string, href: string) {
-  if (!("Notification" in window) || Notification.permission !== "granted" || !("serviceWorker" in navigator)) return;
-  const registration = await navigator.serviceWorker.getRegistration("/notifications/");
-  if (!registration?.active) return;
-  await registration.showNotification("TrackWise", {
-    body: "You have new activity. Open TrackWise to view it.",
-    tag: "trackwise-" + id,
-    data: { href },
+async function pushRequest(data: object) {
+  const response = await fetch("/api/notifications/push", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
   });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "Could not save device settings");
+}
+
+function applicationKey(value: string): Uint8Array<ArrayBuffer> {
+  const base64 = value.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(value.length / 4) * 4, "=");
+  return Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+}
+
+async function activeWorker(): Promise<ServiceWorkerRegistration> {
+  const registration = await navigator.serviceWorker.register("/trackwise-alerts-sw.js", { scope: "/" });
+  if (registration.active) return registration;
+  return Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error("Notification worker did not start")), 10_000)),
+  ]);
+}
+
+/** Request browser permission directly in the click handler, before awaiting any network call. */
+export async function enableDeviceAlerts(publicKey: string) {
+  if (!window.isSecureContext || !("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+    throw new Error("Use a supported HTTPS browser. On iPhone or iPad, add TrackWise to the Home Screen first.");
+  }
+  if (await Notification.requestPermission() !== "granted") throw new Error("Notification permission was not granted.");
+  const registration = await activeWorker();
+  const key = applicationKey(publicKey);
+  let subscription = await registration.pushManager.getSubscription();
+  if (subscription && new Uint8Array(subscription.options.applicationServerKey ?? new ArrayBuffer(0)).some((byte, i) => byte !== key[i])) {
+    await subscription.unsubscribe();
+    subscription = null;
+  }
+  subscription ??= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  const data = subscription.toJSON();
+  try {
+    await pushRequest({ action: "subscribe", endpoint: data.endpoint, p256dh: data.keys?.p256dh, auth: data.keys?.auth });
+  } catch (error) {
+    await subscription.unsubscribe().catch(() => {});
+    throw error;
+  }
+}
+
+export async function disableDeviceAlerts() {
+  // Revoke server-side first even if the browser subscription has already disappeared.
+  await pushRequest({ action: "unsubscribe" });
+  if ("serviceWorker" in navigator) {
+    const registration = await navigator.serviceWorker.getRegistration("/");
+    const subscription = await registration?.pushManager.getSubscription();
+    await subscription?.unsubscribe().catch(() => {});
+  }
+}
+
+export async function testDeviceAlert() {
+  await pushRequest({ action: "test" });
 }
