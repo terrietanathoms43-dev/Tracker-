@@ -1,30 +1,43 @@
+"use client";
+
 import { cn } from "cn";
 import { ChartColumn, CircleUser, HeartPulse, Target, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { REPORT_CUT_LABELS, reportHref, type ReportCut, type ReportProject } from "@/lib/reports/params";
-import type { ReportRange, ScopeCadence } from "@/lib/reports/range";
+import { useRouter } from "next/navigation";
+import { useEffect } from "react";
+import { REPORT_CUT_LABELS, type ReportCut, type ReportProject } from "@/lib/reports/params";
+import { decodeReportDates, encodeReportDates, reportDateBucket, reportDateHref, selectionForTab, type ReportDateBucket, type ReportDateSelection } from "@/lib/reports/date-memory";
 
 // The report's views, the ones this viewer may open (lib/reports/params.ts `reportCutsFor`). The active one wears
 // the brand colour, exactly like the active date preset beside it, so a glance says which view is open in either
-// theme. Switching keeps the range and the project. The Active scope's daily cadence (2026-11-12 log) stays on its
-// own tab only: a day or two is no range for a chart, so the other views open on their default from there. One
+// theme. Switching keeps the project; Active scope and the activity-bearing cuts remember separate dates. One
 // view alone needs no tabs. Since 2026-12-05 each is a rounded pill with an icon, filled blue when open.
 
 const CUT_ICONS: Record<ReportCut, LucideIcon> = { exec: HeartPulse, leader: ChartColumn, member: CircleUser, scope: Target };
 
+function readCookie(name: string): string | undefined {
+  try { return document.cookie.split("; ").find((part) => part.startsWith(name + "="))?.slice(name.length + 1); }
+  catch { return undefined; }
+}
+function writeCookie(name: string, selection: ReportDateSelection) {
+  try { document.cookie = name + "=" + encodeReportDates(selection) + "; Path=/reports; Max-Age=31536000; SameSite=Lax" + (window.location.protocol === "https:" ? "; Secure" : ""); }
+  catch { /* The explicit URL remains usable when browser storage is unavailable. */ }
+}
 export function ReportCutTabs({
-  current,
-  cuts,
-  range,
-  project,
-  cadence = null,
+  current, cuts, selection, project, today, dateCookies, savedDates,
 }: {
   current: ReportCut;
   cuts: readonly ReportCut[];
-  range: ReportRange;
+  selection: ReportDateSelection;
   project: ReportProject;
-  cadence?: ScopeCadence | null;
+  today: string;
+  dateCookies: Record<ReportDateBucket, string>;
+  savedDates: Record<ReportDateBucket, ReportDateSelection | null>;
 }) {
+  const router = useRouter();
+  const currentCookie = dateCookies[reportDateBucket(current)];
+  // Save only committed selections, not an unapplied Custom form.
+  useEffect(() => { writeCookie(currentCookie, selection); }, [currentCookie, selection]);
   if (cuts.length < 2) return null;
   return (
     <nav aria-label="Report view" className="flex flex-wrap gap-2" data-print-hide>
@@ -34,7 +47,16 @@ export function ReportCutTabs({
         return (
           <Link
             key={cut}
-            href={reportHref("/reports", cadence !== null && cut !== "scope" ? null : range, { cut, project, cadence: cut === "scope" ? cadence : null })}
+            href={reportDateHref(cut, project, selectionForTab(current, cut, selection, savedDates[reportDateBucket(cut)]), today)}
+            prefetch={false}
+            onNavigate={(event) => {
+              // Read the destination preference at click time, not from a potentially stale prefetched page.
+              writeCookie(currentCookie, selection);
+              const bucket = reportDateBucket(cut);
+              const saved = decodeReportDates(readCookie(dateCookies[bucket]), bucket) ?? savedDates[bucket];
+              event.preventDefault();
+              router.push(reportDateHref(cut, project, selectionForTab(current, cut, selection, saved), today), { scroll: false });
+            }}
             scroll={false}
             aria-current={on ? "page" : undefined}
             className={cn(

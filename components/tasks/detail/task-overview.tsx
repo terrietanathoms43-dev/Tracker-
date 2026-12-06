@@ -402,7 +402,7 @@ export function TaskSidebar({
               <GroupField taskId={detail.id} title={detail.title} group={detail.group} canGroup={canGroup} />
             </Fact>
           ) : null}
-          {edit && !detail.goalCloser ? (
+          {edit && !detail.goalCloser && !(detail.parent && detail.fromComment?.task?.id === detail.parent.id) ? (
             <Fact label="Repeat">
               <RecurrenceEditor key={JSON.stringify(detail.recurrence)} taskId={detail.id} recurrence={detail.recurrence} dueDate={detail.dueDate} />
             </Fact>

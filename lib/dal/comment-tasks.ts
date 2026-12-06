@@ -15,7 +15,7 @@ import { reopenedBecause, reopenedByTaskNote, resolvedByTaskNote } from "@/lib/t
 import { planTransition } from "@/lib/tasks/transitions";
 
 // Tasks made from comments, and what a status change does to the comment a task was made from (docs/PLAN.md,
-// 2026-11-11 log). A link, not a sub-task: the made task stands on its own. The comment waits for the live tasks made
+// 2026-11-11 log). New comment-derived tasks are sub-tasks of their source; historical links remain valid. The comment waits for the live tasks made
 // from it: closing the last open one (any closed status) resolves the comment, reopening one opens it again, and the
 // task the comment is on, when it was completed, goes back to In progress (nothing completed stays completed over an
 // open comment). Every action that changes a task's status calls `syncLinkedWork` after writing the task's own row.

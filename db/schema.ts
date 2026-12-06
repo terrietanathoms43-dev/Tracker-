@@ -542,7 +542,7 @@ export const tasks = pgTable(
     /** The group it is in (2026-11-11 log): equals drawn together in every list. A sub-task goes with its parent instead. */
     groupId: text("group_id").references(() => taskGroups.id, { onDelete: "set null" }),
     /**
-     * The comment this task was made from ("Make a task", 2026-11-11 log): a link only, not a sub-task. The comment
+     * The comment this task was made from: new comment tasks are attached to the source task; legacy links remain. The comment
      * stays open while a live task made from it is open and resolves itself when the last one is closed; reopening
      * the task opens it again. Copies (a repeat's next occurrence, a repeating goal's tasks) never carry it.
      */
