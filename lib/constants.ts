@@ -219,6 +219,9 @@ export const HOME_TABS_COOKIE = "trackwise.homeTabs";
 /** Cookie holding the project every work screen is narrowed to ("" = all projects; written client-side). */
 export const PROJECT_SCOPE_COOKIE = "trackwise.project";
 
+/** Cookie holding the sort last picked on /home's List and Board (2026-12-06; written client-side, only when the person picks one). */
+export const TASK_SORT_COOKIE = "trackwise.taskSort";
+
 /** Cookie holding which entries a task page's Comments and history card shows (absent = everything; written client-side, 2026-11-30). */
 export const HISTORY_FILTER_COOKIE = "trackwise.historyFilter";
 

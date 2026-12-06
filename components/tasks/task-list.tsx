@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, type ReactNode } from "react";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { loadMoreTasks } from "@/actions/tasks";
 import { cn } from "cn";
 import { ChevronDown } from "lucide-react";
@@ -12,6 +12,7 @@ import { groupRows, type ListEntry } from "@/lib/tasks/groups";
 import { nestSubTasks } from "@/lib/tasks/sub-tasks";
 import type { TaskListItem, TaskPage } from "@/lib/tasks/types";
 import { toastResult } from "@/lib/toast-result";
+import { FOLD_ALL_EVENT, type FoldAllDetail } from "./fold-all";
 import { TaskGroupBlock } from "./task-group";
 import { TaskRow } from "./task-row";
 
@@ -142,6 +143,22 @@ export function TaskList({
       previous = section;
     }
   }
+  // Collapse all / Expand all from the toolbar (components/tasks/fold-all.ts): every section, group and parent on this
+  // list at once. The keys are joined into strings so the listener is only set up again when what is on screen changes.
+  const sectionKeys = [...counts.keys()].join(",");
+  const groupKeys = entries.flatMap((entry) => (entry.type === "group" ? [entry.group.id] : [])).join(",");
+  const parentKeys = [...nestedUnder].join(",");
+  useEffect(() => {
+    const split = (keys: string) => (keys ? keys.split(",") : []);
+    const onFoldAll = (event: Event) => {
+      const { folded } = (event as CustomEvent<FoldAllDetail>).detail;
+      setFoldedSections(folded ? split(sectionKeys) : []);
+      setFoldedGroups(folded ? split(groupKeys) : []);
+      setFoldedParents(folded ? split(parentKeys) : []);
+    };
+    window.addEventListener(FOLD_ALL_EVENT, onFoldAll);
+    return () => window.removeEventListener(FOLD_ALL_EVENT, onFoldAll);
+  }, [sectionKeys, groupKeys, parentKeys]);
   const foldFor = (task: TaskListItem) => (nestedUnder.has(task.id) ? { folded: foldedParents.includes(task.id), toggle: () => setFoldedParents((keys) => flip(keys, task.id)) } : undefined);
 
   const rendered = entries.map((entry) =>
