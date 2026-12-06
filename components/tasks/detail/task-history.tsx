@@ -1,9 +1,9 @@
 "use client";
 
 import { cn } from "cn";
-import { ArrowRight, CheckCircle2, Hourglass, ListPlus, RotateCcw } from "lucide-react";
+import { ArrowRight, AtSign, CheckCircle2, Hourglass, Link2, ListPlus, RotateCcw } from "lucide-react";
 import Link from "next/link";
-import { Fragment, useEffect, useState, useTransition } from "react";
+import { Fragment, useEffect, useState, useTransition, type ReactNode } from "react";
 import { loadHistory, setCommentResolved } from "@/actions/tasks";
 import { StatusIcon } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
@@ -47,6 +47,8 @@ function MakeTaskButton({ task, item }: { task: HistoryTask; item: HistoryItem }
           description: `From a comment by ${nameOf(item.actor)} on “${task.title}” (/tasks/${task.id}):\n\n${item.body ?? ""}`,
           projectId: task.projectId ?? "",
           goalId: task.goalId ?? "",
+          // The people tagged in the comment start assigned to the task made from it.
+          assigneeIds: item.mentions.map((person) => person.id),
           sourceComment: { id: item.id, taskTitle: task.title },
         })
       }
@@ -96,6 +98,45 @@ function MadeTaskChip({ made }: { made: HistoryItem["tasks"][number] }) {
   );
 }
 
+function escapeRegExp(text: string) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// A stored mention's written form gets its chip back: the body is re-tokenized at render (the same spelling the
+// composer inserts, `@name` / `+label`), so an `@name` renders as a person chip and a `+label` as a chip that
+// opens the evidence link. Text that matches nothing stored — a hand-typed @, a renamed member — stays plain.
+const mentionChip = "bg-primary/10 text-primary rounded-sm font-medium";
+
+function CommentBody({ body, item }: { body: string; item: HistoryItem }) {
+  const tokens = new Map<string, string | null>();
+  for (const person of item.mentions) tokens.set(`@${nameOf(person)}`, null);
+  for (const link of item.links) tokens.set(`+${link.label ?? link.url}`, link.url);
+  const keys = [...tokens.keys()].filter(Boolean).sort((a, b) => b.length - a.length);
+  if (keys.length === 0) return <>{body}</>;
+  const pattern = new RegExp(`(?<=^|[\\s(])(${keys.map(escapeRegExp).join("|")})(?![\\p{L}\\p{N}_])`, "gu");
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  for (const match of body.matchAll(pattern)) {
+    const start = match.index ?? 0;
+    if (start > cursor) parts.push(body.slice(cursor, start));
+    const url = tokens.get(match[0]);
+    parts.push(
+      url ? (
+        <a key={start} href={url} target="_blank" rel="noreferrer" className={cn(mentionChip, "hover:bg-primary/20")}>
+          {match[0]}
+        </a>
+      ) : (
+        <span key={start} className={mentionChip}>
+          {match[0]}
+        </span>
+      ),
+    );
+    cursor = start + match[0].length;
+  }
+  parts.push(body.slice(cursor));
+  return <>{parts}</>;
+}
+
 function Entry({ task, item, canResolve }: { task: HistoryTask; item: HistoryItem; canResolve: boolean }) {
   const statuses = useStatusCatalog();
   const taskId = task.id;
@@ -143,17 +184,41 @@ function Entry({ task, item, canResolve }: { task: HistoryTask; item: HistoryIte
             data-comment={item.id}
             data-comment-state={resolved ? "resolved" : waitingFor.length > 0 ? "waiting" : "open"}
           >
-            <p className={cn("px-3 py-2 text-base break-words whitespace-pre-line", resolved && "text-muted-foreground")}>{item.body}</p>
+            <p className={cn("px-3 py-2 text-base break-words whitespace-pre-line", resolved && "text-muted-foreground")}>
+              <CommentBody body={item.body ?? ""} item={item} />
+            </p>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-inherit px-3 py-1.5 text-[13px]">
-              {resolved ? (
-                <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                  <CheckCircle2 className="size-3.5 text-status-green-dot" aria-hidden />
-                  Resolved by {item.resolved!.by}
-                  {item.tasks.length > 0 && item.tasks.every((made) => statusDef(statuses, made.status).closed) ? ` · ${item.tasks.length === 1 ? "its task was" : "its tasks were"} closed` : ""}
-                </span>
-              ) : (
-                <span className="font-medium text-status-amber-fg">Open comment</span>
-              )}
+              <span className="flex min-w-0 flex-wrap items-center gap-2">
+                {resolved ? (
+                  <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                    <CheckCircle2 className="size-3.5 text-status-green-dot" aria-hidden />
+                    Resolved by {item.resolved!.by}
+                    {item.tasks.length > 0 && item.tasks.every((made) => statusDef(statuses, made.status).closed) ? ` · ${item.tasks.length === 1 ? "its task was" : "its tasks were"} closed` : ""}
+                  </span>
+                ) : (
+                  <span className="font-medium text-status-amber-fg">Open comment</span>
+                )}
+                {item.mentions.length > 0 ? (
+                  <span className="inline-flex items-center gap-1 text-muted-foreground" data-comment-mentions>
+                    <AtSign className="size-3" aria-hidden />
+                    tagged {item.mentions.map((person) => nameOf(person)).join(", ")}
+                  </span>
+                ) : null}
+                {item.links.length > 0 ? (
+                  <span className="inline-flex min-w-0 items-center gap-1 text-muted-foreground" data-comment-links>
+                    <Link2 className="size-3 shrink-0" aria-hidden />
+                    linked{" "}
+                    {item.links.map((link, index) => (
+                      <span key={link.id} className="inline-flex min-w-0 items-center">
+                        {index > 0 ? ", " : ""}
+                        <a href={link.url} target="_blank" rel="noreferrer" className="truncate underline underline-offset-2 hover:text-foreground">
+                          {link.label ?? link.url}
+                        </a>
+                      </span>
+                    ))}
+                  </span>
+                ) : null}
+              </span>
               {item.tasks.length > 0 || canResolve || waitingFor.length > 0 ? (
                 <span className="flex min-w-0 flex-wrap items-center justify-end gap-1">
                   {item.tasks.map((made) => (
@@ -205,6 +270,7 @@ export function TaskHistory({
   initialFilter = "all",
   canComment,
   openComments,
+  links,
 }: {
   task: HistoryTask;
   /** The first page the server rendered, of `initialFilter`'s entries. */
@@ -213,6 +279,8 @@ export function TaskHistory({
   initialFilter?: HistoryFilter;
   canComment: boolean;
   openComments: number;
+  /** The task's evidence links; the comment box's + trigger offers them. */
+  links: { id: string; label: string | null; url: string }[];
 }) {
   const taskId = task.id;
   const [show, setShow] = useState<HistoryFilter>(initialFilter);
@@ -225,6 +293,11 @@ export function TaskHistory({
   const pages = show === initialFilter ? [initial, ...(current ?? [])] : current;
   const items = pages?.flatMap((page) => page.items) ?? [];
   const cursor = pages === null ? null : pages[pages.length - 1].nextCursor;
+  // A #comment-<id> deep link (Tagged in comments, the mentioned notice) should land on that comment: the
+  // browser only honors the fragment on a full load, so the effect below scrolls once it is rendered.
+  const [hashTarget] = useState(() =>
+    typeof window !== "undefined" && window.location.hash.startsWith("#comment-") ? window.location.hash.slice(1) : null,
+  );
 
   // Another choice fetches its first page when it is picked, and again whenever the page is refreshed under it.
   useEffect(() => {
@@ -247,6 +320,25 @@ export function TaskHistory({
     window.addEventListener(SHOW_COMMENTS_EVENT, showComments);
     return () => window.removeEventListener(SHOW_COMMENTS_EVENT, showComments);
   }, []);
+
+  // The section streams in and a browser kept on Updates hides comments, so poll: when the comment shows,
+  // scroll to it; if it never does, switch to Comments and keep looking a while longer.
+  useEffect(() => {
+    if (hashTarget === null) return;
+    let tries = 0;
+    const timer = setInterval(() => {
+      const el = document.getElementById(hashTarget);
+      if (el) {
+        el.scrollIntoView({ block: "start" });
+        clearInterval(timer);
+        return;
+      }
+      tries += 1;
+      if (tries === 40) setShow((s) => (s === "updates" ? "comments" : s));
+      if (tries > 140) clearInterval(timer);
+    }, 50);
+    return () => clearInterval(timer);
+  }, [hashTarget]);
 
   const more = () =>
     startTransition(async () => {
@@ -292,7 +384,7 @@ export function TaskHistory({
       </div>
       {canComment ? (
         <div className="border-b px-5 py-4 md:px-6">
-          <CommentForm taskId={taskId} />
+          <CommentForm taskId={taskId} links={links} />
         </div>
       ) : null}
       {pages === null ? (

@@ -21,14 +21,14 @@ export async function assignmentOf(handle: Handle, taskId: string): Promise<stri
  * An assignment as a form sent it, checked against the workspace: every person is a worker here (never a
  * stakeholder, never an outsider). Returns the ids deduplicated.
  */
-export async function validateAssignment(handle: Handle, orgId: string, input: readonly string[]): Promise<string[]> {
+export async function validateAssignment(handle: Handle, orgId: string, input: readonly string[], message = "Everyone assigned must be a member of this workspace."): Promise<string[]> {
   const assigneeIds = uniqueIds(input);
   if (assigneeIds.length > 0) {
     const workers = await handle
       .select({ userId: organizationMembers.userId })
       .from(organizationMembers)
       .where(and(eq(organizationMembers.orgId, orgId), inArray(organizationMembers.userId, assigneeIds), sql`${organizationMembers.role} <> 'stakeholder'`));
-    if (workers.length !== assigneeIds.length) throw new GuardError("forbidden", "Everyone assigned must be a member of this workspace.");
+    if (workers.length !== assigneeIds.length) throw new GuardError("forbidden", message);
   }
   return assigneeIds;
 }

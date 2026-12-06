@@ -72,6 +72,19 @@ export type TaskListItem = {
   reason?: string;
 };
 
+/**
+ * An open comment that tags the viewer, for My Work's Tagged-in-comments section: the comment itself plus enough of
+ * its task to know what it is about. Opening one lands on the task page at the comment (#comment-<id>).
+ */
+export type TaggedComment = {
+  id: string;
+  body: string;
+  author: Person;
+  at: string;
+  task: { id: string; title: string; status: string };
+  project: { id: string; name: string } | null;
+};
+
 /** A page of the task list; `nextCursor` is the id of the last row, or null when there is no more. */
 export type TaskPage = { items: TaskListItem[]; nextCursor: string | null };
 
@@ -262,6 +275,10 @@ export type HistoryItem = {
    * resolved by hand; it resolves itself when the last of them is closed.
    */
   tasks: TaskRef[];
+  /** Comments only: the members tagged in it; a task made from the comment starts assigned to them. */
+  mentions: Person[];
+  /** Comments only: the task's evidence links referenced in it. */
+  links: { id: string; label: string | null; url: string }[];
   at: string;
   day: string;
   dayLabel: string;

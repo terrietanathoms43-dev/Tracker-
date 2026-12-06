@@ -674,6 +674,9 @@ export const taskUpdates = pgTable(
     /** Comments only: when and by whom it was marked resolved. A task can't be completed while a comment is open. */
     resolvedAt: tstz("resolved_at"),
     resolvedBy: text("resolved_by").references(() => users.id, { onDelete: "set null" }),
+    /** Comments only: the members tagged in it, who hear about it and find the task in Needs attention. */
+    mentions: text("mentions").array(),
+    link_mentions: text("link_mentions").array(),
     createdAt: createdAt(),
   },
   (t) => [index("task_updates_task_idx").on(t.taskId, t.createdAt.desc())],

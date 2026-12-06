@@ -7,9 +7,10 @@ import { LocalTasksSection } from "@/components/tasks/local-section";
 import { MyWorkDates } from "@/components/tasks/my-work-dates";
 import { QuickAddTask } from "@/components/tasks/quick-add-task";
 import { SelectionProvider } from "@/components/tasks/selection";
+import { TaggedCommentsSection } from "@/components/tasks/tagged-comments";
 import { TaskSection } from "@/components/tasks/task-section";
 import { RECENTLY_FINISHED_DAYS } from "@/lib/constants";
-import { myWorkGroups } from "@/lib/dal/tasks";
+import { myWorkGroups, myWorkMentions } from "@/lib/dal/tasks";
 import { catchUpRecurrences } from "@/lib/dal/recurrence";
 import { isLeader, isStakeholder } from "@/lib/permissions";
 import { scopedProject } from "@/lib/project-scope-server";
@@ -36,8 +37,8 @@ export default async function MyWorkPage(props: PageProps<"/my-work">) {
   const today = dayKey(new Date(), viewer.timezone);
   const dates = parseFilters(raw);
   const project = scope?.id ?? "";
-  const groups = await myWorkGroups(viewer, today, { project, dates });
-  const nothing = groups.local.length + groups.codeRed.length + groups.attention.length + groups.continueWorking.length + groups.waiting.length + groups.finished.length === 0;
+  const [groups, mentions] = await Promise.all([myWorkGroups(viewer, today, { project, dates }), myWorkMentions(viewer, project)]);
+  const nothing = groups.local.length + groups.codeRed.length + mentions.length + groups.attention.length + groups.continueWorking.length + groups.waiting.length + groups.finished.length === 0;
   const range = describeDateRange(dates, today);
   const mine = { assignee: "me" as const };
   const keysOf = (...kinds: TaskStatusDef["kind"][]) => viewer.statuses.filter((status) => kinds.includes(status.kind)).map((status) => status.key);
@@ -64,6 +65,7 @@ export default async function MyWorkPage(props: PageProps<"/my-work">) {
             total={groups.codeRed.length}
             today={today}
           />
+          <TaggedCommentsSection items={mentions} today={today} timeZone={viewer.timezone} statuses={viewer.statuses} />
           <TaskSection
             title="Needs attention"
             description="Overdue, due soon, blocked, sent back, or waiting for your approval."

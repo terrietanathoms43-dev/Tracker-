@@ -151,7 +151,7 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
           now={now}
         />
         {detail.fromComment !== null ? <UpstreamCard fromComment={detail.fromComment} closed={status.closed} /> : null}
-        <TaskHistory task={{ id: detail.id, title: detail.title, projectId: detail.project?.id ?? null, goalId: detail.goal?.id ?? null }} initial={history} initialFilter={historyFilter} canComment={abilities.progress} openComments={detail.openComments} />
+        <TaskHistory task={{ id: detail.id, title: detail.title, projectId: detail.project?.id ?? null, goalId: detail.goal?.id ?? null }} initial={history} initialFilter={historyFilter} canComment={abilities.progress} openComments={detail.openComments} links={links} />
         {subTasks !== null && subTasks.length > 0 ? <SubTasksSection items={subTasks} today={today} readOnly={!abilities.progress} /> : null}
         {detail.group !== null && groupTasks !== null ? (
           <GroupSection task={{ id: detail.id, title: detail.title }} group={detail.group} others={groupTasks.filter((item) => item.id !== detail.id)} today={today} canEdit={canGroupTask(viewer, scope)} readOnly={!abilities.progress} />
