@@ -1,17 +1,27 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { alertEnabled, enableDeviceAlerts, playAlertSound, setAlertEnabled, subscribeAlertPreferences, unlockAlertSound } from "@/lib/notification-alerts";
+import { alertEnabled, disableDeviceAlerts, enableDeviceAlerts, getDeviceStatus, playAlertSound, setAlertEnabled, subscribeAlertPreferences, testDeviceAlert, unlockAlertSound, type DeviceStatus } from "@/lib/notification-alerts";
 import { Section } from "./section";
 
 export function DeviceNotificationPreferences({ userId }: { userId: string }) {
   const sound = useSyncExternalStore(subscribeAlertPreferences, () => alertEnabled(userId, "sound"), () => false);
-  const device = useSyncExternalStore(subscribeAlertPreferences, () => alertEnabled(userId, "device"), () => false);
+  const [status, setStatus] = useState<DeviceStatus | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    void getDeviceStatus().then((value) => {
+      if (!current) return;
+      setStatus(value);
+      try { setAlertEnabled(userId, "device", value.enabled); } catch { /* storage unavailable */ }
+    }).catch(() => { if (current) setMessage("Could not check device notification settings."); });
+    return () => { current = false; };
+  }, [userId]);
 
   async function changeSound(enabled: boolean) {
     try {
@@ -25,13 +35,23 @@ export function DeviceNotificationPreferences({ userId }: { userId: string }) {
   async function changeDevice(enabled: boolean) {
     setBusy(true);
     try {
-      if (enabled && !await enableDeviceAlerts()) {
-        setMessage("Browser notifications are unavailable or permission was denied. Check your browser settings.");
-        return;
-      }
-      setAlertEnabled(userId, "device", enabled);
-      setMessage(enabled ? "Device alerts enabled while TrackWise remains open." : "");
-    } catch { setMessage("Could not enable device alerts. Check your browser settings and try again."); }
+      if (enabled) {
+        if (!status?.publicKey) throw new Error("Device push is not configured.");
+        await enableDeviceAlerts(status.publicKey);
+      } else await disableDeviceAlerts();
+      setStatus((value) => value ? { ...value, enabled } : value);
+      try { setAlertEnabled(userId, "device", enabled); } catch { /* server preference is authoritative */ }
+      setMessage(enabled ? "Device notifications enabled for this signed-in browser." : "Device notifications disabled.");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Could not update device alerts."); }
+    finally { setBusy(false); }
+  }
+
+  async function testPush() {
+    setBusy(true);
+    try {
+      await testDeviceAlert();
+      setMessage("The push service accepted the test. Check your device notifications.");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Test failed."); }
     finally { setBusy(false); }
   }
 
@@ -41,12 +61,12 @@ export function DeviceNotificationPreferences({ userId }: { userId: string }) {
   }
 
   return (
-    <Section id="device-notifications" title="Live notifications" description="Receive alerts for new activity while TrackWise is open. These settings apply to this browser and do not change email notifications.">
+    <Section id="device-notifications" title="Live notifications" description="Receive alerts for new activity on this device, even when TrackWise is closed where your browser supports Web Push. Email preferences are unchanged.">
       <div className="divide-y">
         <div className="flex items-start justify-between gap-4 px-4 py-3 sm:px-5">
           <div className="min-w-0">
             <Label htmlFor="alert-sound">Notification sound</Label>
-            <p className="mt-0.5 text-[13px] text-muted-foreground">Play a short chime for new notifications. Your browser may require a tap after reopening TrackWise.</p>
+            <p className="mt-0.5 text-[13px] text-muted-foreground">Play a short chime in the open app. When device push is enabled, your operating system controls notification sounds to avoid double alerts.</p>
             <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => void testSound()}>Test sound</Button>
           </div>
           <Switch id="alert-sound" checked={sound} onCheckedChange={(checked) => void changeSound(checked)} />
@@ -54,9 +74,11 @@ export function DeviceNotificationPreferences({ userId }: { userId: string }) {
         <div className="flex items-start justify-between gap-4 px-4 py-3 sm:px-5">
           <div className="min-w-0">
             <Label htmlFor="alert-device">Device notifications</Label>
-            <p className="mt-0.5 text-[13px] text-muted-foreground">Show system alerts when TrackWise is in the background. Requires browser permission. Closed-app delivery is not supported yet.</p>
+            <p className="mt-0.5 text-[13px] text-muted-foreground">Show system alerts with TrackWise open or closed. On iPhone or iPad (iOS 16.4+), first add TrackWise to the Home Screen. Sound follows your device settings.</p>
+            {status && !status.publicKey ? <p className="mt-1 text-[13px] text-muted-foreground">Push is not configured on this deployment.</p> : null}
+            {status?.enabled ? <Button type="button" variant="outline" size="sm" className="mt-2" disabled={busy} onClick={() => void testPush()}>Send test notification</Button> : null}
           </div>
-          <Switch id="alert-device" checked={device} disabled={busy} onCheckedChange={(checked) => void changeDevice(checked)} />
+          <Switch id="alert-device" checked={status?.enabled ?? false} disabled={busy || !status?.publicKey} onCheckedChange={(checked) => void changeDevice(checked)} />
         </div>
       </div>
       {message ? <p role="status" className="px-4 pb-3 text-[13px] text-muted-foreground sm:px-5">{message}</p> : null}
