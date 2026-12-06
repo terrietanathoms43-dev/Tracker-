@@ -1,4 +1,5 @@
 import { ApprovalStaging } from "@/components/tasks/approval-staging";
+import { TaggedCommentList } from "@/components/tasks/tagged-comments";
 import { TaskList } from "@/components/tasks/task-list";
 import { ActivityFeed } from "@/components/dashboard/activity-feed";
 import { CountTiles } from "@/components/dashboard/count-tiles";
@@ -9,7 +10,7 @@ import type { FeedEntry, GoalProgress } from "@/lib/dal/dashboard";
 import type { ApprovalStagingTask } from "@/lib/dal/tasks";
 import type { StatusCatalog } from "@/lib/statuses";
 import { tasksHref } from "@/lib/tasks/filters";
-import type { TaskCounts, TaskListItem, WorkloadRow } from "@/lib/tasks/types";
+import type { TaggedComment, TaskCounts, TaskListItem, WorkloadRow } from "@/lib/tasks/types";
 import { PanelTabs } from "./panel-tabs";
 import { DividedStack } from "./divided-stack";
 import { LocalPanel } from "./local-panel";
@@ -22,6 +23,8 @@ import { ResumePanel } from "./resume-panel";
 
 /** How many attention rows Home shows; the task list has the rest. */
 const ATTENTION_ROWS = 8;
+/** The Mentions tab shows the latest few; the rest are on My Work's "Tagged in comments". */
+const MENTION_ROWS = 4;
 
 export type LeaderHomeData = {
   /** Proposals waiting for this person's signature (the banner is in Home's notice stack, components/home/home-view.tsx). */
@@ -31,6 +34,8 @@ export type LeaderHomeData = {
   workload: WorkloadRow[];
   feed: FeedEntry[];
   staging: ApprovalStagingTask[];
+  /** Open comments that tag this person, newest first (lib/dal/tasks.ts myWorkMentions). */
+  mentions: TaggedComment[];
 };
 
 export function LeaderHome({
@@ -84,6 +89,19 @@ export function LeaderHome({
               value: "activity",
               label: "Recent Activity",
               content: <ActivityFeed items={data.feed} now={now} timeZone={timeZone} empty="No decisions or blockers yet. Completions, blockers, approvals and request decisions show up here." />,
+            },
+            {
+              // Open comments that tag this person (2026-12-05): the latest few, the rest on My Work.
+              value: "mentions",
+              label: "Mentions",
+              count: data.mentions.length,
+              link: { href: "/my-work", label: "All on My Work" },
+              content:
+                data.mentions.length === 0 ? (
+                  <PanelEmpty>Nobody has tagged you in an open comment.</PanelEmpty>
+                ) : (
+                  <TaggedCommentList items={data.mentions.slice(0, MENTION_ROWS)} today={today} timeZone={timeZone} statuses={statuses} seeMore />
+                ),
             },
           ]}
         />

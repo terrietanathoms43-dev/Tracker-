@@ -12,7 +12,7 @@ import { countProposalsWaitingFor, listProposals } from "@/lib/dal/approvals";
 import { activeGoalProgress, teamFeed } from "@/lib/dal/dashboard";
 import { goalsPastTarget } from "@/lib/dal/goals";
 import { getSetupState } from "@/lib/dal/orgs";
-import { attentionTasks, approvalStagingTasks, localTasksFor, myWorkTasks, taskCounts, workload } from "@/lib/dal/tasks";
+import { attentionTasks, approvalStagingTasks, localTasksFor, myWorkMentions, myWorkTasks, taskCounts, workload } from "@/lib/dal/tasks";
 import type { HomeTabConfig } from "@/lib/home-tabs";
 import type { Membership } from "@/lib/dal/orgs";
 import { canCompleteGoal, isAdmin, isLeader, isStakeholder, type Viewer } from "@/lib/permissions";
@@ -33,15 +33,16 @@ const LEADER_FEED_ROWS = 8;
 
 /** The reads only leaders and admins need, so a member's Home never runs them. Counts cover the last 30 days. */
 async function loadLeaderData(viewer: Viewer, now: Date, today: string, project: string): Promise<LeaderHomeData> {
-  const [proposals, counts, attention, rows, feed, staging] = await Promise.all([
+  const [proposals, counts, attention, rows, feed, staging, mentions] = await Promise.all([
     countProposalsWaitingFor(viewer, project),
     taskCounts(viewer, { today, since: periodStart(now, DEFAULT_PERIOD), project }),
     attentionTasks(viewer, today, 50, project),
-    workload(viewer, project),
+    workload(viewer, project, periodStart(now, DEFAULT_PERIOD)),
     teamFeed(viewer, LEADER_FEED_ROWS, project),
     approvalStagingTasks(viewer, project),
+    myWorkMentions(viewer, project),
   ]);
-  return { proposals, counts, attention, workload: rows, feed, staging };
+  return { proposals, counts, attention, workload: rows, feed, staging, mentions };
 }
 
 /** "What needs me right now?", answered for the viewer's role. */

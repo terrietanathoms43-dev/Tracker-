@@ -317,4 +317,5 @@ export type TaskProgress = { completed: number; total: number; blocked: number; 
 export type TaskCounts = { active: number; completed: number; overdue: number; blocked: number; awaiting: number };
 
 /** One person's open work (person null = nobody). */
-export type WorkloadRow = { person: Person | null; active: TaskListItem[]; blocked: number; overdue: number };
+/** One person's open work (`active`), its trouble, and what they completed since the period began (Home's Workload; 2026-12-05). */
+export type WorkloadRow = { person: Person | null; active: TaskListItem[]; blocked: number; overdue: number; completed: number };

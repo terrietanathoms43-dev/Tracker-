@@ -46,7 +46,7 @@ function MakeTaskButton({ task, item }: { task: HistoryTask; item: HistoryItem }
       size="sm"
       variant="ghost"
       className="h-7 shrink-0 text-[13px] text-muted-foreground"
-      aria-label={`Create sub-task from the comment by ${nameOf(item.actor)}`}
+      aria-label={`Make a sub-task from the comment by ${nameOf(item.actor)}`}
       data-make-task
       onClick={() =>
         openCreate({
@@ -62,7 +62,7 @@ function MakeTaskButton({ task, item }: { task: HistoryTask; item: HistoryItem }
       }
     >
       <ListPlus aria-hidden />
-      Create sub-task
+      Make a sub-task
     </Button>
   );
 }

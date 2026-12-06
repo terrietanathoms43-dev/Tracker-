@@ -95,6 +95,8 @@ export type TimelineGoalMarker = {
 export type TimelineBlock = {
   id: string;
   title: string;
+  /** The task's own status key (a workspace's custom statuses included): its name and icon in the day list and tooltips. */
+  status: string;
   kind: BlockKind;
   state: LifeState;
   phase: TaskPhase;
@@ -560,6 +562,7 @@ export async function reportTimeline(viewer: Viewer, range: ReportRange, today: 
     place(blockDayOf({ state: "open", dueDate: row.dueDate, closedDay: null }, today), {
       id: row.id,
       title: row.title,
+      status: row.status,
       kind: blockKindOf(statusDef(viewer.statuses, row.status), started),
       state: "open",
       phase: phaseOf(statusDef(viewer.statuses, row.status), started),
@@ -567,7 +570,7 @@ export async function reportTimeline(viewer: Viewer, range: ReportRange, today: 
       band,
       shade: shadeOf("open", timing, band),
       undated: row.dueDate === null,
-      blocked: row.status === "blocked",
+      blocked: statusDef(viewer.statuses, row.status).kind === "blocked",
       dueDate: row.dueDate,
       noDueDateNow: row.dueDate === null,
       daysLeft: left,
@@ -581,6 +584,7 @@ export async function reportTimeline(viewer: Viewer, range: ReportRange, today: 
     place(row.closedDay, {
       id: row.id,
       title: row.title,
+      status: row.status,
       kind: blockKindOf(statusDef(viewer.statuses, row.status), true),
       state: "closed",
       phase: phaseOf(statusDef(viewer.statuses, row.status), true),

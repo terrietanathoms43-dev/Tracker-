@@ -58,13 +58,15 @@ export function lifeStateOf(status: TaskStatusDef): LifeState {
 
 /**
  * The phase a status stands for. Blocked keeps the phase the work was in, which `started` says (the task has a
- * started date); Awaiting approval is in-progress work.
+ * started date); Awaiting approval is in-progress work. A workspace's own open statuses (Settings → Workspace) keep
+ * the phase the same way (2026-12-05): "In review" on started work is in progress, on untouched work not started.
+ * Not started itself is always not started.
  */
 export function phaseOf(status: TaskStatusDef, started: boolean): TaskPhase {
   if (status.kind === "completed" || status.kind === "merged") return "completed";
   if (status.kind === "closed") return "incomplete";
   if (status.kind === "in_progress" || status.kind === "awaiting_approval") return "in_progress";
-  if (status.kind === "open") return "not_started";
+  if (status.kind === "open" && status.builtin) return "not_started";
   return started ? "in_progress" : "not_started";
 }
 

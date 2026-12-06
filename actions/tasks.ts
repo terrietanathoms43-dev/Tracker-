@@ -267,6 +267,21 @@ async function moveSubTasksWith(tx: Tx, viewer: Viewer, parentId: string, placem
 }
 
 /**
+ * A line on the PARENT's own history when a sub-task joins or leaves it (2026-12-05): made under it, attached, detached
+ * or deleted, with how many sub-tasks it has afterwards. The sub-task's history keeps its own line ("attached it to
+ * …"). It reuses the attached / detached kinds with the child in the payload (lib/tasks/history.ts phrases them), so
+ * no new history kind and no schema change. Skipped when the parent is gone (deleted in the same batch).
+ */
+async function recordOnParent(tx: Tx, viewer: Viewer, parentId: string, how: "added" | "attached" | "detached" | "deleted", child: { id: string; title: string }, now: Date): Promise<void> {
+  const [parent] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.id, parentId), eq(tasks.orgId, viewer.orgId)));
+  if (!parent) return;
+  const subTasks = (await subTaskIds(tx, viewer.orgId, parentId)).length;
+  const payload = { childId: child.id, childTitle: child.title, how, subTasks };
+  const draft: ActivityDraft = how === "added" || how === "attached" ? { kind: "attached", after: payload } : { kind: "detached", before: payload };
+  await recordActivity(tx, { orgId: viewer.orgId, taskId: parentId, actorId: viewer.userId }, [draft], now);
+}
+
+/**
  * Attaches `task` under `parent` inside the caller's transaction: one level only, both live, both editable by the
  * viewer. The child takes the parent's project and goal (a sub-task lives where its parent lives), which is why a
  * goal's closer is never a child, and why an open child makes an achieved goal it lands under active again.
@@ -291,6 +306,7 @@ async function attachUnder(tx: Tx, viewer: Viewer, child: Locked, parent: Locked
   if (!isClosedStatusKey(viewer.statuses, child.task.status)) await materializePolicies(tx, viewer.orgId, child.task.id, viewer.userId, now);
   await tx.update(tasks).set({ updatedAt: now }).where(eq(tasks.id, parent.task.id));
   await recordActivity(tx, { orgId: viewer.orgId, taskId: child.task.id, actorId: viewer.userId }, [{ kind: "attached", before: { parentId: child.task.parentTaskId }, after: { parentId: parent.task.id, parentTitle: parent.task.title } }], now);
+  await recordOnParent(tx, viewer, parent.task.id, "attached", child.task, now);
   if (parent.task.goalId !== null && parent.task.goalId !== child.task.goalId && !isClosedStatusKey(viewer.statuses, child.task.status)) await reopenGoalForNewWork(tx, viewer, parent.task.goalId, now);
 }
 
@@ -347,6 +363,7 @@ export async function detachTask(input: z.input<typeof detachSchema>): Promise<A
       const drafts: ActivityDraft[] = [{ kind: "detached", before: { parentId: task.parentTaskId, parentTitle: parent?.title ?? null }, after: { parentId: null } }];
       if (reopen) drafts.push({ kind: "reopened", before: { status: task.status }, after: { status: reopenedTo }, note: "Detached, so it is a task of its own again." });
       await recordActivity(tx, { orgId: viewer.orgId, taskId: task.id, actorId: viewer.userId }, drafts, now);
+      await recordOnParent(tx, viewer, task.parentTaskId, "detached", task, now);
       // Open again, it opens the comment it was made from again (lib/dal/comment-tasks.ts).
       const linked = reopen ? await syncLinkedWork(tx, viewer, task, reopenedTo, now) : null;
       if (linked !== null) notices.push(...linked.notices);
@@ -478,6 +495,8 @@ export async function createTask(input: z.input<typeof createSchema>): Promise<A
       const justMe = sameIds(assignment, [viewer.userId]);
       if (!justMe && assignment.length > 0) drafts.push({ kind: "assigned", after: await snapshotAssignment(tx, assignment) });
       await recordActivity(tx, { orgId: viewer.orgId, taskId: created.id, actorId: viewer.userId }, drafts, now);
+      // The parent's history says so too, once the sub-task is live (a local task or a proposal is nobody else's news yet).
+      if (parent !== null && !local && !proposal) await recordOnParent(tx, viewer, parent.task.id, "added", { id: created.id, title }, now);
       if (chain === null) notices.push(...assignedNotice(viewer, { id: created.id, title, nextAction: data.nextAction || null }, assignment, true));
       else if (proposal) notices.push(...(await startChain(tx, viewer, { id: created.id, title }, chain, now)));
       if (data.nextAction) await tx.update(tasks).set({ nextAction: data.nextAction }).where(eq(tasks.id, created.id));
@@ -1218,6 +1237,7 @@ export async function deleteTask(input: z.input<typeof deleteSchema>): Promise<A
       await leaveGroup(tx, { orgId: viewer.orgId, actorId: viewer.userId }, locked.task, new Date(), { record: false });
       await deletePolicyChildren(tx, viewer.orgId, data.taskId);
       await tx.delete(tasks).where(and(eq(tasks.id, data.taskId), eq(tasks.orgId, viewer.orgId)));
+      if (locked.task.parentTaskId !== null && isLive(locked.task)) await recordOnParent(tx, viewer, locked.task.parentTaskId, "deleted", locked.task, new Date());
       await tx.delete(notifications).where(and(eq(notifications.orgId, viewer.orgId), eq(notifications.href, `/tasks/${data.taskId}`)));
       return locked.task.proposalStatus;
     });
@@ -1452,6 +1472,7 @@ export async function bulkDelete(input: z.input<typeof bulkDeleteSchema>): Promi
       await leaveGroup(tx, { orgId: viewer.orgId, actorId: viewer.userId }, task, new Date(), { record: false });
       await deletePolicyChildren(tx, viewer.orgId, task.id);
       await tx.delete(tasks).where(and(eq(tasks.id, task.id), eq(tasks.orgId, viewer.orgId)));
+      if (task.parentTaskId !== null && isLive(task)) await recordOnParent(tx, viewer, task.parentTaskId, "deleted", task, new Date());
       await tx.delete(notifications).where(and(eq(notifications.orgId, viewer.orgId), eq(notifications.href, `/tasks/${task.id}`)));
       return [];
     });

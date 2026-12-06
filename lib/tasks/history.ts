@@ -39,6 +39,8 @@ export type HistoryRow = {
 };
 
 const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : null);
+/** " · 3 sub-tasks now" on a parent's sub-task line, from the count it recorded (2026-12-05). */
+const subTaskCount = (payload: Record<string, unknown>) => (typeof payload.subTasks === "number" ? ` · ${payload.subTasks === 0 ? "no sub-tasks" : payload.subTasks === 1 ? "1 sub-task" : `${payload.subTasks} sub-tasks`} now` : "");
 const storedLabel = (statuses: StatusCatalog, value: unknown) => {
   if (typeof value !== "string" || value === "") return null;
   // Deferred was a status until 2026-11-24: history rows from then still name it.
@@ -169,9 +171,12 @@ function activityPhrase(row: HistoryRow, today: string, statuses: StatusCatalog)
       return { phrase: namedPhrase(statuses, row.kind, after), change: null };
     case "merged":
       return { phrase: text(after.parentTitle) ? `merged it into ${text(after.parentTitle)}` : "merged it into its parent", change: null };
+    // On the parent (2026-12-05): a sub-task made under it, attached, detached or deleted, and how many it has now.
     case "attached":
+      if (text(after.childTitle)) return { phrase: `${after.how === "added" ? "added a sub-task" : "attached a sub-task"}: ${text(after.childTitle)}${subTaskCount(after)}`, change: null };
       return { phrase: text(after.parentTitle) ? `attached it to ${text(after.parentTitle)}` : "attached it to a task", change: null };
     case "detached":
+      if (text(before.childTitle)) return { phrase: `${before.how === "deleted" ? "deleted the sub-task" : "detached the sub-task"} ${text(before.childTitle)}${subTaskCount(before)}`, change: null };
       return { phrase: text(before.parentTitle) ? `detached it from ${text(before.parentTitle)}` : "detached it from its parent", change: null };
     case "grouped": {
       const name = text(after.groupName);
