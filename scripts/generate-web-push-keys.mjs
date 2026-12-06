@@ -5,4 +5,4 @@ import { createECDH } from "node:crypto";
 const key = createECDH("prime256v1");
 key.generateKeys();
 console.log("WEB_PUSH_PUBLIC_KEY=" + key.getPublicKey().toString("base64url"));
-console.log("WEB_PUSH_PRIVATE_KEY=" + key.getPrivateKey().toString("base64url").padStart(43, "A"));
+console.log("WEB_PUSH_PRIVATE_KEY=" + Buffer.concat([Buffer.alloc(32 - key.getPrivateKey().length), key.getPrivateKey()]).toString("base64url"));
