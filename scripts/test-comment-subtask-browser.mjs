@@ -15,6 +15,10 @@ try {
   const project = await one("select id from projects where org_id=$1 and status='active' limit 1",[org.id]);
   const parentId=randomUUID(), commentId=randomUUID();
   const title="Comment parent "+parentId;
+  const policyId=randomUUID(), templateId=randomUUID();
+  await query("insert into workflow_policies (id,org_id,name,owner_kind,owner_id,templates,signoff,created_by) values ($1,$2,$3,'project',$4,$5::jsonb,'checked',$6)",[policyId,org.id,"Integration policy "+policyId,project.id,JSON.stringify([{id:templateId,label:"Verify deployment guideline"}]),leader.id]);
+  const readPolicyItem=async()=> (await one("select policy_checklist from tasks where id=$1",[parentId]))?.policy_checklist?.find(i=>i.policyId===policyId);
+  const readPolicyChild=()=>one("select id,status,source_comment_id from tasks where parent_task_id=$1 and workflow_policy_id=$2",[parentId,policyId]);
   await query("insert into tasks (id,org_id,project_id,title,created_by,status,started_at) values ($1,$2,$3,$4,$5,'in_progress',now())",[parentId,org.id,project.id,title,leader.id]);
   await query("insert into task_updates (id,task_id,author_id,kind,body) values ($1,$2,$3,'comment','Verify the rollback evidence')",[commentId,parentId,leader.id]);
   const commentSel='[data-comment="'+commentId+'"]';
@@ -35,6 +39,14 @@ try {
   check(await browser.waitForSelector(commentSel+' [data-comment-task="'+child.id+'"]',20000),"Source comment links to created child");
   check(await browser.waitForSelector(commentSel+"[data-comment-state=waiting]",10000),"Comment waits while sub-task is open");
   check((await readComment()).resolved_at===null,"Original comment remains unresolved");
+  check(await browser.clickSelector("[data-task-policy-apply] summary"),"Open policy picker on comment parent");
+  check(await browser.clickSelector('[data-policy-choice="'+policyId+'"]'),"Select integration policy");
+  check(await browser.click("Apply selected policies",{exact:true}),"Apply policy to same parent");
+  const policyItem=await until(readPolicyItem,Boolean,"Policy snapshot missing on comment parent");
+  const policyChild=await until(readPolicyChild,Boolean,"Policy child missing");
+  check(policyChild.id!==child.id && policyChild.source_comment_id===null && policyChild.status==="not_started","Comment and policy children remain distinct");
+  check((await readComment()).resolved_at===null,"Applying a policy does not resolve the comment");
+  check(await browser.waitForSelector('[data-policy-item="'+policyItem.id+'"] [data-policy-check]',10000),"Policy requirement is displayed alongside comment child");
   await browser.goto("/tasks/"+child.id,3000);
   check(await browser.waitFor("Part of",20000),"Child page displays parent relationship");
   check(await openUpdateForm(browser),"Open child progress form");
@@ -51,6 +63,7 @@ try {
   await until(readChildren,r=>r[0]?.status==="completed","Child did not complete");
   await until(readComment,r=>Boolean(r?.resolved_at),"Original comment did not auto-resolve");
   check(true,"Completing the child resolves the source comment");
+  check((await readPolicyChild()).status==="not_started" && (await readPolicyItem()).checkedAt===null,"Completing comment child does not complete policy child");
   check(await openUpdateForm(browser),"Open child progress to reopen");
   check(await browser.type("#progress-"+child.id,"Additional verification required."),"Enter reopening progress");
   check(await browser.select("#status-"+child.id,"in_progress"),"Select In progress");
@@ -62,6 +75,10 @@ try {
   await browser.goto("/tasks/"+parentId,3000);
   check(await browser.waitForSelector(commentSel+"[data-comment-state=waiting]",20000),"Parent shows waiting comment again");
   check(await browser.waitForSelector('[data-sub-tasks] [data-task-row="'+child.id+'"]',10000),"Parent lists child in Sub-tasks");
+  check(await browser.clickSelector('[data-policy-item="'+policyItem.id+'"] [data-policy-check]'),"Tick policy requirement on same parent");
+  await until(readPolicyChild,r=>r?.status==="completed","Policy child did not complete");
+  check((await readComment()).resolved_at===null && (await readChildren())[0].status==="in_progress","Completing policy child does not resolve or close comment work");
+  check(await browser.waitForSelector('[data-sub-tasks] [data-task-row="'+policyChild.id+'"]',10000),"Both generated subtask types appear under original parent");
   const stakeholder=await openBrowser({role:"stakeholder",width:390,height:844});browsers.push(stakeholder);
   await stakeholder.goto("/tasks/"+parentId,3000);
   check(await stakeholder.waitForSelector(commentSel,20000),"Stakeholder can read comment");

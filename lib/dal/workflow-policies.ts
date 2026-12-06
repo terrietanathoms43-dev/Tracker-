@@ -8,10 +8,10 @@ import { applyAssignment, assignmentOf } from "@/lib/dal/assignments";
 import { isLive, type Viewer } from "@/lib/permissions";
 import { backToWorkTarget, closedStatusKeys, statusDef } from "@/lib/statuses";
 import { addPolicySnapshots, resolvePolicyApplications, type PolicyPlacement } from "@/lib/tasks/workflow-policies";
-import type { TaskPolicyItem } from "@/lib/tasks/policy-checklist";
+import { policyItemComplete, type TaskPolicyItem } from "@/lib/tasks/policy-checklist";
 
 export async function listWorkflowPolicies(orgId: string, executor: Db | Tx = db) {
-  return executor.select().from(workflowPolicies).where(eq(workflowPolicies.orgId, orgId));
+  return executor.select().from(workflowPolicies).where(and(eq(workflowPolicies.orgId, orgId), isNull(workflowPolicies.retiredAt))).orderBy(asc(workflowPolicies.name));
 }
 export async function workflowPoliciesForPlacement(placement: PolicyPlacement, executor: Db | Tx = db) {
   const [policies, attachments] = await Promise.all([
@@ -45,7 +45,7 @@ export async function materializePolicies(tx: Tx, orgId: string, taskId: string,
       }
       const [child] = await tx.insert(tasks).values({
         orgId, projectId: parent.projectId, goalId: parent.goalId, parentTaskId: parent.id,
-        title: item.label, description: "Required by " + item.policyName + ". Tick and sign on the parent task.",
+        title: item.label, description: "Required by " + item.policyName + ". Complete the configured verification on the parent task.",
         createdBy: parent.createdBy, priority: parent.priority,
         workflowPolicyId: item.policyId, workflowPolicyTemplateId: item.policyTemplateId,
         workflowPolicyName: item.policyName, workflowPolicyChecklistItemId: item.id,
@@ -63,10 +63,13 @@ export async function materializePolicies(tx: Tx, orgId: string, taskId: string,
   }
 }
 
-export async function attachTaskPolicies(tx: Tx, orgId: string, taskId: string, ids: string[], actorId: string, now: Date) {
+export async function attachTaskPolicies(tx: Tx, orgId: string, taskId: string, ids: string[], actorId: string, now: Date, skipUnavailable = false) {
   const policies = await listWorkflowPolicies(orgId, tx);
   for (const policyId of new Set(ids)) {
-    if (!policies.some((p) => p.id === policyId)) throw new GuardError("not_found", "That policy is not in this workspace.");
+    if (!policies.some((p) => p.id === policyId)) {
+      if (skipUnavailable) continue;
+      throw new GuardError("not_found", "That policy is retired or not in this workspace.");
+    }
     await tx.insert(workflowPolicyAttachments).values({ orgId, policyId, scopeKind: "task", scopeId: taskId, createdBy: actorId }).onConflictDoNothing();
   }
   await materializePolicies(tx, orgId, taskId, actorId, now);
@@ -77,10 +80,10 @@ export async function syncPolicyChildren(tx: Tx, orgId: string, parentId: string
     if (!item.generatedSubtaskId) continue;
     const [child] = await tx.select().from(tasks).where(and(eq(tasks.orgId, orgId), eq(tasks.parentTaskId, parentId), eq(tasks.id, item.generatedSubtaskId), eq(tasks.workflowPolicyChecklistItemId, item.id))).for("update");
     if (!child) throw new GuardError("conflict", "A required policy subtask is missing.");
-    const completed = item.checkedAt != null && item.checkedBy != null && item.signedAt != null && item.signedBy != null;
+    const completed = policyItemComplete(item);
     const status = completed ? "completed" : "not_started";
     if (child.status === status) continue;
-    await tx.update(tasks).set({ status, startedAt: completed ? (child.startedAt ?? now) : null, completedAt: completed ? now : null, closedAt: completed ? now : null, dueDateAtClose: completed ? child.dueDate : null, completionSummary: completed ? "Policy requirement checked and signed." : null, updatedAt: now }).where(eq(tasks.id, child.id));
+    await tx.update(tasks).set({ status, startedAt: completed ? (child.startedAt ?? now) : null, completedAt: completed ? now : null, closedAt: completed ? now : null, dueDateAtClose: completed ? child.dueDate : null, completionSummary: completed ? "Policy requirement satisfied." : null, updatedAt: now }).where(eq(tasks.id, child.id));
     await recordActivity(tx, { orgId, taskId: child.id, actorId }, [{ kind: completed ? "completed" : "reopened", before: { status: child.status }, after: { status }, note: "Updated from the parent checklist." }], now);
   }
 }

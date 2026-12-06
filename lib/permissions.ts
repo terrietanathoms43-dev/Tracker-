@@ -194,7 +194,7 @@ export function canManageInvitation(viewer: Viewer, invitedBy: string | null): b
 
 // --- navigation ---------------------------------------------------------------
 
-export type NavKey = "home" | "my-work" | "tasks" | "goals" | "members" | "proposals" | "reports";
+export type NavKey = "home" | "my-work" | "tasks" | "goals" | "members" | "proposals" | "policies" | "reports";
 
 /**
  * What the navigation shows: a stakeholder gets the front door, the goals they sign off and the proposals they
@@ -202,5 +202,6 @@ export type NavKey = "home" | "my-work" | "tasks" | "goals" | "members" | "propo
  */
 export function navFor(viewer: Pick<Viewer, "orgRole">): NavKey[] {
   if (viewer.orgRole === "stakeholder") return ["home", "goals", "proposals", "reports"];
+  if (viewer.orgRole === "admin" || viewer.orgRole === "leader") return ["home", "my-work", "goals", "policies", "members", "proposals", "reports"];
   return ["home", "my-work", "goals", "members", "proposals", "reports"];
 }

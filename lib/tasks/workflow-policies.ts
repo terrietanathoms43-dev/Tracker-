@@ -2,6 +2,8 @@ import type { TaskPolicyItem } from "./policy-checklist";
 
 export type PolicyOwnerKind = "workspace" | "project" | "goal";
 export type PolicyScopeKind = PolicyOwnerKind | "task";
+export const POLICY_SIGNOFFS = ["checked", "signed", "independent"] as const;
+export type PolicySignoff = (typeof POLICY_SIGNOFFS)[number];
 export type PolicyTemplate = { id: string; label: string };
 export type PolicySource = { kind: PolicyScopeKind; id: string };
 export type WorkflowPolicy = {
@@ -11,6 +13,8 @@ export type WorkflowPolicy = {
   ownerKind: PolicyOwnerKind;
   ownerId: string;
   templates: PolicyTemplate[];
+  signoff?: PolicySignoff;
+  retiredAt?: Date | null;
 };
 export type PolicyAttachment = {
   orgId: string;
@@ -18,6 +22,11 @@ export type PolicyAttachment = {
   scopeKind: PolicyScopeKind;
   scopeId: string;
 };
+/** Direct task attachments are carried forward only when a task is repeated, not inherited scope snapshots. */
+export function directPolicyIds(items: readonly TaskPolicyItem[]): string[] {
+  return [...new Set(items.flatMap((item) => item.policyId && item.policySources?.some((source) => source.kind === "task") ? [item.policyId] : []))];
+}
+
 export type PolicyPlacement = {
   orgId: string;
   projectId: string | null;
@@ -40,7 +49,7 @@ export function resolvePolicyApplications(
   attachments: readonly PolicyAttachment[],
   placement: PolicyPlacement,
 ): PolicyApplication[] {
-  const available = new Map(policies.filter((policy) => policy.orgId === placement.orgId).map((policy) => [policy.id, policy]));
+  const available = new Map(policies.filter((policy) => policy.orgId === placement.orgId && !policy.retiredAt).map((policy) => [policy.id, policy]));
   const applied = new Map<string, PolicyApplication>();
   for (const attachment of attachments) {
     if (attachment.orgId !== placement.orgId || !scopeMatches(attachment.scopeKind, attachment.scopeId, placement)) continue;
@@ -85,6 +94,7 @@ export function addPolicySnapshots(
         policyId: policy.id,
         policyName: policy.name,
         policyTemplateId: template.id,
+        policySignoff: policy.signoff ?? "signed",
         policySources: [...sources],
         checkedAt: null,
         checkedBy: null,

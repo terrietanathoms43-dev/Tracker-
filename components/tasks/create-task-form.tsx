@@ -18,7 +18,6 @@ import type { Recurrence } from "@/lib/recurrence";
 import { fromCommentHint } from "@/lib/tasks/comment-tasks";
 import { titleFromText } from "@/lib/tasks/title-from";
 import type { CreateDefaults } from "@/lib/tasks/types";
-import { DEPLOYMENT_POLICY_PRESET } from "@/lib/tasks/policy-checklist";
 import { AssigneePicker } from "./assignee-picker";
 import { RecurrencePicker } from "./recurrence-picker";
 import { loadTaskFormOptions, useTaskFormOptions } from "./use-task-form-options";
@@ -222,9 +221,7 @@ export function CreateTaskForm({ defaults = {}, onDone, onCancel }: { defaults?:
               maxLength={4000}
             />
           </Field>
-          <Button type="button" variant="outline" className="w-fit" onClick={() => setPolicyText(DEPLOYMENT_POLICY_PRESET.join("\n"))}>
-            Use deployment checklist
-          </Button>
+          <p className="text-xs text-muted-foreground">Use a reusable policy for recurring requirements; these additional checks apply only to this task.</p>
         </div>
       ) : null}
       <div className="flex items-center justify-end gap-2 pt-1">
