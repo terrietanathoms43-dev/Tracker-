@@ -24,6 +24,7 @@ import { applyGoalRules, describeGoalOutcome, goalAchievedNotice, reopenGoalForN
 import { seriesAnchor, seriesHasLaterOccurrence } from "@/lib/dal/recurrence";
 import { leaveGroup } from "@/lib/dal/task-groups";
 import { getTaskBasics, listTasks, lockTask, openSubTasks, recentTasks, searchTasks, subTaskIds, taskFormOptions, taskPeople } from "@/lib/dal/tasks";
+import { assertNotEditLocked } from "@/lib/dal/edit-locks";
 import { captureEngineFor } from "@/lib/capture/availability";
 import { log } from "@/lib/log";
 import { dispatch, type Notice } from "@/lib/notify";
@@ -298,6 +299,8 @@ export async function attachTask(input: z.input<typeof attachSchema>): Promise<A
     const now = new Date();
     const title = await db.transaction(async (tx) => {
       const [child, parent] = await Promise.all([lockTask(tx, viewer.orgId, data.taskId, viewer.statuses), lockTask(tx, viewer.orgId, data.parentId, viewer.statuses)]);
+      // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
+      await assertNotEditLocked(tx, viewer, data.taskId);
       if (child === null || parent === null) throw new GuardError("not_found");
       await attachUnder(tx, viewer, child, parent, now);
       return parent.task.title;
@@ -318,6 +321,8 @@ export async function detachTask(input: z.input<typeof detachSchema>): Promise<A
     const notices: Notice[] = [];
     const { reopened, linked } = await db.transaction(async (tx) => {
       const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
+      // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
+      await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");
       const { task, scope } = locked;
       if (!canEditTask(viewer, scope)) throw new GuardError("forbidden");
@@ -483,6 +488,8 @@ export async function setAssignees(input: z.input<typeof assignSchema>): Promise
     const notices: Notice[] = [];
     const changed = await db.transaction(async (tx) => {
       const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
+      // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
+      await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");
       const { task, assignment: before, scope } = locked;
       if (!canEditTask(viewer, scope)) throw new GuardError("forbidden");
@@ -539,6 +546,8 @@ export async function editTask(input: z.input<typeof editSchema>): Promise<Actio
     const notices: Notice[] = [];
     const changed = await db.transaction(async (tx) => {
       const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
+      // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
+      await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");
       const { task, scope } = locked;
       if (!canEditTask(viewer, scope)) throw new GuardError("forbidden");
@@ -640,6 +649,8 @@ export async function changeStatus(input: z.input<typeof statusSchema>): Promise
     const notices: Notice[] = [];
     const outcome = await db.transaction(async (tx): Promise<{ error: string } | { nextDue: string | null; goal: GoalOutcome | null; linked: LinkedOutcome } | null> => {
       const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
+      // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
+      await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");
       const { task, assignment, scope } = locked;
       const toDef = statusDef(viewer.statuses, data.status);
@@ -700,7 +711,11 @@ const progressSchema = z.object({
   reason: optionalText(LIMITS.blockedReason),
   blockedBy: optionalText(LIMITS.blockedBy),
   evidence: evidenceList,
-  handOverTo: z.string().max(64).default(""),
+  /** Who the task is handed over to (2026-12-05: any number of people, like the assignees); a lone id is still read. */
+  handOverTo: z
+    .union([z.string().max(64), z.array(id).max(50)])
+    .default([])
+    .transform((value) => [...new Set((Array.isArray(value) ? value : [value]).filter((each) => each !== ""))]),
   approverId: z.string().max(64).default(""),
   summary: optionalText(LIMITS.completionSummary),
 });
@@ -724,7 +739,7 @@ function progressFieldErrors(statuses: StatusCatalog, data: z.infer<typeof progr
  * The signature action (docs/BRIEF.md §6): what got done, what happens next, and optionally evidence, a handover
  * and a new status (the same six statuses as everywhere else), written in one transaction (the update row, the
  * task's denormalised latest progress and next action, the audit rows) with the notices sent after it commits.
- * A handover makes the chosen person the task's only person. Completing a repeating task makes the next one.
+ * A handover makes the chosen people the task's only people. Completing a repeating task makes the next one.
  */
 export async function updateProgress(input: z.input<typeof progressSchema>): Promise<ActionResult> {
   return runAction("tasks.progress", progressSchema, input, async (data) => {
@@ -735,14 +750,16 @@ export async function updateProgress(input: z.input<typeof progressSchema>): Pro
     const notices: Notice[] = [];
     const outcome = await db.transaction(async (tx): Promise<{ error: string } | { nextDue: string | null; goal: GoalOutcome | null; linked: LinkedOutcome | null }> => {
       const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
+      // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
+      await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");
       const { task, assignment, scope } = locked;
       if (!canUpdateProgress(viewer, scope)) throw new GuardError("forbidden");
       assertCodeRedThawed(viewer, task);
 
-      // The people on the task after this update: the handover target alone, or whoever is on it now.
-      const handingOver = data.handOverTo !== "" && !sameIds(assignment, [data.handOverTo]);
-      const after = handingOver ? [data.handOverTo] : assignment;
+      // The people on the task after this update: the handover's people alone, or whoever is on it now.
+      const handingOver = data.handOverTo.length > 0 && !sameIds(assignment, data.handOverTo);
+      const after = handingOver ? data.handOverTo : assignment;
 
       // The status the update leaves the task in: what was picked, or no change.
       const target: string | null = data.status === "" || data.status === task.status ? null : data.status;
@@ -776,14 +793,15 @@ export async function updateProgress(input: z.input<typeof progressSchema>): Pro
       }
 
       if (handingOver) {
-        await requireWorker(tx, viewer.orgId, data.handOverTo, "You can only hand over to a member of this workspace.");
+        for (const person of data.handOverTo) await requireWorker(tx, viewer.orgId, person, "You can only hand over to members of this workspace.");
         const [beforeNames, afterNames] = await Promise.all([snapshotAssignment(tx, assignment), snapshotAssignment(tx, after)]);
         drafts.push({ kind: "handed_over", before: beforeNames, after: afterNames });
         await applyAssignment(tx, task.id, viewer.userId, assignment, after, now);
         notices.push({
           orgId: viewer.orgId,
           actorId: viewer.userId,
-          recipients: [data.handOverTo],
+          // Only the people new to it: whoever was already on the task is not "handed" it.
+          recipients: data.handOverTo.filter((person) => !assignment.includes(person) && person !== viewer.userId),
           kind: "handover",
           title: `Handed over to you: ${noticeTask(task).title}`,
           body: data.nextAction ? `Next: ${data.nextAction}` : data.progress.slice(0, 200),
@@ -834,6 +852,8 @@ export async function setPolicyChecklistItem(input: z.input<typeof policyCheckSc
     const now = new Date();
     await db.transaction(async (tx) => {
       const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
+      // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
+      await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");
       const { task, scope } = locked;
       if (!canUpdateProgress(viewer, scope) || (!scope.assigneeIds.includes(viewer.userId) && !canEditTask(viewer, scope))) throw new GuardError("forbidden");
@@ -976,6 +996,8 @@ export async function addLink(input: z.input<typeof linkSchema>): Promise<Action
     const now = new Date();
     await db.transaction(async (tx) => {
       const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
+      // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
+      await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");
       if (!canUpdateProgress(viewer, locked.scope)) throw new GuardError("forbidden");
       assertCodeRedThawed(viewer, locked.task);
@@ -998,6 +1020,8 @@ export async function removeLink(input: z.input<typeof removeLinkSchema>): Promi
     const now = new Date();
     await db.transaction(async (tx) => {
       const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
+      // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
+      await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");
       const [link] = await tx
         .select({ id: taskLinks.id, url: taskLinks.url, label: taskLinks.label, addedBy: taskLinks.addedBy })
@@ -1033,6 +1057,7 @@ export async function setTaskCodeRed(input: z.input<typeof codeRedFlagSchema>): 
       const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
       if (locked === null) throw new GuardError("not_found");
       if (!canManagePlanning(viewer)) throw new GuardError("forbidden", "Only leaders and admins flag code-red tasks.");
+      await assertNotEditLocked(tx, viewer, data.taskId);
       const { task } = locked;
       if (task.codeRed === data.codeRed) return false;
       await tx.update(tasks).set({ codeRed: data.codeRed, updatedAt: now }).where(eq(tasks.id, task.id));
@@ -1155,6 +1180,8 @@ export async function deleteTask(input: z.input<typeof deleteSchema>): Promise<A
     const viewer = await requireViewer();
     const was = await db.transaction(async (tx) => {
       const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
+      // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
+      await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");
       if (!canDeleteTask(viewer, locked.scope)) throw new GuardError("forbidden", "Only leaders and admins can delete tasks.");
       assertCodeRedThawed(viewer, locked.task);
@@ -1192,6 +1219,8 @@ async function runBulk(viewer: Viewer, taskIds: string[], each: (tx: Tx, locked:
       notices.push(
         ...(await db.transaction(async (tx) => {
           const locked = await lockTask(tx, viewer.orgId, taskId, viewer.statuses);
+          // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
+          await assertNotEditLocked(tx, viewer, taskId);
           if (locked === null) throw new GuardError("not_found", "That task doesn't exist, or you can't see it.");
           title = locked.task.title;
           return each(tx, locked);

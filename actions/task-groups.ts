@@ -9,6 +9,7 @@ import { fail, GuardError, ok, runAction, type ActionResult } from "@/lib/action
 import { recordActivity } from "@/lib/dal/activity";
 import { dissolveIfSmall, findGroup, groupMembers } from "@/lib/dal/task-groups";
 import { lockTask } from "@/lib/dal/tasks";
+import { assertNotEditLocked } from "@/lib/dal/edit-locks";
 import { LIMITS } from "@/lib/limits";
 import { log } from "@/lib/log";
 import { canGroupTask, canManageTaskGroup, isLive, isWorker, type TaskScope, type Viewer } from "@/lib/permissions";
@@ -68,6 +69,8 @@ export async function groupTasks(input: z.input<typeof groupSchema>): Promise<Ac
       const joining: Locked[] = [];
       for (const taskId of ids) {
         const locked = await lockTask(tx, viewer.orgId, taskId, viewer.statuses);
+        // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
+        await assertNotEditLocked(tx, viewer, taskId);
         if (locked === null) {
           outcome.failed.push({ id: taskId, title: "A task", error: "it doesn't exist, or you can't see it" });
           continue;
@@ -149,6 +152,8 @@ export async function ungroupTask(input: z.input<typeof ungroupSchema>): Promise
     const scope = { orgId: viewer.orgId, actorId: viewer.userId };
     const gone = await db.transaction(async (tx) => {
       const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
+      // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
+      await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");
       const { task } = locked;
       if (!canGroupTask(viewer, locked.scope)) throw new GuardError("forbidden", GROUP_REFUSALS.edit);

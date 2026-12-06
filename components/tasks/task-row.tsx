@@ -67,6 +67,8 @@ export function TaskRow({
   note,
   trailing,
   attributes,
+  subTasksFold,
+  folded = false,
 }: {
   task: TaskListItem;
   today: string;
@@ -78,10 +80,18 @@ export function TaskRow({
   note?: ReactNode;
   trailing?: ReactNode;
   attributes?: Record<string, string>;
+  /** Set by the list when this row's sub-tasks are drawn under it: a chevron beside the chip folds them away. */
+  subTasksFold?: { folded: boolean; toggle: () => void };
+  /** Folded away under its parent: the row glides shut (its height to nothing, fading) and is inert until opened. */
+  folded?: boolean;
 }) {
   const statuses = useStatusCatalog();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [open, setOpen] = useState(false);
+  // The details mount on the first open and stay, so opening and closing both glide (the same 0fr/1fr grid glide as
+  // folding a group or sub-tasks: 450ms open, 300ms closed); rows never opened render none of it.
+  const [everOpened, setEverOpened] = useState(false);
+  if (open && !everOpened) setEverOpened(true);
   const { handlers, swallowClick } = useLongPress(() => setSheetOpen(true));
   const { openTransition } = useTaskActions();
   // Code red (2026-12-01 log): unflagged work in a code-red project greys out; `frozen` (strict, for this viewer)
@@ -106,7 +116,13 @@ export function TaskRow({
 
   return (
     <li
-      className={cn("group relative", selected && "bg-sidebar-accent/50", task.proposal === "pending" && "bg-status-amber-bg/40", task.proposal === "declined" && "bg-status-red-bg/30", local && "bg-muted/40", dimmed && "opacity-55")}
+      inert={folded || undefined}
+      aria-hidden={folded || undefined}
+      className={cn(
+        // Opening is a little slower than folding (450ms against 300ms), so the rows coming back can be followed.
+        "group relative grid transition-[grid-template-rows,opacity] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+        folded ? "grid-rows-[0fr] border-b-0! opacity-0 duration-300" : "grid-rows-[1fr] duration-[450ms]",
+        selected && "bg-sidebar-accent/50", task.proposal === "pending" && "bg-status-amber-bg/40", task.proposal === "declined" && "bg-status-red-bg/30", local && "bg-muted/40", !folded && dimmed && "opacity-55")}
       {...handlers}
       data-task-row={task.id}
       data-expanded={open || undefined}
@@ -117,6 +133,7 @@ export function TaskRow({
       data-group={task.group?.id}
       {...attributes}
     >
+      <div className="min-h-0 overflow-hidden">
       <div
         className={cn("flex cursor-pointer items-center gap-3 px-3 py-2.5 transition-colors hover:bg-accent/60 sm:px-4", open && "bg-accent/40", nested && "bg-muted/20 pl-8 sm:pl-11")}
         onClick={(event) => {
@@ -176,6 +193,23 @@ export function TaskRow({
               <GitMerge className="size-3" aria-hidden />
               {describeSubTasks(task.subTasks)}
             </Link>
+          ) : null}
+          {subTasksFold ? (
+            <button
+              type="button"
+              aria-expanded={!subTasksFold.folded}
+              aria-label={`${subTasksFold.folded ? "Show" : "Hide"} the sub-tasks of ${label}`}
+              title={subTasksFold.folded ? "Show sub-tasks" : "Hide sub-tasks"}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                subTasksFold.toggle();
+              }}
+              className="-ml-1.5 grid size-5 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              data-sub-tasks-fold
+            >
+              <ChevronDown className={cn("size-3.5 transition-transform duration-200", subTasksFold.folded && "-rotate-90")} aria-hidden />
+            </button>
           ) : null}
           {task.parent !== null && !nested ? (
             <Link href={`/tasks/${task.parent.id}`} prefetch={false} onClick={swallowClick} className="inline-flex h-5 min-w-0 max-w-[40%] shrink items-center gap-1 rounded-md border px-1.5 text-[11px] font-medium text-muted-foreground hover:text-foreground" data-part-of-chip title={`Part of ${task.parent.title}`}>
@@ -238,8 +272,14 @@ export function TaskRow({
           {note}
         </div>
       ) : null}
-      {open ? (
-        <div id={detailsId} className="border-t bg-muted/30 px-4 py-3 sm:px-5 sm:pl-12" data-task-details>
+      <div
+        id={detailsId}
+        inert={!open || undefined}
+        className={cn("grid transition-[grid-template-rows,opacity] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none", open ? "grid-rows-[1fr] duration-[450ms]" : "grid-rows-[0fr] opacity-0 duration-300")}
+      >
+      <div className="min-h-0 overflow-hidden">
+      {everOpened ? (
+        <div className="border-t bg-muted/30 px-4 py-3 sm:px-5 sm:pl-12" data-task-details={open || undefined}>
           {task.description ? <p className="max-w-prose text-sm leading-relaxed whitespace-pre-line">{task.description}</p> : <p className="text-sm text-muted-foreground">No description.</p>}
           <dl className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Fact label="Assigned to">{describeAssignees(task.assignees)}</Fact>
@@ -294,6 +334,9 @@ export function TaskRow({
           </div>
         </div>
       ) : null}
+      </div>
+      </div>
+      </div>
     </li>
   );
 }

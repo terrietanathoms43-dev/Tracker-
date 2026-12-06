@@ -8,6 +8,7 @@ import { goals, projects, workflowPolicies, workflowPolicyAttachments } from "@/
 import { GuardError, ok, runAction } from "@/lib/action-result";
 import { canEditTask, canManagePlanning, isAdmin } from "@/lib/permissions";
 import { lockTask } from "@/lib/dal/tasks";
+import { assertNotEditLocked } from "@/lib/dal/edit-locks";
 import { attachTaskPolicies, materializePolicies, materializeScopePolicies } from "@/lib/dal/workflow-policies";
 import { statusDef } from "@/lib/statuses";
 import { requireViewer } from "@/lib/viewer";
@@ -61,6 +62,8 @@ export async function applyWorkflowPolicies(input: z.input<typeof applySchema>) 
     const viewer = await requireViewer();
     await db.transaction(async (tx) => {
       const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
+      // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
+      await assertNotEditLocked(tx, viewer, data.taskId);
       if (!locked) throw new GuardError("not_found");
       if (!canEditTask(viewer, locked.scope)) throw new GuardError("forbidden");
       const status = statusDef(viewer.statuses, locked.task.status);

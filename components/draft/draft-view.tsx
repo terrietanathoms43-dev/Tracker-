@@ -1,5 +1,5 @@
+import { TabContentMotion } from "@/components/home/tab-motion";
 import { ViewTabs } from "@/components/home/view-tabs";
-import { PageHeader } from "@/components/page-header";
 import { captureEngineFor } from "@/lib/capture/availability";
 import { captureContext } from "@/lib/dal/capture";
 import { listDrafts, readDraftNote } from "@/lib/dal/drafts";
@@ -23,9 +23,15 @@ export async function DraftView({ viewer, user, tabsConfig, scope, draftId }: { 
   const current = open ? await readDraftNote(viewer, open.id) : null;
   return (
     <>
-      <PageHeader title="Draft" description="Jot anything; it saves itself. Keep as many drafts as you need, attach one to a task, and turn one into projects, goals and tasks when it's ready." />
+      {/* The tab row is the top of the page (only Overview has a greeting above it); the line that explained the page
+          sits under it. */}
       <ViewTabs active="draft" config={tabsConfig} />
-      <DraftWorkspace initial={{ drafts, current }} requested={requested?.id ?? null} context={context} provider={engine?.provider ?? null} canConvert={convert} />
+      <TabContentMotion tab="draft">
+        {/* First inside the content, not above the tab row: an absolutely placed first element makes the router scroll the page to it on arrival. */}
+        <h1 className="sr-only">Draft</h1>
+        <p className="-mt-1 mb-3 text-sm text-muted-foreground">Jot anything; it saves itself. Keep as many drafts as you need, attach one to a task, and turn one into projects, goals and tasks when it&apos;s ready.</p>
+        <DraftWorkspace initial={{ drafts, current }} requested={requested?.id ?? null} context={context} provider={engine?.provider ?? null} canConvert={convert} />
+      </TabContentMotion>
     </>
   );
 }

@@ -10,29 +10,28 @@ import { toast } from "sonner";
 import { editTask } from "@/actions/tasks";
 import { BackLink } from "@/components/back-link";
 import { CharacterCounter } from "@/components/character-counter";
-import { PriorityGlyph } from "@/components/priority-glyph";
 import { endedWithoutCompletion, statusDef } from "@/lib/statuses";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { PROPOSAL_STATUS_LABELS, TASK_PRIORITIES, TASK_PRIORITY_LABELS } from "@/lib/constants";
+import { PROPOSAL_STATUS_LABELS } from "@/lib/constants";
 import { LIMITS } from "@/lib/limits";
+import { stripMarkdown } from "@/lib/markdown";
 import { describeSubTasks } from "@/lib/tasks/sub-tasks";
-import type { Person, TaskAbilities, TaskDetail, UpdateContext } from "@/lib/tasks/types";
+import type { TaskAbilities, TaskDetail, UpdateContext } from "@/lib/tasks/types";
 import { toastResult } from "@/lib/toast-result";
-import { AssigneeStack } from "../assignee-stack";
 import { CloserChip } from "../closer-chip";
 import { FOCUS_UPDATE_EVENT } from "../task-actions";
 import { AddSubTaskButton } from "./add-sub-task";
-import { AssigneesEditor, PickEditor, StatusEditor } from "./detail-editors";
+import { StatusEditor } from "./detail-editors";
 import { CodeRedFlag } from "./code-red-flag";
 import { InlineUpdate } from "./inline-update";
 import { SHOW_COMMENTS_EVENT } from "./task-history";
 
 // The task page header (2026-11-30): the back arrow (the browser's Back, components/back-link.tsx), then the top row
 // (title, editable; copy link; Update progress; + for a sub-task), the Update progress area that opens under it, and
-// the second row (status, assignees, priority).
+// the status (assignees and priority moved to the sidebar on 2026-12-05).
 
 /** The title, editable in place for people who may edit: Enter saves, Escape cancels. */
 function TitleEditor({ detail, editable }: { detail: TaskDetail; editable: boolean }) {
@@ -73,11 +72,19 @@ function TitleEditor({ detail, editable }: { detail: TaskDetail; editable: boole
       </div>
     );
   }
-  const title = <span className={cn(endedWithoutCompletion(statusDef(statuses, detail.status)) && "text-muted-foreground line-through", pending && "opacity-60")}>{value}</span>;
+  // Shown without Markdown's marks (2026-12-05): a title taken from a description may carry them; editing shows them as typed.
+  const title = (
+    <span className={cn(endedWithoutCompletion(statusDef(statuses, detail.status)) && "text-muted-foreground line-through", pending && "opacity-60")}>{stripMarkdown(value) || value}</span>
+  );
   return (
     <h1 className="text-xl leading-snug font-semibold tracking-tight md:text-2xl">
       {editable ? (
-        <button type="button" className="rounded-md text-left outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setEditing(true)} title="Click to edit the title">
+        <button
+          type="button"
+          className="rounded-md text-left outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={() => setEditing(true)}
+          title="Click to edit the title"
+        >
           {title}
         </button>
       ) : (
@@ -99,17 +106,16 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 
 /**
  * The top of the task page (2026-11-30): the title with the copy-link button, Update progress and the small + for a
- * sub-task; the Update progress area, which opens downward from that row; then the second row, status, assignees
- * and priority (editable for whoever may change them), with the chips that say what the task is part of.
+ * sub-task; the Update progress area, which opens downward from that row; then the status (editable for whoever may
+ * change it), with the chips that say what the task is part of. Assignees and priority are in the sidebar (2026-12-05).
  */
 export function TaskHeader({
   detail,
   abilities,
   today,
   updateContext,
-  people,
-  viewerId,
   subTaskIds,
+  works = abilities.progress,
   canFlagCodeRed = false,
 }: {
   detail: TaskDetail;
@@ -117,10 +123,10 @@ export function TaskHeader({
   today: string;
   /** Present when the viewer may update progress: the Update progress area's context. */
   updateContext: UpdateContext | null;
-  people: Person[];
-  viewerId: string;
   /** The task's sub-tasks when it may have them (a live top-level task); null when it may not. */
   subTaskIds: string[] | null;
+  /** Whether the viewer works on this task when no one else has it open (the arrow's fallback goes to the tasks). */
+  works?: boolean;
   /** Leaders and admins flag the task as its project's critical work (code red, 2026-12-01 log). */
   canFlagCodeRed?: boolean;
 }) {
@@ -131,7 +137,7 @@ export function TaskHeader({
   // the Proposals page; a local task is in its maker's lists; a stakeholder's way around is the goals.
   const proposal = detail.proposalStatus === "pending" || detail.proposalStatus === "declined";
   const local = detail.proposalStatus === "local";
-  const back = proposal ? { href: "/proposals", label: "Proposals" } : local || abilities.progress ? { href: "/home?view=list", label: "Tasks" } : { href: "/goals", label: "Goals" };
+  const back = proposal ? { href: "/proposals", label: "Proposals" } : local || works ? { href: "/home?view=list", label: "Tasks" } : { href: "/goals", label: "Goals" };
   const canUpdate = updateContext !== null && !proposal && !local;
   const canAddSubTask = abilities.edit && subTaskIds !== null;
   // One filled button at a time (2026-11-30): Update progress is the page's main action, unless the banner holds the
@@ -196,10 +202,28 @@ export function TaskHeader({
               Update progress
               {/* On the filled button the key takes the label's own colour at full strength (white on the light theme's
                   blue, the dark label on the dark theme's lighter blue): the muted look is unreadable there. */}
-              <kbd className={cn("ml-1 hidden rounded border px-1 font-sans text-[11px] sm:inline", updateIsPrimary ? "border-primary-foreground/50 bg-transparent text-primary-foreground" : "border-current/20 opacity-60")}>U</kbd>
+              <kbd
+                className={cn(
+                  "ml-1 hidden rounded border px-1 font-sans text-[11px] sm:inline",
+                  updateIsPrimary ? "border-primary-foreground/50 bg-transparent text-primary-foreground" : "border-current/20 opacity-60",
+                )}
+              >
+                U
+              </kbd>
             </Button>
           ) : null}
-          {canAddSubTask ? <AddSubTaskButton task={{ id: detail.id, title: detail.title, projectId: detail.project?.id ?? null, goalId: detail.goal?.id ?? null }} subTaskIds={subTaskIds} today={today} /> : null}
+          {canAddSubTask ? (
+            <AddSubTaskButton
+              task={{
+                id: detail.id,
+                title: detail.title,
+                projectId: detail.project?.id ?? null,
+                goalId: detail.goal?.id ?? null,
+              }}
+              subTaskIds={subTaskIds}
+              today={today}
+            />
+          ) : null}
         </div>
       </div>
       {canUpdate ? <InlineUpdate context={updateContext} fresh={detail.lastUpdate === null} open={updating} focusKey={focusKey} onClose={() => setUpdating(false)} /> : null}
@@ -219,28 +243,6 @@ export function TaskHeader({
             <StatusEditor taskId={detail.id} status={detail.status} allowReject={abilities.reject} hasParent={detail.parent !== null} />
           ) : (
             <StatusBadge status={status} />
-          )}
-        </Fact>
-        <Fact label="Assigned to">
-          {abilities.edit ? (
-            <AssigneesEditor key={JSON.stringify(detail.assignees)} taskId={detail.id} assignees={detail.assignees} people={people} viewerId={viewerId} className="w-52 max-w-full" />
-          ) : detail.assignees.length > 0 ? (
-            <AssigneeStack assignees={detail.assignees} names />
-          ) : (
-            <span className="inline-flex items-center gap-1.5">
-              <span className="size-5 rounded-full border border-dashed" aria-hidden />
-              <span className="text-foreground">Unassigned</span>
-            </span>
-          )}
-        </Fact>
-        <Fact label="Priority">
-          {abilities.edit ? (
-            <PickEditor taskId={detail.id} field="priority" label="Priority" value={detail.priority} options={[...TASK_PRIORITIES].reverse().map((priority) => ({ value: priority, label: TASK_PRIORITY_LABELS[priority] }))} className="w-32" />
-          ) : (
-            <span className="inline-flex items-center gap-1.5 text-base text-foreground">
-              <PriorityGlyph priority={detail.priority} />
-              {TASK_PRIORITY_LABELS[detail.priority]}
-            </span>
           )}
         </Fact>
         {detail.codeRed || canFlagCodeRed ? (
@@ -271,7 +273,12 @@ export function TaskHeader({
       ) : null}
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px] text-muted-foreground empty:hidden">
         {detail.parent !== null ? (
-          <Link href={`/tasks/${detail.parent.id}`} prefetch={false} className="inline-flex h-6 min-w-0 max-w-full items-center gap-1 rounded-md border px-2 text-[13px] font-medium text-muted-foreground hover:text-foreground" data-part-of>
+          <Link
+            href={`/tasks/${detail.parent.id}`}
+            prefetch={false}
+            className="inline-flex h-6 min-w-0 max-w-full items-center gap-1 rounded-md border px-2 text-[13px] font-medium text-muted-foreground hover:text-foreground"
+            data-part-of
+          >
             <CornerDownRight className="size-3.5 shrink-0" aria-hidden />
             <span className="truncate">Part of {detail.parent.title}</span>
           </Link>

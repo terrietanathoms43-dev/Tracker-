@@ -2,7 +2,9 @@ import { GoalsPastTargetBanner } from "@/components/goals/goal-alerts";
 import { InviteBanner } from "@/components/home/invite-banner";
 import { LeaderHome, type LeaderHomeData } from "@/components/home/leader-home";
 import { MemberHome } from "@/components/home/member-home";
+import { ProposalsBanner } from "@/components/home/pending-banner";
 import { StakeholderHome } from "@/components/home/stakeholder-home";
+import { TabContentMotion, TabHeaderMotion } from "@/components/home/tab-motion";
 import { ViewTabs } from "@/components/home/view-tabs";
 import { PageHeader } from "@/components/page-header";
 import { ORG_ROLE_LABELS } from "@/lib/constants";
@@ -77,23 +79,26 @@ export async function HomeView({ viewer, user, org, tabsConfig, scope }: { viewe
 
   return (
     <>
-      <PageHeader title={title} description={description} />
+      {/* The greeting is Overview's alone: switching to another tab pushes it up off the top (tab-motion.tsx). */}
+      <TabHeaderMotion>
+        <PageHeader title={title} description={description} />
+      </TabHeaderMotion>
       <ViewTabs active="home" config={tabsConfig} />
-      {alone ? (
-        <div className="mb-6">
-          <InviteBanner />
-        </div>
-      ) : null}
-      {lateGoals.length > 0 ? (
-        <div className="mb-6">
-          <GoalsPastTargetBanner goals={lateGoals} today={today} canComplete={canCompleteGoal(viewer)} />
-        </div>
-      ) : null}
-      {leaderData ? (
-        <LeaderHome data={leaderData} days={DEFAULT_PERIOD} resume={resume} local={local} goals={goals} today={today} now={now} timeZone={timeZone} statuses={viewer.statuses} />
-      ) : (
-        <MemberHome resume={resume} local={local} goals={goals} feed={memberFeed} today={today} now={now} timeZone={timeZone} />
-      )}
+      <TabContentMotion tab="home">
+        {/* The notices, slim and stacked tight, so they read as one strip above the page rather than three blocks. */}
+        {alone || lateGoals.length > 0 || (leaderData?.proposals ?? 0) > 0 ? (
+          <div className="mb-5 grid gap-2">
+            {alone ? <InviteBanner /> : null}
+            {lateGoals.length > 0 ? <GoalsPastTargetBanner goals={lateGoals} today={today} canComplete={canCompleteGoal(viewer)} compact /> : null}
+            {leaderData && leaderData.proposals > 0 ? <ProposalsBanner count={leaderData.proposals} /> : null}
+          </div>
+        ) : null}
+        {leaderData ? (
+          <LeaderHome data={leaderData} days={DEFAULT_PERIOD} resume={resume} local={local} goals={goals} today={today} now={now} timeZone={timeZone} statuses={viewer.statuses} />
+        ) : (
+          <MemberHome resume={resume} local={local} goals={goals} feed={memberFeed} today={today} now={now} timeZone={timeZone} />
+        )}
+      </TabContentMotion>
     </>
   );
 }

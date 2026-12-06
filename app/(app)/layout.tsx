@@ -1,4 +1,5 @@
 import { Suspense, type ReactNode } from "react";
+import { NavMotion } from "@/components/shell/nav-motion";
 import { RouteFreshness } from "@/components/shell/route-freshness";
 import { SidebarSearch } from "@/components/shell/search-button";
 import { ShortcutsHelp } from "@/components/shell/shortcuts-help";
@@ -83,7 +84,10 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           <main className="flex-1 pb-24 md:pb-10">
             <div className="mx-auto w-full max-w-[1200px] px-4 pt-6 md:px-6 md:pt-8 md:sidebar-collapsed:pl-14">
               <Suspense fallback={<Skeleton className="h-64 w-full" />}>
-                <StatusBoundary>{children}</StatusBoundary>
+                {/* Slides the page out the moment a sidebar item is clicked and the next one in when it arrives. */}
+                <NavMotion>
+                  <StatusBoundary>{children}</StatusBoundary>
+                </NavMotion>
               </Suspense>
             </div>
           </main>

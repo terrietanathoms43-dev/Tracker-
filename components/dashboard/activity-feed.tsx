@@ -7,7 +7,7 @@ import { PanelEmpty } from "./panel";
 
 // The important-changes feed (lib/dal/team.ts teamFeed) as phrased rows: who, what, which item, when.
 
-/** "Morgan Lead approved Fix nightly backup · 2 hours ago", with the reason or the date change underneath. */
+/** "Morgan Lead approved Fix nightly backup", with the reason or the date change and then when underneath. */
 export function ActivityFeed({ items, now, timeZone, empty }: { items: FeedEntry[]; now: Date; timeZone: string; empty: string }) {
   if (items.length === 0) return <PanelEmpty>{empty}</PanelEmpty>;
   return (
@@ -23,8 +23,9 @@ export function ActivityFeed({ items, now, timeZone, empty }: { items: FeedEntry
               </Link>
             </p>
             {item.note ? <p className="mt-0.5 line-clamp-2 text-[13px] text-muted-foreground">{item.note}</p> : null}
+            {/* The time sits under the entry, not in a column of its own, so the feed reads the same in a side column. */}
+            <RelativeTime date={new Date(item.at)} now={now} timeZone={timeZone} className="mt-0.5 block text-[12px] text-muted-foreground/80" />
           </div>
-          <RelativeTime date={new Date(item.at)} now={now} timeZone={timeZone} className="mt-0.5 shrink-0 text-[13px] text-muted-foreground" />
         </li>
       ))}
     </ol>

@@ -2,6 +2,7 @@ import { cn } from "cn";
 import { CheckCircle2, Clock, Flag, OctagonAlert, Repeat } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { Markdown } from "@/components/markdown";
 import { RelativeTime } from "@/components/relative-time";
 import { StatusIcon } from "@/components/status-badge";
 import type { PendingDueChange } from "@/lib/dal/due-changes";
@@ -10,23 +11,41 @@ import { isClosedWithoutCompletion, statusDef, TONE_CLASSES, type StatusCatalog 
 import { closerHeldMessage, closerReadyMessage } from "@/lib/tasks/closer";
 import { nameOf } from "@/lib/tasks/people";
 import { incompletePolicyCount } from "@/lib/tasks/policy-checklist";
-import type { EvidenceLink, GoalOption, TaskAbilities, TaskDetail } from "@/lib/tasks/types";
+import type { EvidenceLink, GoalOption, Person, TaskAbilities, TaskDetail } from "@/lib/tasks/types";
+import { PriorityGlyph } from "@/components/priority-glyph";
+import { TASK_PRIORITIES, TASK_PRIORITY_LABELS } from "@/lib/constants";
+import { AssigneeStack } from "../assignee-stack";
 import { DueLabel } from "../due-label";
 import { EvidenceChips } from "../evidence-chips";
 import { PolicyChecklist } from "../policy-checklist";
 import { ApprovalChain, ProposalStrip } from "../proposal-strip";
 import { LocalStrip } from "../send-local";
 import { GroupField } from "../task-group";
-import { DescriptionEditor, GoalEditor, ProjectEditor, RecurrenceEditor, TimeEditor } from "./detail-editors";
+import { AssigneesEditor, DescriptionEditor, GoalEditor, PickEditor, ProjectEditor, RecurrenceEditor, TimeEditor } from "./detail-editors";
 import { DueChangeEditor, PendingDueChangeCard } from "./due-change";
 import { ApprovalActions, UnblockButton } from "./resume-actions";
 
-// The task page's one card under the header (2026-11-30; it replaces the Resume card and the Details card): the strip
-// for a state that needs someone, the description, the supporting facts in small type (due, project, goal, group,
-// then the rarer ones), the evidence, and where the work stopped. Status, assignees and priority are in the header.
+// The task page's main card and its sidebar (2026-12-05 layout; the 2026-11-30 single card split in two): down the main
+// column, the strip for a state that needs someone, the guidelines, the description and the evidence; in the sidebar
+// on the right, where the work stopped and the administrative facts (assignees, priority, due, project, goal, group,
+// then the rarer ones) with their controls. Title and status are in the header.
 
 /** The strip at the top of the card for the states that need someone: local, a proposal, blocked, awaiting approval, or closed. */
-function StatusStrip({ statuses, detail, abilities, localChain, timeZone, now }: { statuses: StatusCatalog; detail: TaskDetail; abilities: TaskAbilities; localChain: string[]; timeZone: string; now: Date }) {
+function StatusStrip({
+  statuses,
+  detail,
+  abilities,
+  localChain,
+  timeZone,
+  now,
+}: {
+  statuses: StatusCatalog;
+  detail: TaskDetail;
+  abilities: TaskAbilities;
+  localChain: string[];
+  timeZone: string;
+  now: Date;
+}) {
   const status = statusDef(statuses, detail.status);
   if (detail.proposalStatus === "local") {
     return <LocalStrip taskId={detail.id} needsSignOff={detail.needsSignOff} chain={localChain} />;
@@ -57,7 +76,14 @@ function StatusStrip({ statuses, detail, abilities, localChain, timeZone, now }:
           <span className="font-medium">{status.label}</span>
           {detail.approver ? ` from ${nameOf(detail.approver)}` : ""}
         </p>
-        {abilities.approve ? <ApprovalActions taskId={detail.id} openComments={detail.openComments} commentsWaitingOnTasks={detail.commentsWaitingOnTasks} incompletePolicies={incompletePolicyCount(detail.policyChecklist)} /> : null}
+        {abilities.approve ? (
+          <ApprovalActions
+            taskId={detail.id}
+            openComments={detail.openComments}
+            commentsWaitingOnTasks={detail.commentsWaitingOnTasks}
+            incompletePolicies={incompletePolicyCount(detail.policyChecklist)}
+          />
+        ) : null}
       </div>
     );
   }
@@ -90,18 +116,20 @@ function StatusStrip({ statuses, detail, abilities, localChain, timeZone, now }:
   return null;
 }
 
-/** One supporting fact in small type: the label, then the value or its control. */
+/** One supporting fact in the sidebar: a small label over its value or control. */
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid gap-1 py-1.5 sm:grid-cols-[6rem_minmax(0,1fr)] sm:items-center sm:gap-3">
-      <dt className="text-muted-foreground">{label}</dt>
+    <div className="grid min-w-0 gap-1 py-2">
+      <dt className="text-[12px] font-medium text-muted-foreground">{label}</dt>
       <dd className="min-w-0 text-foreground">{children}</dd>
     </div>
   );
 }
 
 const link = "text-link underline-offset-4 hover:underline";
-const picker = "h-8 w-full max-w-64 text-[13px]";
+const picker = "h-8 w-full text-[13px]";
+const CARD = "min-w-0 overflow-hidden rounded-xl border bg-card";
+const CARD_HEADING = "border-b px-4 py-2.5 text-[13px] font-semibold";
 
 /** Keeps the task's current choice in a picker even when it is no longer offered (an archived project). */
 function withCurrent<T extends { id: string }>(options: T[], current: T | null): T[] {
@@ -109,10 +137,9 @@ function withCurrent<T extends { id: string }>(options: T[], current: T | null):
 }
 
 /**
- * Everything about the task under its header, top down: the strip for a state that needs someone, the description,
- * the supporting facts (due, project, goal and group first; then repeat, approver, sign-off, created, started), the
- * evidence, then where the work stopped (next action, latest progress, who updated it last) and what holds it (a
- * closer's goal, the checklist). Open comments are warned of in the header, beside the status (2026-11-30). Editors get inline controls; everyone else reads text.
+ * The main card of the task page (2026-12-05 layout: the work itself flows down the main column): the strip for a
+ * state that needs someone, the guidelines it is held to (a closer's goal, the policy checklist), the description and
+ * the evidence. Who it is with and the rest of its facts are in the sidebar (TaskSidebar).
  */
 export function TaskOverview({
   detail,
@@ -121,14 +148,6 @@ export function TaskOverview({
   abilities,
   statuses,
   localChain = [],
-  canGroup = false,
-  dueChange = null,
-  viewerId,
-  viewerIsAdmin = false,
-  projects,
-  pinnedProjects,
-  goals,
-  today,
   timeZone,
   now,
 }: {
@@ -139,6 +158,68 @@ export function TaskOverview({
   statuses: StatusCatalog;
   /** A local task: who would sign each step if it were sent now (empty when it would be published). */
   localChain?: string[];
+  timeZone: string;
+  now: Date;
+}) {
+  const status = statusDef(statuses, detail.status);
+  const closed = status.closed;
+  const guidelines = detail.policyChecklist.length > 0 || (!closed && detail.goalCloser && detail.goal !== null);
+  return (
+    <section aria-label="About this task" className={CARD} data-task-overview>
+      <StatusStrip statuses={statuses} detail={detail} abilities={abilities} localChain={localChain} timeZone={timeZone} now={now} />
+      <div className="grid min-w-0 gap-5 px-5 py-5 md:px-6">
+        {guidelines ? (
+          <div className="grid min-w-0 gap-3" data-task-guidelines>
+            {!closed && detail.goalCloser && detail.goal ? (
+              <Link href={`/goals/${detail.goal.id}`} className="flex items-center gap-2 rounded-md text-[13px] text-primary underline-offset-4 hover:underline" data-closer-status>
+                <Flag className="size-4 shrink-0" aria-hidden />
+                {detail.closerWaitsFor > 0 ? closerHeldMessage(detail.closerWaitsFor, detail.goal.title) : closerReadyMessage(detail.goal.title)}
+              </Link>
+            ) : null}
+            <PolicyChecklist taskId={detail.id} items={detail.policyChecklist} editable={abilities.progress && status.kind !== "awaiting_approval" && !closed} />
+          </div>
+        ) : null}
+
+        <div className="grid min-w-0 gap-2">
+          <h2 className="text-[13px] font-medium text-muted-foreground">Description</h2>
+          <DescriptionEditor key={detail.description ?? ""} taskId={detail.id} description={detail.description} editable={abilities.edit} />
+        </div>
+
+        {links.length > 0 ? (
+          <div className="grid min-w-0 gap-1.5" data-task-evidence>
+            <p className="text-[13px] font-medium text-muted-foreground">Evidence</p>
+            <EvidenceChips taskId={detail.id} links={links} removable={removableLinks} />
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The task page's sidebar (2026-12-05): where the work stands (next action, latest progress, who updated it last),
+ * then the administrative facts and their controls: who it is assigned to, priority, due, project, goal and group,
+ * then the rarer ones (repeat, approver, sign-off, created). Editors get inline controls; everyone else reads text.
+ */
+export function TaskSidebar({
+  detail,
+  abilities,
+  statuses,
+  canGroup = false,
+  dueChange = null,
+  viewerId,
+  viewerIsAdmin = false,
+  people,
+  projects,
+  pinnedProjects,
+  goals,
+  today,
+  timeZone,
+  now,
+}: {
+  detail: TaskDetail;
+  abilities: TaskAbilities;
+  statuses: StatusCatalog;
   /** Whether the viewer may put this task in a group: an editor, on a live top-level task that is not a goal's closer. */
   canGroup?: boolean;
   /** A due-date change waiting for an admin (2026-11-24 log), shown with the due date and the buttons the viewer may press. */
@@ -146,6 +227,8 @@ export function TaskOverview({
   viewerId: string;
   /** An admin decides due-date changes, and an admin's own change takes effect at once. */
   viewerIsAdmin?: boolean;
+  /** Who the task may be assigned to. */
+  people: Person[];
   projects: { id: string; name: string }[];
   /** The viewer's pinned projects, first in the picker. */
   pinnedProjects: string[];
@@ -166,21 +249,103 @@ export function TaskOverview({
   // The task's own goal stays offered even when it is no longer active (the picker needs it to show the name).
   const goalChoices = withCurrent(goals, detail.goal ? { ...detail.goal, projectId: detail.project?.id ?? "" } : null);
   return (
-    <section aria-label="About this task" className="min-w-0 overflow-hidden rounded-xl border bg-card" data-task-overview>
-      <StatusStrip statuses={statuses} detail={detail} abilities={abilities} localChain={localChain} timeZone={timeZone} now={now} />
-      <div className="grid min-w-0 gap-4 px-5 py-5 md:px-6">
-        <DescriptionEditor key={detail.description ?? ""} taskId={detail.id} description={detail.description} editable={edit} />
+    <>
+      <section aria-labelledby="where-it-stands-heading" className={CARD} data-where-it-stands>
+        <h2 id="where-it-stands-heading" className={CARD_HEADING}>
+          Latest progress
+        </h2>
+        <div className="grid min-w-0 gap-3 px-4 py-3">
+          <div className="grid gap-0.5">
+            <p className="text-[12px] font-medium text-muted-foreground">Next action</p>
+            {detail.nextAction ? (
+              <p className="text-[15px] leading-snug font-semibold break-words whitespace-pre-line">{detail.nextAction}</p>
+            ) : (
+              <p className="text-[13px] text-muted-foreground">
+                {local
+                  ? detail.needsSignOff
+                    ? "Work starts once it is sent for sign-off and signed."
+                    : "Work starts once it is published."
+                  : proposal
+                    ? "Work starts once the proposal is signed off."
+                    : closed
+                      ? "Nothing left to do."
+                      : abilities.progress
+                        ? "No next action yet. Leave one with Update progress so you know where to pick up."
+                        : "No next action recorded yet."}
+              </p>
+            )}
+          </div>
+          <div className="grid gap-0.5">
+            <p className="text-[12px] font-medium text-muted-foreground">Latest progress</p>
+            {detail.latestProgress ? (
+              <Markdown text={detail.latestProgress} className="gap-1.5 text-[13px] leading-relaxed" />
+            ) : (
+              <p className="text-[13px] text-muted-foreground">No progress recorded yet.</p>
+            )}
+          </div>
+          <p className="text-[12px] text-muted-foreground">
+            {detail.lastUpdate ? (
+              <>
+                Updated by {nameOf(detail.lastUpdate.author)} · <RelativeTime date={new Date(detail.lastUpdate.at)} timeZone={timeZone} now={now} />
+              </>
+            ) : (
+              "No updates yet."
+            )}
+          </p>
+        </div>
+      </section>
 
+      <section aria-labelledby="task-details-heading" className={CARD} data-task-details-card>
+        <h2 id="task-details-heading" className={CARD_HEADING}>
+          Details
+        </h2>
         {/* Small type, controls included: every button, input and select in the facts is the compact size. */}
-        <dl
-          className="min-w-0 border-t pt-2 text-[13px] [&_button]:h-8 [&_button]:text-[13px] [&_input]:h-8 [&_input]:text-[13px] [&_select]:h-8 [&_select]:text-[13px]"
-          data-task-facts
-        >
+        <dl className="grid min-w-0 divide-y px-4 py-1 text-[13px] [&_button]:h-8 [&_button]:text-[13px] [&_input]:h-8 [&_input]:text-[13px] [&_select]:h-8 [&_select]:text-[13px]" data-task-facts>
+          <Fact label="Assigned to">
+            {edit ? (
+              <AssigneesEditor key={JSON.stringify(detail.assignees)} taskId={detail.id} assignees={detail.assignees} people={people} viewerId={viewerId} className="w-full" />
+            ) : detail.assignees.length > 0 ? (
+              <AssigneeStack assignees={detail.assignees} names />
+            ) : (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-5 rounded-full border border-dashed" aria-hidden />
+                Unassigned
+              </span>
+            )}
+          </Fact>
+          <Fact label="Priority">
+            {edit ? (
+              <PickEditor
+                taskId={detail.id}
+                field="priority"
+                label="Priority"
+                value={detail.priority}
+                options={[...TASK_PRIORITIES].reverse().map((priority) => ({
+                  value: priority,
+                  label: TASK_PRIORITY_LABELS[priority],
+                }))}
+                className="w-full"
+              />
+            ) : (
+              <span className="inline-flex items-center gap-1.5">
+                <PriorityGlyph priority={detail.priority} />
+                {TASK_PRIORITY_LABELS[detail.priority]}
+              </span>
+            )}
+          </Fact>
           <Fact label="Due">
             <div className="grid min-w-0 gap-2">
               {edit ? (
                 <div className="flex flex-wrap items-center gap-2">
-                  <DueChangeEditor key={detail.dueDate ?? ""} taskId={detail.id} due={detail.dueDate} today={today} immediate={viewerIsAdmin || !live} waiting={dueChange !== null} repeats={detail.recurrence !== null} />
+                  <DueChangeEditor
+                    key={detail.dueDate ?? ""}
+                    taskId={detail.id}
+                    due={detail.dueDate}
+                    today={today}
+                    immediate={viewerIsAdmin || !live}
+                    waiting={dueChange !== null}
+                    repeats={detail.recurrence !== null}
+                  />
                   {detail.dueDate ? <TimeEditor taskId={detail.id} time={detail.dueTime} /> : null}
                 </div>
               ) : detail.dueDate ? (
@@ -203,7 +368,7 @@ export function TaskOverview({
               )}
               {detail.project ? (
                 <Link href={`/projects/${detail.project.id}`} className={cn(link, "min-w-0 break-words")}>
-                  {canPlace ? "Open" : detail.project.name}
+                  {canPlace ? "Open project" : detail.project.name}
                 </Link>
               ) : null}
               {detail.parent !== null ? <span className="text-muted-foreground">Follows its parent task</span> : null}
@@ -213,13 +378,20 @@ export function TaskOverview({
           <Fact label="Goal">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               {canPlace ? (
-                <GoalEditor taskId={detail.id} value={detail.goal?.id ?? ""} goals={goalChoices} projects={withCurrent(projects, detail.project)} projectId={detail.project?.id ?? ""} className={picker} />
+                <GoalEditor
+                  taskId={detail.id}
+                  value={detail.goal?.id ?? ""}
+                  goals={goalChoices}
+                  projects={withCurrent(projects, detail.project)}
+                  projectId={detail.project?.id ?? ""}
+                  className={picker}
+                />
               ) : detail.goal ? null : (
                 <span className="text-muted-foreground">No goal</span>
               )}
               {detail.goal ? (
                 <Link href={`/goals/${detail.goal.id}`} className={cn(link, "min-w-0 break-words")}>
-                  {canPlace ? "Open" : detail.goal.title}
+                  {canPlace ? "Open goal" : detail.goal.title}
                 </Link>
               ) : null}
               {detail.goalCloser ? <span className="text-muted-foreground">Completing this task marks the goal achieved</span> : null}
@@ -260,58 +432,7 @@ export function TaskOverview({
             </span>
           </Fact>
         </dl>
-
-        {links.length > 0 ? (
-          <div className="grid min-w-0 gap-1.5" data-task-evidence>
-            <p className="text-[13px] font-medium text-muted-foreground">Evidence</p>
-            <EvidenceChips taskId={detail.id} links={links} removable={removableLinks} />
-          </div>
-        ) : null}
-
-        <div className="grid min-w-0 gap-3 rounded-lg bg-muted/50 px-4 py-3" data-where-it-stands>
-          <div className="grid gap-0.5">
-            <p className="text-[12px] font-medium text-muted-foreground">Next action</p>
-            {detail.nextAction ? (
-              <p className="text-base leading-snug font-semibold break-words whitespace-pre-line">{detail.nextAction}</p>
-            ) : (
-              <p className="text-[13px] text-muted-foreground">
-                {local
-                  ? detail.needsSignOff
-                    ? "Work starts once it is sent for sign-off and signed."
-                    : "Work starts once it is published."
-                  : proposal
-                    ? "Work starts once the proposal is signed off."
-                    : closed
-                      ? "Nothing left to do."
-                      : abilities.progress
-                        ? "No next action yet. Leave one with Update progress so you know where to pick up."
-                        : "No next action recorded yet."}
-              </p>
-            )}
-          </div>
-          <div className="grid gap-0.5">
-            <p className="text-[12px] font-medium text-muted-foreground">Latest progress</p>
-            {detail.latestProgress ? <p className="text-[13px] leading-relaxed break-words whitespace-pre-line">{detail.latestProgress}</p> : <p className="text-[13px] text-muted-foreground">No progress recorded yet.</p>}
-          </div>
-          <p className="text-[12px] text-muted-foreground">
-            {detail.lastUpdate ? (
-              <>
-                Updated by {nameOf(detail.lastUpdate.author)} · <RelativeTime date={new Date(detail.lastUpdate.at)} timeZone={timeZone} now={now} />
-              </>
-            ) : (
-              "No updates yet."
-            )}
-          </p>
-        </div>
-
-        {!closed && detail.goalCloser && detail.goal ? (
-          <Link href={`/goals/${detail.goal.id}`} className="flex items-center gap-2 rounded-md text-[13px] text-primary underline-offset-4 hover:underline" data-closer-status>
-            <Flag className="size-4 shrink-0" aria-hidden />
-            {detail.closerWaitsFor > 0 ? closerHeldMessage(detail.closerWaitsFor, detail.goal.title) : closerReadyMessage(detail.goal.title)}
-          </Link>
-        ) : null}
-        <PolicyChecklist taskId={detail.id} items={detail.policyChecklist} editable={abilities.progress && status.kind !== "awaiting_approval" && !closed} />
-      </div>
-    </section>
+      </section>
+    </>
   );
 }

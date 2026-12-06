@@ -11,8 +11,10 @@ type Tile = { key: keyof TaskCounts; label: string; href: string; problem: boole
 /**
  * Active · Completed in the period · Overdue · Blocked · Awaiting approval. Facts, never ratings: overdue and
  * blocked are tinted only when they are above zero, with the status tokens, and nothing else is coloured.
+ * `quiet` (Home) keeps every tile on the card colour and marks a problem with a red dot and a red number instead
+ * of a filled red tile, so a page with other alerts on it doesn't stack red blocks.
  */
-export function CountTiles({ counts, days, statuses }: { counts: TaskCounts; days: number; statuses: StatusCatalog }) {
+export function CountTiles({ counts, days, statuses, quiet = false }: { counts: TaskCounts; days: number; statuses: StatusCatalog; quiet?: boolean }) {
   const tiles: Tile[] = [
     { key: "active", label: "Active", href: tasksHref({}), problem: false },
     { key: "completed", label: `${labelOfKind(statuses, "completed")} · ${days} days`, href: tasksHref({ status: [keyOfKind(statuses, "completed") ?? "completed"], sort: "updated" }), problem: false },
@@ -25,18 +27,23 @@ export function CountTiles({ counts, days, statuses }: { counts: TaskCounts; day
       {tiles.map(({ key, label, href, problem }, index) => {
         const value = counts[key];
         const tinted = problem && value > 0;
+        const filled = tinted && !quiet;
         return (
           // On a phone the first tile takes the whole row, so five tiles sit in three even rows.
           <li key={key} className={cn(index === 0 && "col-span-2 sm:col-span-1")}>
             <Link
               href={href}
               className={cn(
-                "block rounded-lg border px-4 py-3 transition-colors",
-                tinted ? "border-status-red-dot/30 bg-status-red-bg hover:bg-status-red-bg/70" : "bg-card hover:bg-accent/60",
+                "block rounded-lg border transition-colors",
+                quiet ? "px-4 py-2.5" : "px-4 py-3",
+                filled ? "border-status-red-dot/30 bg-status-red-bg hover:bg-status-red-bg/70" : "bg-card hover:bg-accent/60",
               )}
             >
-              <p className={cn("truncate text-[13px]", tinted ? "text-status-red-fg" : "text-muted-foreground")}>{label}</p>
-              <p className={cn("mt-1 text-2xl font-semibold tabular-nums", tinted && "text-status-red-fg")}>{value}</p>
+              <p className={cn("flex items-center gap-1.5 truncate text-[13px]", filled ? "text-status-red-fg" : "text-muted-foreground")}>
+                {tinted && quiet ? <span className="size-1.5 shrink-0 rounded-full bg-status-red-dot" aria-hidden /> : null}
+                {label}
+              </p>
+              <p className={cn("mt-1 font-semibold tabular-nums", quiet ? "text-xl" : "text-2xl", tinted && "text-status-red-fg")}>{value}</p>
             </Link>
           </li>
         );
