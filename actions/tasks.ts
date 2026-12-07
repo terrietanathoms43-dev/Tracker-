@@ -382,7 +382,7 @@ const createSchema = z.object({
   nextAction: optionalText(LIMITS.nextAction),
   description: optionalText(LIMITS.taskDescription),
   policyItems: z.array(requiredText(1, 200, "Write a policy check.")).max(20).default([]),
-  policyIds: z.array(id).max(30).default([]),
+  policyIds: z.array(id).max(0).default([]),
 });
 
 /** What a task with neither a title nor a description hears. */
