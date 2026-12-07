@@ -74,16 +74,16 @@ export function DeviceNotificationPreferences({ userId }: { userId: string }) {
       <div className="divide-y">
         <div className="flex items-start justify-between gap-4 px-4 py-3 sm:px-5">
           <div className="min-w-0">
-            <Label htmlFor="alert-sound">Notification sound</Label>
-            <p className="mt-0.5 text-[13px] text-muted-foreground">Play a short chime for new notifications, including comments, while TrackWise is open. Device notification sounds are controlled separately by your operating system.</p>
-            <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => void testSound()}>Test sound</Button>
+            <Label htmlFor="alert-sound">TrackWise chime</Label>
+            <p className="mt-0.5 text-[13px] text-muted-foreground">Play the soft signature TrackWise chime for new notifications, including comments, while TrackWise is visible. Closed-window alerts use your device's notification sound.</p>
+            <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => void testSound()}>Preview chime</Button>
           </div>
           <Switch id="alert-sound" checked={sound} onCheckedChange={(checked) => void changeSound(checked)} />
         </div>
         <div className="flex items-start justify-between gap-4 px-4 py-3 sm:px-5">
           <div className="min-w-0">
             <Label htmlFor="alert-device">Device notifications</Label>
-            <p className="mt-0.5 text-[13px] text-muted-foreground">Show system alerts with TrackWise open or closed. On iPhone or iPad (iOS 16.4+), first add TrackWise to the Home Screen. Sound follows your device settings.</p>
+            <p className="mt-0.5 text-[13px] text-muted-foreground">Show system alerts even with the TrackWise window closed, on supported browsers. Allow notifications in Windows or your device settings. On iPhone or iPad (iOS 16.4+), first add TrackWise to the Home Screen.</p>
             {status && !status.publicKey ? <p className="mt-1 text-[13px] text-muted-foreground">Push is not configured on this deployment.</p> : null}
             {status?.enabled ? <Button type="button" variant="outline" size="sm" className="mt-2" disabled={busy} onClick={() => void testPush()}>Send test notification</Button> : null}
           </div>
