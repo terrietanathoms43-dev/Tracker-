@@ -19,8 +19,13 @@ export function LiveNotificationAlerts() {
     let controller: AbortController | undefined;
     let pendingSound = false;
 
+    // A minimized/background tab may still play audio if the browser keeps it active.
+    // With Web Push enabled, leave hidden-window alerts to the OS to avoid two sounds.
+    const canChime = (userId: string) => document.visibilityState === "visible" ||
+      (alertEnabled(userId, "sound") && !alertEnabled(userId, "device"));
+
     const trySound = () => {
-      if (stopped || !snapshot || document.visibilityState !== "visible") return;
+      if (stopped || !snapshot || !canChime(snapshot.userId)) return;
       if (!alertEnabled(snapshot.userId, "sound")) { pendingSound = false; return; }
       if (pendingSound && playAlertSound()) pendingSound = false;
     };
@@ -32,10 +37,10 @@ export function LiveNotificationAlerts() {
     };
 
     async function announce(next: Snapshot, arrivals: Item[]) {
-      if (document.visibilityState !== "visible") return;
+      if (!canChime(next.userId)) return;
       const key = "trackwise.alert-seen." + JSON.stringify([next.userId, next.orgId]);
       const deliver = async () => {
-        if (stopped || document.visibilityState !== "visible") return;
+        if (stopped || !canChime(next.userId)) return;
         let seen: string[] = [];
         try {
           const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
@@ -60,7 +65,7 @@ export function LiveNotificationAlerts() {
     }
 
     async function poll() {
-      if (stopped || busy || document.visibilityState !== "visible") return;
+      if (stopped || busy || (document.visibilityState !== "visible" && (!snapshot || !canChime(snapshot.userId)))) return;
       trySound();
       busy = true;
       controller = new AbortController();
@@ -70,7 +75,7 @@ export function LiveNotificationAlerts() {
         if (response.status === 401) { snapshot = null; pendingSound = false; return; }
         if (!response.ok) return;
         const next: Snapshot = await response.json();
-        if (stopped || document.visibilityState !== "visible") return;
+        if (stopped || !canChime(next.userId)) return;
         const previous = snapshot;
         snapshot = next;
         if (!previous || previous.userId !== next.userId) {
