@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, useTransition, useId } from "react";
-import { ClipboardList, Plus, Search, RefreshCw } from "lucide-react";
-import { attachWorkflowPolicy, applyWorkflowPolicies, detachWorkflowPolicy } from "@/actions/workflow-policies";
+import { ClipboardList, Plus, Search } from "lucide-react";
+import { attachWorkflowPolicy, detachWorkflowPolicy } from "@/actions/workflow-policies";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -46,19 +46,3 @@ export function WorkflowPolicyControls({ scope, policies, attached }: { scope: S
     </section>
   );
 }
-export function TaskPolicyControls({ taskId, policies, applied }: { taskId: string; policies: Option[]; applied: string[] }) {
-  const [selected, setSelected] = useState<string[]>([]);
-  const [pending, startTransition] = useTransition();
-  const available = policies.filter((p) => !applied.includes(p.id));
-  const id = useId();
-  return <section data-task-policy-controls className="grid min-w-0 gap-3">
-    <p className="text-xs text-muted-foreground">Add required steps from reusable policies. Existing requirements stay in place.</p>
-    {!available.length ? <p className="text-sm text-muted-foreground">{policies.length ? "All available policies are already applied." : "No reusable policies available."}</p> : null}
-    {available.length ? <div className="grid gap-1.5">{available.map((p) => <div key={p.id} className="flex min-w-0 items-center gap-2 rounded-md border px-3 py-2"><Checkbox id={id + p.id} data-policy-choice={p.id} checked={selected.includes(p.id)} disabled={pending} onCheckedChange={(checked) => setSelected((old) => checked === true ? [...old, p.id] : old.filter((value) => value !== p.id))} /><Label className="min-w-0 break-words" htmlFor={id + p.id}>{p.name}</Label></div>)}</div> : null}
-    <div className="flex flex-wrap items-center justify-end gap-2">
-      <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => startTransition(async () => { toastResult(await applyWorkflowPolicies({ taskId, policyIds: [] })); })}><RefreshCw aria-hidden />Synchronize inherited policies</Button>
-      {available.length ? <Button type="button" size="sm" disabled={pending || !selected.some((value) => available.some((p) => p.id === value))} onClick={() => startTransition(async () => { const result = await applyWorkflowPolicies({ taskId, policyIds: selected.filter((value) => available.some((p) => p.id === value)) }); toastResult(result); if (result.ok) setSelected([]); })}>Apply selected policies</Button> : null}
-    </div>
-  </section>;
-}
-
