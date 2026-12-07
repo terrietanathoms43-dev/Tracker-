@@ -95,14 +95,14 @@ export async function TasksView({ viewer, filters, view, tabsConfig, scope }: { 
           )
         ) : page ? (
           <SelectionProvider canDelete={isLeader(viewer)}>
-            {filters.sort === "smart" || filters.sort === "due" ? (
-              // In date order the list draws one card per date section itself, with gaps between them.
-              <TaskList page={page} today={today} query={Object.fromEntries(query)} dateSections />
-            ) : (
-              <div className="overflow-hidden rounded-lg border bg-card">
-                <TaskList page={page} today={today} query={Object.fromEntries(query)} />
-              </div>
-            )}
+            {/* Every sort has sections (2026-12-06): the list draws one card per section itself, with gaps between them. */}
+            <TaskList
+              page={page}
+              today={today}
+              query={Object.fromEntries(query)}
+              sections={filters.sort === "priority" || filters.sort === "updated" || filters.sort === "created" ? filters.sort : "due"}
+              timeZone={viewer.timezone}
+            />
           </SelectionProvider>
         ) : columns ? (
           <TaskBoard columns={columns} today={today} statuses={filters.project === "" ? boardKindColumns(viewer.statuses) : (() => { const board = boardStatuses(catalogOf(viewer.catalogs, filters.project)); return filters.status.length > 0 ? board.filter((status) => filters.status.includes(status.key)) : board; })()} />

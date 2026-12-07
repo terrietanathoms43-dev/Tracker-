@@ -7,6 +7,7 @@ import { notifications, users } from "@/db/schema";
 import type { NotificationKind } from "@/lib/constants";
 import { getPreferences, type Preferences } from "@/lib/dal/notifications";
 import { log } from "@/lib/log";
+import { dispatchDevicePush } from "@/lib/push/delivery";
 import { sendMail } from "@/lib/mail";
 import { notificationEmail } from "@/lib/mail/templates";
 
@@ -51,12 +52,14 @@ export async function dispatch(notices: Notice[]): Promise<void> {
       .map((userId) => ({ userId, orgId: notice.orgId, kind: notice.kind, title: notice.title, body: notice.body ?? null, href: notice.href })),
   );
   if (rows.length === 0) return;
+  let inserted: { id: string; userId: string; orgId: string }[];
   try {
-    await db.insert(notifications).values(rows);
+    inserted = await db.insert(notifications).values(rows).returning({ id: notifications.id, userId: notifications.userId, orgId: notifications.orgId });
   } catch (error) {
     log.error("notify.insert_failed", { error: error instanceof Error ? error.message : String(error) });
     return;
   }
+  after(() => dispatchDevicePush(inserted));
   after(async () => {
     try {
       const recipients = await db

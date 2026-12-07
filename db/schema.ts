@@ -795,6 +795,15 @@ export const notificationPreferences = pgTable("notification_preferences", {
   emailComment: boolean("email_comment").notNull().default(false),
 });
 
+/** A device subscription belongs to a signed-in session, so revocation cascades on sign-out. */
+export const notificationPushSubscriptions = pgTable("notification_push_subscriptions", {
+  endpoint: text("endpoint").primaryKey(),
+  sessionId: text("session_id").notNull().references(() => sessions.id, { onDelete: "cascade" }).unique(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  createdAt: createdAt(),
+});
+
 // --- row types ----------------------------------------------------------------
 
 export type User = typeof users.$inferSelect;
