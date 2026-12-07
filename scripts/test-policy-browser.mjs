@@ -36,31 +36,28 @@ try {
   const admin = await openBrowser({ role: "admin", width: 1280, height: 900 });
   browsers.push(admin);
   await admin.goto("/projects/" + project.id, 3000);
-  check(await admin.waitFor("Manage policies", 30_000), "Project has a compact policy management action");
-  check(!(await admin.has("Attach an existing policy")), "Policy form is hidden until requested");
+  check(await admin.waitFor("Attach policy", 30_000), "Project has a compact policy management action");
+  check(!(await admin.has("Attach policies")), "Policy form is hidden until requested");
   check(await admin.clickSelector("[data-policy-manage]"), "Open project policy management dialog");
-  check(await admin.waitFor("Manage project policies", 15_000), "Project policies use a dialog");
+  check(await admin.waitFor("Attach policies", 15_000), "Project policies use a dialog");
   await admin.goto("/policies", 3000);
-  check(await admin.waitFor("Create or attach a policy", 30_000), "Authenticated admin can access policy management");
-  check(await admin.clickSelector("[data-policy-manage]"), "Open scoped policy management");
-  check(await admin.clickSelector("[data-policy-create] summary"), "Open policy creation");
+  check(await admin.waitFor("Policy library", 30_000), "Authenticated admin can access policy management");
+  check(await admin.clickSelector("[data-policy-create-trigger]"), "Open policy creation");
   check(await admin.type("[data-policy-create] [data-policy-name]", title), "Enter policy name");
   check(await admin.type("[data-policy-create] [data-policy-description]", "Verify deployment"), "Enter optional description");
   check(await admin.type("[data-policy-create] [data-policy-steps]", "Review staging"), "Enter required step");
-  check(await admin.clickSelector("[data-policy-create] [data-policy-signoff]"), "Open verification choices");
-  check(await admin.click("Check and sign", { exact: true, within: "[data-slot=select-content]" }), "Choose verification");
-  check(await admin.clickSelector("[data-policy-create] [data-policy-automatic]"), "Choose manual application");
   check(await admin.click("Create policy", { exact: true }), "Submit new policy");
   const definition = await until(() => one("select * from workflow_policies where org_id=$1 and name=$2", [org.id,title]), Boolean, "Policy was not created");
   policyId = definition.id;
   check(definition.description === "Verify deployment" && definition.signoff === "signed" && definition.templates.length === 1, "Policy description, steps and verification persisted");
 
-  await admin.goto("/tasks/" + taskId, 3000);
-  check(await admin.waitFor("Apply additional policies", 30_000), "Existing task offers manual policy application");
-  check(await admin.clickSelector("[data-task-policy-apply] summary"), "Open manual policy picker");
+  check(!(await one("select id from workflow_policy_attachments where policy_id=$1", [policyId])), "Creating a policy does not attach it");
+  await admin.goto("/projects/" + project.id, 3000);
+  check(await admin.clickSelector("[data-policy-manage]"), "Open project attachment picker");
   check(await admin.clickSelector('[data-policy-choice="' + policyId + '"]'), "Select created policy");
-  check(await admin.click("Apply selected policies", { exact: true }), "Apply selected policy");
+  check(await admin.click("Attach policy", { exact: true, within: "[data-slot=dialog-content]" }), "Apply selected policy");
   const applied = await until(readTask, (r) => r?.policy_checklist?.some((i) => i.policyId === policyId), "Policy checklist was not materialized");
+  await admin.goto("/tasks/" + taskId, 3000);
   const item = applied.policy_checklist.find((i) => i.policyId === policyId);
   check(Boolean(item.generatedSubtaskId), "Policy creates a linked child task");
   check((await child())?.status === "not_started", "Generated child starts incomplete");
@@ -74,9 +71,9 @@ try {
 
   await admin.goto("/policies", 2500);
   const card = '[data-policy-definition="' + policyId + '"]';
-  check(await admin.clickSelector(card + " [data-policy-edit] summary"), "Open existing policy editor");
-  check(await admin.type(card + " [data-policy-edit] [data-policy-steps]", "Updated step"), "Edit policy step");
-  check(await admin.click("Save definition", { exact: true, within: card }), "Save edited policy");
+  check(await admin.clickSelector(card + " [data-policy-edit-trigger]"), "Open existing policy editor");
+  check(await admin.type("[data-policy-edit] [data-policy-steps]", "Updated step"), "Edit policy step");
+  check(await admin.click("Save definition", { exact: true, within: "[data-policy-edit]" }), "Save edited policy");
   await until(() => one("select templates from workflow_policies where id=$1",[policyId]), (r) => r?.templates?.[0]?.label === "Updated step", "Edit did not persist");
   check((await readTask()).policy_checklist.find((i) => i.id === item.id).label === "Review staging", "Existing signed snapshot is preserved");
   check(await admin.click("Retire policy", { exact: true, within: card }), "Retire policy");
@@ -93,7 +90,7 @@ try {
   const other = await openBrowser({role:"other", width:1280,height:900});
   browsers.push(other);
   await other.goto("/policies", 3000);
-  check(await other.waitFor("Create or attach a policy",30_000) && !(await other.has(title)), "Other workspace cannot see the policy");
+  check(await other.waitFor("Policy library",30_000) && !(await other.has(title)), "Other workspace cannot see the policy");
   console.log("Policy browser smoke test passed.");
 } finally {
   for (const browser of browsers) await browser.close();
