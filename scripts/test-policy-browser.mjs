@@ -35,14 +35,21 @@ try {
 
   const admin = await openBrowser({ role: "admin", width: 1280, height: 900 });
   browsers.push(admin);
+  await admin.goto("/projects/" + project.id, 3000);
+  check(await admin.waitFor("Manage policies", 30_000), "Project has a compact policy management action");
+  check(!(await admin.has("Attach an existing policy")), "Policy form is hidden until requested");
+  check(await admin.clickSelector("[data-policy-manage]"), "Open project policy management dialog");
+  check(await admin.waitFor("Manage project policies", 15_000), "Project policies use a dialog");
   await admin.goto("/policies", 3000);
   check(await admin.waitFor("Create or attach a policy", 30_000), "Authenticated admin can access policy management");
+  check(await admin.clickSelector("[data-policy-manage]"), "Open scoped policy management");
   check(await admin.clickSelector("[data-policy-create] summary"), "Open policy creation");
   check(await admin.type("[data-policy-create] [data-policy-name]", title), "Enter policy name");
   check(await admin.type("[data-policy-create] [data-policy-description]", "Verify deployment"), "Enter optional description");
   check(await admin.type("[data-policy-create] [data-policy-steps]", "Review staging"), "Enter required step");
-  check(await admin.select("[data-policy-create] [data-policy-signoff]", "signed"), "Choose verification");
-  check(await admin.clickSelector("[data-policy-create] input[type=checkbox]"), "Choose manual application");
+  check(await admin.clickSelector("[data-policy-create] [data-policy-signoff]"), "Open verification choices");
+  check(await admin.click("Check and sign", { exact: true, within: "[data-slot=select-content]" }), "Choose verification");
+  check(await admin.clickSelector("[data-policy-create] [data-policy-automatic]"), "Choose manual application");
   check(await admin.click("Create policy", { exact: true }), "Submit new policy");
   const definition = await until(() => one("select * from workflow_policies where org_id=$1 and name=$2", [org.id,title]), Boolean, "Policy was not created");
   policyId = definition.id;
@@ -73,6 +80,7 @@ try {
   await until(() => one("select templates from workflow_policies where id=$1",[policyId]), (r) => r?.templates?.[0]?.label === "Updated step", "Edit did not persist");
   check((await readTask()).policy_checklist.find((i) => i.id === item.id).label === "Review staging", "Existing signed snapshot is preserved");
   check(await admin.click("Retire policy", { exact: true, within: card }), "Retire policy");
+  check(await admin.click("Confirm retirement", { exact: true, within: card }), "Confirm retirement");
   await until(() => one("select retired_at from workflow_policies where id=$1",[policyId]), (r) => Boolean(r?.retired_at), "Retirement did not persist");
   check(await admin.clickSelector("[data-show-retired]"), "Show retired policies");
   check(await admin.click("Restore policy", { exact: true, within: card }), "Restore policy");
