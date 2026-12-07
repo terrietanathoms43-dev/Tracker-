@@ -75,7 +75,7 @@ export function DeviceNotificationPreferences({ userId }: { userId: string }) {
         <div className="flex items-start justify-between gap-4 px-4 py-3 sm:px-5">
           <div className="min-w-0">
             <Label htmlFor="alert-sound">TrackWise chime</Label>
-            <p className="mt-0.5 text-[13px] text-muted-foreground">Play the soft signature TrackWise chime for new notifications, including comments. If device notifications are off, a minimized tab may also play it while the browser keeps it active. Closed-window alerts use your device's notification sound.</p>
+            <p className="mt-0.5 text-[13px] text-muted-foreground">Play the soft signature TrackWise chime for new notifications, including comments. If device notifications are off, a minimized tab may also play it while the browser keeps it active. Closed-window alerts use the notification sound configured on your device.</p>
             <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => void testSound()}>Preview chime</Button>
           </div>
           <Switch id="alert-sound" checked={sound} onCheckedChange={(checked) => void changeSound(checked)} />
