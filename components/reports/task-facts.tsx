@@ -5,7 +5,7 @@ import { PanelEmpty } from "@/components/dashboard/panel";
 import { StatusIcon } from "@/components/status-badge";
 import { AssigneeStack } from "@/components/tasks/assignee-stack";
 import { DueLabel } from "@/components/tasks/due-label";
-import { statusDefFor, type StatusCatalogs } from "@/lib/statuses";
+import { statusDef, type StatusCatalog } from "@/lib/statuses";
 import type { ReportTask } from "@/lib/reports/data";
 import { describeAssignees } from "@/lib/tasks/assignees";
 import { formatDay } from "@/lib/time";
@@ -87,8 +87,8 @@ export function DeliveredList({ tasks, today }: { tasks: ReportTask[]; today: st
 }
 
 /** One open task: status, title, the people on it and the status in words, the due date, and one line of detail. */
-function OpenRow({ catalogs, task, today, detail }: { catalogs: StatusCatalogs; task: ReportTask; today: string; detail: ReactNode }) {
-  const status = statusDefFor(catalogs, { projectId: task.project?.id, status: task.status });
+function OpenRow({ statuses, task, today, detail }: { statuses: StatusCatalog; task: ReportTask; today: string; detail: ReactNode }) {
+  const status = statusDef(statuses, task.status);
   return (
     <li className="flex items-start gap-3 px-4 py-2.5 break-inside-avoid">
       <StatusIcon status={status} className="mt-0.5" />
@@ -106,14 +106,14 @@ function OpenRow({ catalogs, task, today, detail }: { catalogs: StatusCatalogs; 
 }
 
 /** Open commitments: open work due in the range or overdue, soonest first, with the next action. */
-export function OpenList({ catalogs, tasks, today }: { catalogs: StatusCatalogs; tasks: ReportTask[]; today: string }) {
+export function OpenList({ statuses, tasks, today }: { statuses: StatusCatalog; tasks: ReportTask[]; today: string }) {
   if (tasks.length === 0) return <PanelEmpty>No open work is due in this range, and nothing is overdue.</PanelEmpty>;
   return (
     <ul className="divide-y">
       {tasks.map((task) => (
         <OpenRow
           key={task.id}
-          catalogs={catalogs}
+          statuses={statuses}
           task={task}
           today={today}
           detail={task.nextAction ? <p className="mt-1 text-sm text-muted-foreground">Next: {task.nextAction}</p> : null}
@@ -124,18 +124,18 @@ export function OpenList({ catalogs, tasks, today }: { catalogs: StatusCatalogs;
 }
 
 /** Blocked and overdue: the reason and who or what unblocks it; overdue work shows its next action instead. */
-export function BlockedList({ catalogs, tasks, today }: { catalogs: StatusCatalogs; tasks: ReportTask[]; today: string }) {
+export function BlockedList({ statuses, tasks, today }: { statuses: StatusCatalog; tasks: ReportTask[]; today: string }) {
   if (tasks.length === 0) return <PanelEmpty>Nothing is blocked or overdue.</PanelEmpty>;
   return (
     <ul className="divide-y">
       {tasks.map((task) => (
         <OpenRow
           key={task.id}
-          catalogs={catalogs}
+          statuses={statuses}
           task={task}
           today={today}
           detail={
-            statusDefFor(catalogs, { projectId: task.project?.id, status: task.status }).kind === "blocked" ? (
+            statusDef(statuses, task.status).kind === "blocked" ? (
               <p className="mt-1 text-sm text-status-red-fg">
                 {task.blockedReason ?? "Blocked"}
                 {task.blockedBy ? <span className="text-muted-foreground"> · Waiting on {task.blockedBy}</span> : null}
@@ -154,14 +154,14 @@ export function BlockedList({ catalogs, tasks, today }: { catalogs: StatusCatalo
 const quietDays = (task: ReportTask) => Math.max(0, Math.floor((Date.now() - Date.parse(task.updatedAt)) / 86_400_000));
 
 /** Stalled: in progress but untouched for a week or more, the quietest first, with how long it has sat. */
-export function StalledList({ catalogs, tasks, today }: { catalogs: StatusCatalogs; tasks: ReportTask[]; today: string }) {
+export function StalledList({ statuses, tasks, today }: { statuses: StatusCatalog; tasks: ReportTask[]; today: string }) {
   if (tasks.length === 0) return <PanelEmpty>Nothing in progress has gone quiet.</PanelEmpty>;
   return (
     <ul className="divide-y">
       {tasks.map((task) => (
         <OpenRow
           key={task.id}
-          catalogs={catalogs}
+          statuses={statuses}
           task={task}
           today={today}
           detail={

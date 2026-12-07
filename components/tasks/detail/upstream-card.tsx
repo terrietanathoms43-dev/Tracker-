@@ -39,8 +39,8 @@ function stateLine(fromComment: NonNullable<TaskDetail["fromComment"]>, closed: 
 }
 
 export function UpstreamCard({ fromComment, closed }: { fromComment: NonNullable<TaskDetail["fromComment"]>; closed: boolean }) {
+  const statuses = useStatusCatalog();
   const { task } = fromComment;
-  const statuses = useStatusCatalog(task?.projectId);
   return (
     <aside aria-label="Where this task came from" className="rounded-xl border bg-card px-5 py-3.5 md:px-6" data-from-comment={fromComment.id}>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">

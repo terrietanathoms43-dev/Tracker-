@@ -1,7 +1,7 @@
 import { cn } from "cn";
 import { AtSign } from "lucide-react";
 import Link from "next/link";
-import { catalogOf, statusLabel, type StatusCatalogs } from "@/lib/statuses";
+import { statusLabel, type StatusCatalog } from "@/lib/statuses";
 import { nameOf } from "@/lib/tasks/people";
 import type { TaggedComment } from "@/lib/tasks/types";
 import { dayKey, formatDay } from "@/lib/time";
@@ -13,7 +13,7 @@ import { ScrollToHash } from "./scroll-to-hash";
 // Home's Mentions tab (2026-12-05, components/home/leader-home.tsx): TaggedCommentList.
 
 /** The comments that tag the viewer while they are still open, newest first. */
-export function TaggedCommentsSection({ items, today, timeZone, catalogs }: { items: TaggedComment[]; today: string; timeZone: string; catalogs: StatusCatalogs }) {
+export function TaggedCommentsSection({ items, today, timeZone, statuses }: { items: TaggedComment[]; today: string; timeZone: string; statuses: StatusCatalog }) {
   if (items.length === 0) return null;
   return (
     <section aria-labelledby="tagged-comments-heading" className="min-w-0">
@@ -28,7 +28,7 @@ export function TaggedCommentsSection({ items, today, timeZone, catalogs }: { it
         </div>
         <p className="text-[13px] text-muted-foreground">Open comments that tagged you, newest first.</p>
       </div>
-      <TaggedCommentList items={items} today={today} timeZone={timeZone} catalogs={catalogs} className="overflow-hidden rounded-lg border bg-card" anchored />
+      <TaggedCommentList items={items} today={today} timeZone={timeZone} statuses={statuses} className="overflow-hidden rounded-lg border bg-card" anchored />
       {/* Home's Mentions tab links each comment here (#mention-<id>): bring it into view once it has streamed in. */}
       <ScrollToHash prefix="mention-" />
     </section>
@@ -44,7 +44,7 @@ export function TaggedCommentList({
   items,
   today,
   timeZone,
-  catalogs,
+  statuses,
   className,
   anchored = false,
   seeMore = false,
@@ -52,7 +52,7 @@ export function TaggedCommentList({
   items: TaggedComment[];
   today: string;
   timeZone: string;
-  catalogs: StatusCatalogs;
+  statuses: StatusCatalog;
   className?: string;
   anchored?: boolean;
   seeMore?: boolean;
@@ -77,7 +77,7 @@ export function TaggedCommentList({
             </div>
             <p className="mt-0.5 line-clamp-2 text-[13px] break-words whitespace-pre-line text-muted-foreground">“{item.body}”</p>
             <p className="mt-1 text-xs text-muted-foreground">
-              {[item.project?.name, statusLabel(catalogOf(catalogs, item.project?.id), item.task.status)].filter(Boolean).join(" · ")}
+              {[item.project?.name, statusLabel(statuses, item.task.status)].filter(Boolean).join(" · ")}
             </p>
           </Link>
           {seeMore ? (

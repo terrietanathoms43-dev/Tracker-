@@ -2,13 +2,13 @@
 
 import { useState, useTransition } from "react";
 import { changeStatus } from "@/actions/tasks";
-import { useStatusCatalogs } from "@/components/status-catalog";
+import { useStatusCatalog } from "@/components/status-catalog";
 import { ChevronDown, ChevronsLeft, Group } from "lucide-react";
 import { cn } from "cn";
 import { Kanban, KanbanBoard, KanbanColumn, KanbanColumnContent, KanbanOverlay, type KanbanMoveEvent } from "@/components/kanban";
 import { StatusIcon } from "@/components/status-badge";
 import { RECENTLY_FINISHED_DAYS } from "@/lib/constants";
-import { catalogOf, keyOfKind, statusDef, type StatusKind, type TaskStatusDef } from "@/lib/statuses";
+import { statusDef, type TaskStatusDef } from "@/lib/statuses";
 import { boardStatuses, type BoardColumns } from "@/lib/tasks/board";
 import { describeGroupCount, groupLabel, groupRuns } from "@/lib/tasks/groups";
 import type { TaskGroupRef, TaskListItem } from "@/lib/tasks/types";
@@ -51,8 +51,7 @@ export function TaskBoard({
    today: string;
    statuses?: TaskStatusDef[];
 }) {
-   const catalogs = useStatusCatalogs();
-   const catalog = catalogs.default;
+   const catalog = useStatusCatalog();
    const offered = statuses ?? boardStatuses(catalog);
    const [live, setLive] = useState<BoardColumns>(columns);
    const [server, setServer] = useState(columns);
@@ -77,14 +76,11 @@ export function TaskBoard({
       const task = live[activeContainer]?.[activeIndex];
       if (task === undefined) return;
       const toKey = overContainer;
-      // Kind columns (All-projects board): the drop lands on the kind's bearer in the card's own project.
-      const targetKey = toKey.startsWith("kind:") ? keyOfKind(catalogOf(catalogs, task.project?.id), toKey.slice(5) as StatusKind) : toKey;
-      if (targetKey === undefined) return;
-      const to = statusDef(catalogOf(catalogs, task.project?.id), targetKey);
+      const to = statusDef(catalog, toKey);
       if (to.archived) return;
       if (needsInput(to)) {
          // The card stays put; the dialog collects what the status needs and saves through the same action.
-         openTransition(task.id, targetKey);
+         openTransition(task.id, toKey);
          return;
       }
       const from = live[activeContainer].filter((_, index) => index !== activeIndex);
@@ -92,7 +88,7 @@ export function TaskBoard({
       into.splice(Math.min(overIndex, into.length), 0, task);
       setLive({ ...live, [activeContainer]: from, [toKey]: into });
       startTransition(async () => {
-         const result = await changeStatus({ taskId: task.id, status: targetKey });
+         const result = await changeStatus({ taskId: task.id, status: toKey });
          if (!toastResult(result)) setLive(columns);
       });
    }

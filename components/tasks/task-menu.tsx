@@ -201,7 +201,7 @@ const ATTACH_ITEMS: { key: MenuDialog & string; label: string; icon: typeof User
 
 /** The "⋯" menu for a row or a board card. */
 export function TaskMenu({ task, className }: { task: TaskListItem; className?: string }) {
-  const statuses = useStatusCatalog(task.project?.id);
+  const statuses = useStatusCatalog();
   const { openUpdate } = useTaskActions();
   const { change } = useChangeStatus(task.id);
   const [options, setOptions] = useState<TaskFormOptions | null>(null);
@@ -261,7 +261,7 @@ export function TaskMenu({ task, className }: { task: TaskListItem; className?: 
                   Change status
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent className="w-48">
-                  <StatusMenuItems current={task.status} onPick={(status) => change(task.status, status)} hasParent={task.parent !== null} projectId={task.project?.id} />
+                  <StatusMenuItems current={task.status} onPick={(status) => change(task.status, status)} hasParent={task.parent !== null} />
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
               <DropdownMenuSeparator />
@@ -399,7 +399,7 @@ function SheetButton({ children, onClick, disabled }: { children: ReactNode; onC
 
 /** The same actions as TaskMenu, as a bottom sheet with 44px targets, for touch screens. */
 export function TaskActionSheet({ task, open: sheetOpen, onOpenChange, readOnly = false }: { task: TaskListItem; open: boolean; onOpenChange: (open: boolean) => void; readOnly?: boolean }) {
-  const statuses = useStatusCatalog(task.project?.id);
+  const statuses = useStatusCatalog();
   const router = useRouter();
   const { openUpdate } = useTaskActions();
   const { change } = useChangeStatus(task.id);

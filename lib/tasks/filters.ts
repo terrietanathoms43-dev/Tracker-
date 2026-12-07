@@ -95,12 +95,8 @@ const idLike = (value: string) => (/^[\w-]{1,64}$/.test(value) ? value : "");
 /** A calendar day, or nothing: a malformed date never reaches the database. */
 const dayLike = (value: string) => (/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) ? value : "");
 
-/**
- * Reads the filters from searchParams, dropping anything it does not recognise. The project comes from the scope.
- * `savedSort` is the sort the person last picked (TASK_SORT_COOKIE): it applies when the address names none, so the
- * list opens the way they left it, while an address that names a sort (a shared link) always wins.
- */
-export function parseFilters(raw: Raw, project = "", savedSort = ""): TaskFilters {
+/** Reads the filters from searchParams, dropping anything it does not recognise. The project comes from the scope. */
+export function parseFilters(raw: Raw, project = ""): TaskFilters {
   const statuses = one(raw, "status")
     .split(",")
     .map((value) => value.trim())
@@ -121,7 +117,7 @@ export function parseFilters(raw: Raw, project = "", savedSort = ""): TaskFilter
     from: dateField !== "" ? from : "",
     to: dateField !== "" ? to : "",
     closed: one(raw, "closed") === "1",
-    sort: pick(one(raw, "sort"), TASK_SORTS) || pick(savedSort, TASK_SORTS) || "smart",
+    sort: pick(one(raw, "sort"), TASK_SORTS) || "smart",
   };
 }
 
@@ -149,14 +145,9 @@ export function filtersToParams(filters: TaskFilters): URLSearchParams {
   return params;
 }
 
-/**
- * The /home address for some filters, keeping the board view when asked. `explicitSort` writes the sort even when it
- * is Smart order: the list's own links do, so a link copied from it keeps its order for someone whose saved sort
- * differs (2026-12-06). Links from elsewhere leave it out, and the list opens in the person's saved sort.
- */
-export function tasksHref(filters: Partial<TaskFilters>, view: TaskView = "list", explicitSort = false): string {
+/** The /home address for some filters, keeping the board view when asked. */
+export function tasksHref(filters: Partial<TaskFilters>, view: TaskView = "list"): string {
   const params = filtersToParams({ ...DEFAULT_FILTERS, ...filters });
-  if (explicitSort) params.set("sort", filters.sort ?? "smart");
   if (view === "board") params.set("view", "board");
   else params.set("view", "list");
   return `/home?${params}`;

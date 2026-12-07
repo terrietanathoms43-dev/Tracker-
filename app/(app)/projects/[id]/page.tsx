@@ -1,11 +1,9 @@
-import { statusUsageFor } from "@/lib/dal/statuses";
-import { catalogOf } from "@/lib/statuses";
 import { WorkflowPolicySection } from "@/components/tasks/workflow-policy-section";
 import { Archive, AudioLines, Target } from "lucide-react";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { ProjectSettingsDialog } from "@/components/projects/project-settings-dialog";
+import { ApprovalSettingsDialog } from "@/components/approvals/approval-settings-dialog";
 import { GoalDialog } from "@/components/goals/goal-dialog";
 import { GoalCard, OwnerLabel, TargetLabel } from "@/components/goals/goal-parts";
 import { PlanningHeader, PlanningSummary } from "@/components/goals/planning-header";
@@ -51,9 +49,7 @@ export default async function ProjectPage(props: PageProps<"/projects/[id]">) {
     manage || create ? ownerOptions(viewer) : [],
   ]);
   if (project === null) notFound();
-  const settings = await approvalSettings(viewer, { projectId: project.id });
-  const projectCatalog = catalogOf(viewer.catalogs, project.id);
-  const projectUsage = await statusUsageFor(viewer.orgId, project.id);
+  const settings = manage ? await approvalSettings(viewer, { projectId: project.id }) : null;
   const today = dayKey(new Date(), viewer.timezone);
   const active = project.status === "active";
   const openGoals = goals.filter((goal) => goal.status !== "completed");
@@ -66,24 +62,22 @@ export default async function ProjectPage(props: PageProps<"/projects/[id]">) {
         back={{ href: "/home?view=projects", label: "Projects" }}
         title={project.name}
         actions={
-          <>
-            <ProjectSettingsDialog projectId={project.id} projectName={project.name} initial={{ statuses: projectCatalog, usage: projectUsage, approval: settings, people, canEdit: manage }} />
-            {manage ? (
-              <>
-                {capture && active ? (
-                  <Button asChild variant="outline">
-                    <Link href={`/capture?project=${project.id}`}>
-                      <AudioLines aria-hidden />
-                      From a meeting
-                    </Link>
-                  </Button>
-                ) : null}
-                <ProjectDialog project={{ id: project.id, name: project.name, description: project.description, ownerId: project.owner?.id ?? null, targetDate: project.targetDate }} people={people} viewerId={viewer.userId} />
-                {active ? <CodeRedControls project={{ id: project.id, name: project.name, mode: project.codeRedMode, note: project.codeRedNote }} /> : null}
-                <ProjectStatusActions projectId={project.id} status={project.status} />
-              </>
-            ) : null}
-          </>
+          manage ? (
+            <>
+              {capture && active ? (
+                <Button asChild variant="outline">
+                  <Link href={`/capture?project=${project.id}`}>
+                    <AudioLines aria-hidden />
+                    From a meeting
+                  </Link>
+                </Button>
+              ) : null}
+              <ProjectDialog project={{ id: project.id, name: project.name, description: project.description, ownerId: project.owner?.id ?? null, targetDate: project.targetDate }} people={people} viewerId={viewer.userId} />
+              {active ? <CodeRedControls project={{ id: project.id, name: project.name, mode: project.codeRedMode, note: project.codeRedNote }} /> : null}
+              {settings ? <ApprovalSettingsDialog scope={{ projectId: project.id }} settings={settings} people={people} what="this project" /> : null}
+              <ProjectStatusActions projectId={project.id} status={project.status} />
+            </>
+          ) : null
         }
         meta={
           <>
@@ -94,7 +88,7 @@ export default async function ProjectPage(props: PageProps<"/projects/[id]">) {
           </>
         }
       />
-      {manage ? <div className="mb-6"><WorkflowPolicySection orgId={viewer.orgId} kind="project" id={project.id} /></div> : null}
+      {manage ? <WorkflowPolicySection orgId={viewer.orgId} kind="project" id={project.id} /> : null}
       {active && canCreateTask(viewer) ? <QuickAddTask today={today} defaults={{ projectId: project.id }} /> : null}
       <div className="grid gap-8">
         <div className="grid gap-3">
@@ -143,7 +137,7 @@ export default async function ProjectPage(props: PageProps<"/projects/[id]">) {
           )}
         </section>
         <SelectionProvider enabled={!isStakeholder(viewer)} canDelete={isLeader(viewer)}>
-          <PlanningTasks items={tasks} today={today} statuses={catalogOf(viewer.catalogs, id)} groupByStatus readOnly={isStakeholder(viewer)} empty={active ? "No tasks in this project yet. Add the first one above." : "No tasks in this project."} />
+          <PlanningTasks items={tasks} today={today} statuses={viewer.statuses} groupByStatus readOnly={isStakeholder(viewer)} empty={active ? "No tasks in this project yet. Add the first one above." : "No tasks in this project."} />
         </SelectionProvider>
       </div>
     </div>

@@ -65,7 +65,7 @@ export default async function MyWorkPage(props: PageProps<"/my-work">) {
             total={groups.codeRed.length}
             today={today}
           />
-          <TaggedCommentsSection items={mentions} today={today} timeZone={viewer.timezone} catalogs={viewer.catalogs} />
+          <TaggedCommentsSection items={mentions} today={today} timeZone={viewer.timezone} statuses={viewer.statuses} />
           <TaskSection
             title="Needs attention"
             description="Overdue, due soon, blocked, sent back, or waiting for your approval."

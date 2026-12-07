@@ -7,7 +7,7 @@ import { NoWorkspaceHome } from "@/components/home/no-workspace-home";
 import { TabSwitchFallback } from "@/components/home/tab-switch-fallback";
 import { ProjectsView } from "@/components/projects/projects-view";
 import { TasksView } from "@/components/tasks/tasks-view";
-import { DEFAULT_TIMEZONE, HOME_TABS_COOKIE, TASK_SORT_COOKIE } from "@/lib/constants";
+import { DEFAULT_TIMEZONE, HOME_TABS_COOKIE } from "@/lib/constants";
 import { listInvitationsForEmail } from "@/lib/dal/invitations";
 import { decodeTabConfig, landingTab, parseTabParam, tabsForRole } from "@/lib/home-tabs";
 import { readHomeTabConfig } from "@/lib/home-tabs-server";
@@ -55,13 +55,13 @@ export default async function HomePage(props: PageProps<"/home">) {
   }
   return (
     <Suspense key={requested ?? ""} fallback={<TabSwitchFallback tab={requested} order={order} query={query.toString()} />}>
-      <HomeContent raw={raw} savedSort={jar.get(TASK_SORT_COOKIE)?.value ?? ""} />
+      <HomeContent raw={raw} />
     </Suspense>
   );
 }
 
 /** The requested tab, or the landing tab when the address does not pick a valid one. */
-async function HomeContent({ raw, savedSort }: { raw: HomeSearchParams; savedSort: string }) {
+async function HomeContent({ raw }: { raw: HomeSearchParams }) {
   // Signed in first (a visitor is sent to /login); only then is the clock read, so the prerender never sees it.
   const user = await requireUser();
   const context = await getViewerContext();
@@ -92,5 +92,5 @@ async function HomeContent({ raw, savedSort }: { raw: HomeSearchParams; savedSor
   if (active === "home") return <HomeView viewer={viewer} user={user} org={org} tabsConfig={config} scope={scope} />;
   if (active === "projects") return <ProjectsView viewer={viewer} showAll={raw.all === "1"} tabsConfig={config} />;
   if (active === "draft") return <DraftView viewer={viewer} user={user} tabsConfig={config} scope={scope} draftId={typeof raw.draft === "string" ? raw.draft.slice(0, 64) : ""} />;
-  return <TasksView viewer={viewer} filters={parseFilters(raw, scope?.id ?? "", savedSort)} view={active} tabsConfig={config} scope={scope} />;
+  return <TasksView viewer={viewer} filters={parseFilters(raw, scope?.id ?? "")} view={active} tabsConfig={config} scope={scope} />;
 }

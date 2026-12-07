@@ -55,7 +55,7 @@ import { titleFromText } from "@/lib/tasks/title-from";
 import { closerDeleteMessage, closerLabel, closerRepeatMessage, closerStaysMessage } from "@/lib/tasks/closer";
 import { commentSubtaskBlockedReason, commentSubtaskParentId, commentWaitsMessage } from "@/lib/tasks/comment-tasks";
 import { parseFilters } from "@/lib/tasks/filters";
-import { catalogOf, isClosedFor, reopenTarget, requiresEditToEnter, statusDef, statusLabel, statusOf, statusToast, statusWord, type StatusCatalog, type TaskStatusDef } from "@/lib/statuses";
+import { isClosedStatusKey, reopenTarget, requiresEditToEnter, statusDef, statusLabel, statusOf, statusToast, statusWord, type StatusCatalog, type TaskStatusDef } from "@/lib/statuses";
 import { asksReason, MERGE_NEEDS_PARENT, planTransition, reasonPrompt, SUMMARY_REQUIRED, type ActivityDraft, type TransitionInput, type TransitionVia } from "@/lib/tasks/transitions";
 import { createPolicyChecklist } from "@/lib/tasks/policy-checklist";
 import { HISTORY_FILTERS, type HistoryPage, type TaskFormOptions, type TaskListItem, type TaskPage, type UpdateContext } from "@/lib/tasks/types";
@@ -147,7 +147,7 @@ function mayMove(viewer: Viewer, scope: TaskScope, from: TaskStatusDef, to: Task
 async function noticesFor(
   tx: Tx,
   viewer: Viewer,
-  task: { id: string; title: string; projectId: string | null },
+  task: { id: string; title: string },
   assignees: string[],
   activities: ActivityDraft[],
   approverId: string | null,
@@ -157,7 +157,7 @@ async function noticesFor(
   const out: Notice[] = [];
   for (const activity of activities) {
     const reason = typeof activity.note === "string" ? activity.note : null;
-    const entered = statusLabel(catalogOf(viewer.catalogs, task.projectId), typeof activity.after?.status === "string" ? activity.after.status : activity.kind);
+    const entered = statusLabel(viewer.statuses, typeof activity.after?.status === "string" ? activity.after.status : activity.kind);
     if (activity.kind === "approval_requested" && approverId) out.push({ ...base, recipients: [approverId], kind: "approval_requested", title: `Approval needed: ${task.title}` });
     if (activity.kind === "approved" && assignees.length > 0) out.push({ ...base, recipients: assignees, kind: "approval_decided", title: `Approved: ${task.title}`, body: note });
     if (activity.kind === "sent_back" && assignees.length > 0) out.push({ ...base, recipients: assignees, kind: "approval_decided", title: `Sent back: ${task.title}`, body: note });
@@ -239,7 +239,7 @@ const CHILD_CANNOT_MOVE = "A sub-task lives where its parent lives: move the par
  */
 async function subTaskRules(tx: Tx, orgId: string, task: { id: string; status: string; parentTaskId: string | null }, to: TaskStatusDef, reason: string, catalog: StatusCatalog): Promise<{ ok: true; reason: string; parentTitle: string | null } | { ok: false; error: string }> {
   if (to.kind === "completed" && statusDef(catalog, task.status).kind !== "completed") {
-    const open = await openSubTasks(tx, orgId, task.id);
+    const open = await openSubTasks(tx, orgId, task.id, catalog);
     if (open > 0) return { ok: false, error: subTasksMessage(open) };
   }
   if (to.kind === "merged") {
@@ -303,11 +303,11 @@ async function attachUnder(tx: Tx, viewer: Viewer, child: Locked, parent: Locked
   // A sub-task goes where its parent goes, so it leaves a group of its own (2026-11-11 log).
   await leaveGroup(tx, { orgId: viewer.orgId, actorId: viewer.userId }, child.task, now, { note: "It became a sub-task, which goes where its parent goes." });
   await tx.update(tasks).set({ parentTaskId: parent.task.id, projectId: parent.task.projectId, goalId: parent.task.goalId, updatedAt: now }).where(eq(tasks.id, child.task.id));
-  if (!isClosedFor(viewer.catalogs, child.task)) await materializePolicies(tx, viewer.orgId, child.task.id, viewer.userId, now);
+  if (!isClosedStatusKey(viewer.statuses, child.task.status)) await materializePolicies(tx, viewer.orgId, child.task.id, viewer.userId, now);
   await tx.update(tasks).set({ updatedAt: now }).where(eq(tasks.id, parent.task.id));
   await recordActivity(tx, { orgId: viewer.orgId, taskId: child.task.id, actorId: viewer.userId }, [{ kind: "attached", before: { parentId: child.task.parentTaskId }, after: { parentId: parent.task.id, parentTitle: parent.task.title } }], now);
   await recordOnParent(tx, viewer, parent.task.id, "attached", child.task, now);
-  if (parent.task.goalId !== null && parent.task.goalId !== child.task.goalId && !isClosedFor(viewer.catalogs, child.task)) await reopenGoalForNewWork(tx, viewer, parent.task.goalId, now);
+  if (parent.task.goalId !== null && parent.task.goalId !== child.task.goalId && !isClosedStatusKey(viewer.statuses, child.task.status)) await reopenGoalForNewWork(tx, viewer, parent.task.goalId, now);
 }
 
 const attachSchema = z.object({ taskId: id, parentId: id });
@@ -318,7 +318,7 @@ export async function attachTask(input: z.input<typeof attachSchema>): Promise<A
     const viewer = await requireViewer();
     const now = new Date();
     const title = await db.transaction(async (tx) => {
-      const [child, parent] = await Promise.all([lockTask(tx, viewer.orgId, data.taskId), lockTask(tx, viewer.orgId, data.parentId)]);
+      const [child, parent] = await Promise.all([lockTask(tx, viewer.orgId, data.taskId, viewer.statuses), lockTask(tx, viewer.orgId, data.parentId, viewer.statuses)]);
       // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
       await assertNotEditLocked(tx, viewer, data.taskId);
       if (child === null || parent === null) throw new GuardError("not_found");
@@ -340,7 +340,7 @@ export async function detachTask(input: z.input<typeof detachSchema>): Promise<A
     const now = new Date();
     const notices: Notice[] = [];
     const { reopened, linked } = await db.transaction(async (tx) => {
-      const locked = await lockTask(tx, viewer.orgId, data.taskId);
+      const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
       // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
       await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");
@@ -353,13 +353,13 @@ export async function detachTask(input: z.input<typeof detachSchema>): Promise<A
         if (source?.taskId === task.parentTaskId) throw new GuardError("conflict", "A comment sub-task must stay under its source task.");
       }
       const [parent] = await tx.select({ title: tasks.title }).from(tasks).where(eq(tasks.id, task.parentTaskId));
-      const reopen = statusDef(catalogOf(viewer.catalogs, task.projectId), task.status).kind === "merged";
-      const reopenedTo = reopenTarget(catalogOf(viewer.catalogs, task.projectId));
+      const reopen = statusDef(viewer.statuses, task.status).kind === "merged";
+      const reopenedTo = reopenTarget(viewer.statuses);
       await tx
         .update(tasks)
         .set({ parentTaskId: null, ...(reopen ? { status: reopenedTo, rejectionReason: null, closedAt: null, dueDateAtClose: null } : {}), updatedAt: now })
         .where(eq(tasks.id, task.id));
-      if (!isClosedFor(viewer.catalogs, task) || reopen) await materializePolicies(tx, viewer.orgId, task.id, viewer.userId, now);
+      if (!isClosedStatusKey(viewer.statuses, task.status) || reopen) await materializePolicies(tx, viewer.orgId, task.id, viewer.userId, now);
       const drafts: ActivityDraft[] = [{ kind: "detached", before: { parentId: task.parentTaskId, parentTitle: parent?.title ?? null }, after: { parentId: null } }];
       if (reopen) drafts.push({ kind: "reopened", before: { status: task.status }, after: { status: reopenedTo }, note: "Detached, so it is a task of its own again." });
       await recordActivity(tx, { orgId: viewer.orgId, taskId: task.id, actorId: viewer.userId }, drafts, now);
@@ -426,7 +426,7 @@ export async function createTask(input: z.input<typeof createSchema>): Promise<A
       const assignment = await validateAssignment(tx, viewer.orgId, data.assigneeIds);
       // Made from a comment: a comment of this workspace, on a task the viewer may read, still open. Both are locked
       // (the task first), so the comment cannot be resolved by hand between this check and the commit.
-      const source = data.sourceCommentId ? await lockSourceComment(tx, viewer.orgId, data.sourceCommentId) : null;
+      const source = data.sourceCommentId ? await lockSourceComment(tx, viewer.orgId, data.sourceCommentId, viewer.statuses) : null;
       if (data.sourceCommentId && (source === null || !canReadTask(viewer, source.commented.scope))) throw new GuardError("not_found", "That comment doesn't exist any more, or you can't see it.");
       if (source !== null && source.comment.resolvedAt !== null) throw new GuardError("conflict", "That comment is already resolved. Reopen it first to make a task from it.");
       // Derive the parent server-side from the locked source comment, even when older clients omit parentId.
@@ -437,7 +437,7 @@ export async function createTask(input: z.input<typeof createSchema>): Promise<A
           editable: canEditTask(viewer, source.commented.scope) && canUpdateProgress(viewer, source.commented.scope),
           live: isLive(source.commented.task),
           nested: source.commented.task.parentTaskId !== null,
-          closed: isClosedFor(viewer.catalogs, source.commented.task),
+          closed: isClosedStatusKey(viewer.statuses, source.commented.task.status),
           locked: false,
           frozen: codeRedFrozen(source.commented.task, viewer),
         });
@@ -446,7 +446,7 @@ export async function createTask(input: z.input<typeof createSchema>): Promise<A
         if (data.recurrence !== null) throw new GuardError("conflict", "Comment sub-tasks cannot repeat independently of their source comment.");
       }
       // Reuse the already locked source parent; the same placement is mandatory.
-      const parent = source?.commented ?? (parentId ? await lockTask(tx, viewer.orgId, parentId) : null);
+      const parent = source?.commented ?? (parentId ? await lockTask(tx, viewer.orgId, parentId, viewer.statuses) : null);
       if (parentId && parent === null) throw new GuardError("not_found", "That parent task does not exist, or you cannot see it.");
       if (parent !== null) {
         if (!canEditTask(viewer, parent.scope)) throw new GuardError("forbidden", "You need to be able to edit a task to add sub-tasks to it.");
@@ -530,7 +530,7 @@ export async function setAssignees(input: z.input<typeof assignSchema>): Promise
     const now = new Date();
     const notices: Notice[] = [];
     const changed = await db.transaction(async (tx) => {
-      const locked = await lockTask(tx, viewer.orgId, data.taskId);
+      const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
       // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
       await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");
@@ -588,7 +588,7 @@ export async function editTask(input: z.input<typeof editSchema>): Promise<Actio
     const now = new Date();
     const notices: Notice[] = [];
     const changed = await db.transaction(async (tx) => {
-      const locked = await lockTask(tx, viewer.orgId, data.taskId);
+      const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
       // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
       await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");
@@ -657,7 +657,7 @@ export async function editTask(input: z.input<typeof editSchema>): Promise<Actio
       // makes it its maker's local task (or a proposal) again instead of letting it skip the queue.
       const reopened = moved.goalId !== null && moved.goalId !== task.goalId && isLive(task) ? await reopenGoalForNewWork(tx, viewer, moved.goalId, now) : null;
       const regate = await regateMovedTask(tx, viewer, task, moved, now);
-      if (!isClosedFor(viewer.catalogs, task)) await materializePolicies(tx, viewer.orgId, task.id, viewer.userId, now);
+      if (!isClosedStatusKey(viewer.statuses, task.status)) await materializePolicies(tx, viewer.orgId, task.id, viewer.userId, now);
       if (regate !== null) notices.push(...regate.notices);
       const [maker] = regate !== null && regate.makerId !== viewer.userId ? await tx.select({ name: users.name }).from(users).where(eq(users.id, regate.makerId)) : [];
       return { reopened, regate, makerName: maker?.name ?? null };
@@ -694,30 +694,26 @@ export async function changeStatus(input: z.input<typeof statusSchema>): Promise
     if (overCap !== null) return fail("Check the fields below.", overCap);
     const now = new Date();
     const notices: Notice[] = [];
-    let taskProjectId: string | null = null;
     const outcome = await db.transaction(async (tx): Promise<{ error: string } | { nextDue: string | null; goal: GoalOutcome | null; linked: LinkedOutcome } | null> => {
-      const locked = await lockTask(tx, viewer.orgId, data.taskId);
+      const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
       // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
       await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");
       const { task, assignment, scope } = locked;
-      taskProjectId = task.projectId;
-      const toDef = statusDef(catalogOf(viewer.catalogs, task.projectId), data.status);
+      const toDef = statusDef(viewer.statuses, data.status);
       // Completing a task that waits for approval is approving it, whichever control asked.
-      const via: TransitionVia = data.via === "status" && statusDef(catalogOf(viewer.catalogs, task.projectId), task.status).kind === "awaiting_approval" && toDef.kind === "completed" ? "approve" : data.via;
-      if (!mayMove(viewer, scope, statusDef(catalogOf(viewer.catalogs, task.projectId), task.status), toDef, via)) throw new GuardError("forbidden");
+      const via: TransitionVia = data.via === "status" && statusDef(viewer.statuses, task.status).kind === "awaiting_approval" && toDef.kind === "completed" ? "approve" : data.via;
+      if (!mayMove(viewer, scope, statusDef(viewer.statuses, task.status), toDef, via)) throw new GuardError("forbidden");
       assertCodeRedThawed(viewer, task);
       if (toDef.kind === "awaiting_approval" && data.approverId) {
         if (scope.hasWorkflowPolicy && scope.assigneeIds.includes(data.approverId)) throw new GuardError("forbidden", "Choose an independent reviewer.");
         await requireWorker(tx, viewer.orgId, data.approverId, "The approver must be a member of this workspace.");
       }
-      const rules = await subTaskRules(tx, viewer.orgId, task, toDef, data.reason, catalogOf(viewer.catalogs, task.projectId));
+      const rules = await subTaskRules(tx, viewer.orgId, task, toDef, data.reason, viewer.statuses);
       if (!rules.ok) return { error: rules.error };
       const transition: TransitionInput = { reason: rules.reason, blockedBy: data.blockedBy, approverId: data.approverId || null, summary: data.summary, note: data.note };
-      const plan = planTransition(task, data.status, transition, now, catalogOf(viewer.catalogs, task.projectId), via);
+      const plan = planTransition(task, data.status, transition, now, viewer.statuses, via);
       if (!plan.ok) return { error: plan.error };
-      // Approving names the person who did it as the task's approver, whoever it was sent to (2026-12-06).
-      if (via === "approve") plan.patch.approverId = viewer.userId;
       if (plan.activities.length === 0) return null;
       plan.activities = stampMerge(plan.activities, task, rules.parentTitle);
       // The goal's closer waits for the other tasks and achieves the goal when completed; reopening a task under an
@@ -747,7 +743,7 @@ export async function changeStatus(input: z.input<typeof statusSchema>): Promise
     const achieved = describeGoalOutcome(outcome?.goal ?? null, today, formatDay) + describeLinked(outcome?.linked ?? null);
     if (data.via === "approve") return ok(undefined, withNextDue("Approved.", nextDue, today) + achieved);
     if (data.via === "send_back") return ok(undefined, "Sent back.");
-    return ok(undefined, withNextDue(statusToast(statusDef(catalogOf(viewer.catalogs, taskProjectId), data.status)), nextDue, today) + achieved);
+    return ok(undefined, withNextDue(statusToast(statusDef(viewer.statuses, data.status)), nextDue, today) + achieved);
   });
 }
 
@@ -795,13 +791,12 @@ function progressFieldErrors(statuses: StatusCatalog, data: z.infer<typeof progr
 export async function updateProgress(input: z.input<typeof progressSchema>): Promise<ActionResult> {
   return runAction("tasks.progress", progressSchema, input, async (data) => {
     const viewer = await requireViewer();
-    const [taskRow] = await db.select({ projectId: tasks.projectId }).from(tasks).where(and(eq(tasks.id, data.taskId), eq(tasks.orgId, viewer.orgId))).limit(1);
-    const fieldErrors = { ...progressFieldErrors(catalogOf(viewer.catalogs, taskRow?.projectId), data), ...evidenceCapError(viewer, data.evidence.length) };
+    const fieldErrors = { ...progressFieldErrors(viewer.statuses, data), ...evidenceCapError(viewer, data.evidence.length) };
     if (Object.keys(fieldErrors).length > 0) return fail("Check the fields below.", fieldErrors);
     const now = new Date();
     const notices: Notice[] = [];
     const outcome = await db.transaction(async (tx): Promise<{ error: string } | { nextDue: string | null; goal: GoalOutcome | null; linked: LinkedOutcome | null }> => {
-      const locked = await lockTask(tx, viewer.orgId, data.taskId);
+      const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
       // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
       await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");
@@ -820,8 +815,8 @@ export async function updateProgress(input: z.input<typeof progressSchema>): Pro
       let patch: Record<string, unknown> = {};
       let goal: GoalOutcome | null = null;
       if (target !== null) {
-        const currentDef = statusDef(catalogOf(viewer.catalogs, task.projectId), task.status);
-        const toDef = statusDef(catalogOf(viewer.catalogs, task.projectId), target);
+        const currentDef = statusDef(viewer.statuses, task.status);
+        const toDef = statusDef(viewer.statuses, target);
         const via: TransitionVia = currentDef.kind === "awaiting_approval" && toDef.kind === "completed" ? "approve" : "status";
         if (!mayMove(viewer, scope, currentDef, toDef, via)) {
           throw new GuardError("forbidden", requiresEditToEnter(toDef) ? `Only people who may edit this task can mark it ${statusWord(toDef)}.` : "Only the approver can complete a task that is waiting for approval.");
@@ -830,18 +825,16 @@ export async function updateProgress(input: z.input<typeof progressSchema>): Pro
           if (scope.hasWorkflowPolicy && after.includes(data.approverId)) throw new GuardError("forbidden", "Choose an independent reviewer.");
           await requireWorker(tx, viewer.orgId, data.approverId, "The approver must be a member of this workspace.");
         }
-        const rules = await subTaskRules(tx, viewer.orgId, task, toDef, data.reason, catalogOf(viewer.catalogs, task.projectId));
+        const rules = await subTaskRules(tx, viewer.orgId, task, toDef, data.reason, viewer.statuses);
         if (!rules.ok) return { error: rules.error };
-        const plan = planTransition(task, target, { reason: rules.reason, blockedBy: data.blockedBy, approverId: data.approverId || null, summary: data.summary }, now, catalogOf(viewer.catalogs, task.projectId), via);
+        const plan = planTransition(task, target, { reason: rules.reason, blockedBy: data.blockedBy, approverId: data.approverId || null, summary: data.summary }, now, viewer.statuses, via);
         if (!plan.ok) return { error: plan.error };
-        // Approving names the person who did it as the task's approver, whoever it was sent to (2026-12-06).
-        if (via === "approve") plan.patch.approverId = viewer.userId;
         goal = await applyGoalRules(tx, viewer, task, target, now);
         if (goal?.achieved) notices.push(...goalAchievedNotice(viewer, goal.goal, goal.notify));
         patch = plan.patch;
         if (plan.patch.policyChecklist) await syncPolicyChildren(tx, viewer.orgId, task.id, plan.patch.policyChecklist, viewer.userId, now);
         drafts.push(...stampMerge(plan.activities, task, rules.parentTitle));
-      } else if (statusDef(catalogOf(viewer.catalogs, task.projectId), task.status).kind === "blocked" && statusDef(catalogOf(viewer.catalogs, task.projectId), data.status === "" ? task.status : data.status).kind === "blocked" && (data.reason !== task.blockedReason || (data.blockedBy || null) !== task.blockedBy)) {
+      } else if (statusDef(viewer.statuses, task.status).kind === "blocked" && statusDef(viewer.statuses, data.status === "" ? task.status : data.status).kind === "blocked" && (data.reason !== task.blockedReason || (data.blockedBy || null) !== task.blockedBy)) {
         // Still blocked, with the reason brought up to date.
         patch = { blockedReason: data.reason, blockedBy: data.blockedBy || null };
       }
@@ -871,7 +864,7 @@ export async function updateProgress(input: z.input<typeof progressSchema>): Pro
         kind: "progress",
         body: data.progress,
         nextAction: data.nextAction || null,
-        blocker: statusDef(catalogOf(viewer.catalogs, task.projectId), data.status === "" ? task.status : data.status).kind === "blocked" ? data.reason : null,
+        blocker: statusDef(viewer.statuses, data.status === "" ? task.status : data.status).kind === "blocked" ? data.reason : null,
         createdAt: now,
       });
       await tx
@@ -880,7 +873,7 @@ export async function updateProgress(input: z.input<typeof progressSchema>): Pro
         .where(eq(tasks.id, task.id));
       if (patch.policyChecklist) await materializePolicies(tx, viewer.orgId, task.id, viewer.userId, now);
       await recordActivity(tx, { orgId: viewer.orgId, taskId: task.id, actorId: viewer.userId }, drafts, now);
-      const nextDue = target !== null && statusDef(catalogOf(viewer.catalogs, task.projectId), target).kind === "completed" ? await spawnNextOccurrence(tx, viewer, task, after, now) : null;
+      const nextDue = target !== null && statusDef(viewer.statuses, target).kind === "completed" ? await spawnNextOccurrence(tx, viewer, task, after, now) : null;
       // The comment it was made from (lib/dal/comment-tasks.ts).
       const linked = target !== null ? await syncLinkedWork(tx, viewer, task, target, now) : null;
       if (linked !== null) notices.push(...linked.notices);
@@ -905,14 +898,14 @@ export async function setPolicyChecklistItem(input: z.input<typeof policyCheckSc
     const viewer = await requireViewer();
     const now = new Date();
     await db.transaction(async (tx) => {
-      const locked = await lockTask(tx, viewer.orgId, data.taskId);
+      const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
       // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
       await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");
       const { task, scope } = locked;
       if (!canUpdateProgress(viewer, scope) || (!scope.assigneeIds.includes(viewer.userId) && !canEditTask(viewer, scope))) throw new GuardError("forbidden");
       assertCodeRedThawed(viewer, task);
-      const policyDef = statusDef(catalogOf(viewer.catalogs, task.projectId), task.status);
+      const policyDef = statusDef(viewer.statuses, task.status);
       if (policyDef.closed || policyDef.kind === "awaiting_approval") {
         throw new GuardError("conflict", "Policy checks are locked while this task is awaiting approval or closed.");
       }
@@ -951,7 +944,7 @@ export async function addComment(input: z.input<typeof commentSchema>): Promise<
     const viewer = await requireViewer();
     const now = new Date();
     const notices = await db.transaction(async (tx) => {
-      const locked = await lockTask(tx, viewer.orgId, data.taskId);
+      const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
       if (locked === null) throw new GuardError("not_found");
       const { task, assignment, scope } = locked;
       if (!canUpdateProgress(viewer, scope)) throw new GuardError("forbidden");
@@ -997,7 +990,7 @@ export async function setCommentResolved(input: z.input<typeof resolveSchema>): 
     const now = new Date();
     const notices: Notice[] = [];
     const changed = await db.transaction(async (tx) => {
-      const locked = await lockTask(tx, viewer.orgId, data.taskId);
+      const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
       if (locked === null) throw new GuardError("not_found");
       if (!canResolveComment(viewer, locked.scope)) throw new GuardError("forbidden");
       const comment = await lockComment(tx, locked.task.id, data.commentId);
@@ -1005,7 +998,7 @@ export async function setCommentResolved(input: z.input<typeof resolveSchema>): 
       if ((comment.resolvedAt !== null) === data.resolved) return false;
       // A comment with an open task made from it waits for that task (2026-11-11 log): it resolves itself when the task is closed.
       if (data.resolved) {
-        const waitingFor = await openTasksFromComment(tx, viewer.orgId, comment.id);
+        const waitingFor = await openTasksFromComment(tx, viewer.orgId, comment.id, viewer.statuses);
         if (waitingFor.length > 0) throw new GuardError("conflict", commentWaitsMessage(waitingFor.map((each) => each.title)));
       }
       await tx
@@ -1049,7 +1042,7 @@ export async function addLink(input: z.input<typeof linkSchema>): Promise<Action
     if (overCap !== null) return fail("Check the fields below.", { links: overCap.evidence });
     const now = new Date();
     await db.transaction(async (tx) => {
-      const locked = await lockTask(tx, viewer.orgId, data.taskId);
+      const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
       // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
       await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");
@@ -1073,7 +1066,7 @@ export async function removeLink(input: z.input<typeof removeLinkSchema>): Promi
     const viewer = await requireViewer();
     const now = new Date();
     await db.transaction(async (tx) => {
-      const locked = await lockTask(tx, viewer.orgId, data.taskId);
+      const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
       // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
       await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");
@@ -1108,7 +1101,7 @@ export async function setTaskCodeRed(input: z.input<typeof codeRedFlagSchema>): 
     const viewer = await requireViewer();
     const now = new Date();
     const changed = await db.transaction(async (tx) => {
-      const locked = await lockTask(tx, viewer.orgId, data.taskId);
+      const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
       if (locked === null) throw new GuardError("not_found");
       if (!canManagePlanning(viewer)) throw new GuardError("forbidden", "Only leaders and admins flag code-red tasks.");
       await assertNotEditLocked(tx, viewer, data.taskId);
@@ -1210,7 +1203,7 @@ export async function getUpdateContext(input: { taskId: string }): Promise<Actio
       },
       people,
       defaultApprover: defaultApproverFor(people, task.approverId, task.assigneeIds),
-      statuses: catalogOf(viewer.catalogs, task.projectId),
+      statuses: viewer.statuses,
       evidenceLimit: limitOf(viewer.limits, "evidenceLinks"),
       frozen: codeRedFrozen(task, viewer),
       abilities: {
@@ -1233,7 +1226,7 @@ export async function deleteTask(input: z.input<typeof deleteSchema>): Promise<A
   return runAction("tasks.delete", deleteSchema, input, async (data) => {
     const viewer = await requireViewer();
     const was = await db.transaction(async (tx) => {
-      const locked = await lockTask(tx, viewer.orgId, data.taskId);
+      const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
       // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
       await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");
@@ -1273,7 +1266,7 @@ async function runBulk(viewer: Viewer, taskIds: string[], each: (tx: Tx, locked:
     try {
       notices.push(
         ...(await db.transaction(async (tx) => {
-          const locked = await lockTask(tx, viewer.orgId, taskId);
+          const locked = await lockTask(tx, viewer.orgId, taskId, viewer.statuses);
           // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
           await assertNotEditLocked(tx, viewer, taskId);
           if (locked === null) throw new GuardError("not_found", "That task doesn't exist, or you can't see it.");
@@ -1314,20 +1307,18 @@ export async function bulkChangeStatus(input: z.input<typeof bulkStatusSchema>):
     const viewer = await requireViewer();
     const now = new Date();
     const { outcome, notices } = await runBulk(viewer, data.taskIds, async (tx, { task, assignment, scope }) => {
-      const toDef = statusDef(catalogOf(viewer.catalogs, task.projectId), data.status);
-      const via: TransitionVia = statusDef(catalogOf(viewer.catalogs, task.projectId), task.status).kind === "awaiting_approval" && toDef.kind === "completed" ? "approve" : "status";
-      if (!mayMove(viewer, scope, statusDef(catalogOf(viewer.catalogs, task.projectId), task.status), toDef, via)) throw new GuardError("forbidden", "you can't change its status");
+      const toDef = statusDef(viewer.statuses, data.status);
+      const via: TransitionVia = statusDef(viewer.statuses, task.status).kind === "awaiting_approval" && toDef.kind === "completed" ? "approve" : "status";
+      if (!mayMove(viewer, scope, statusDef(viewer.statuses, task.status), toDef, via)) throw new GuardError("forbidden", "you can't change its status");
       assertCodeRedThawed(viewer, task);
       if (toDef.kind === "awaiting_approval" && data.approverId) {
         if (scope.hasWorkflowPolicy && scope.assigneeIds.includes(data.approverId)) throw new GuardError("forbidden", "Choose an independent reviewer.");
         await requireWorker(tx, viewer.orgId, data.approverId, "The approver must be a member of this workspace.");
       }
-      const rules = await subTaskRules(tx, viewer.orgId, task, toDef, data.reason, catalogOf(viewer.catalogs, task.projectId));
+      const rules = await subTaskRules(tx, viewer.orgId, task, toDef, data.reason, viewer.statuses);
       if (!rules.ok) throw new GuardError("conflict", rules.error);
-      const plan = planTransition(task, data.status, { reason: rules.reason, blockedBy: data.blockedBy, approverId: data.approverId || null, summary: data.summary }, now, catalogOf(viewer.catalogs, task.projectId), via);
+      const plan = planTransition(task, data.status, { reason: rules.reason, blockedBy: data.blockedBy, approverId: data.approverId || null, summary: data.summary }, now, viewer.statuses, via);
       if (!plan.ok) throw new GuardError("conflict", plan.error);
-      // Approving names the person who did it as the task's approver, whoever it was sent to (2026-12-06).
-      if (via === "approve") plan.patch.approverId = viewer.userId;
       if (plan.activities.length === 0) return [];
       const goal = await applyGoalRules(tx, viewer, task, data.status, now);
       await tx.update(tasks).set({ ...plan.patch, updatedAt: now }).where(eq(tasks.id, task.id));
@@ -1403,7 +1394,7 @@ export async function bulkMove(input: z.input<typeof bulkMoveSchema>): Promise<A
       // The same two rules as a single move (editTask): an achieved goal there is active again; sign-off there re-gates it.
       if (placement.goalId !== null && placement.goalId !== task.goalId && isLive(task)) await reopenGoalForNewWork(tx, viewer, placement.goalId, now);
       const regate = await regateMovedTask(tx, viewer, task, placement, now);
-      if (!isClosedFor(viewer.catalogs, task)) await materializePolicies(tx, viewer.orgId, task.id, viewer.userId, now);
+      if (!isClosedStatusKey(viewer.statuses, task.status)) await materializePolicies(tx, viewer.orgId, task.id, viewer.userId, now);
       if (regate?.became === "local") localAgain += 1;
       return regate?.notices ?? [];
     });
@@ -1430,7 +1421,7 @@ export async function bulkAttach(input: z.input<typeof bulkAttachSchema>): Promi
       viewer,
       data.taskIds.filter((taskId) => taskId !== data.parentId),
       async (tx, child) => {
-        const parent = await lockTask(tx, viewer.orgId, data.parentId);
+        const parent = await lockTask(tx, viewer.orgId, data.parentId, viewer.statuses);
         if (parent === null) throw new GuardError("not_found", "the parent task was not found");
         await attachUnder(tx, viewer, child, parent, now);
         return [];

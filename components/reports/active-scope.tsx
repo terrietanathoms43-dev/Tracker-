@@ -3,7 +3,7 @@ import { Panel, PanelEmpty } from "@/components/dashboard/panel";
 import { CsvLink } from "@/components/reports/report-controls";
 import { TaskGroupBlock } from "@/components/tasks/task-group";
 import { TaskRow } from "@/components/tasks/task-row";
-import { closedStatusNames, isClosedWithoutCompletion, statusDefFor, type StatusCatalogs } from "@/lib/statuses";
+import { closedStatusNames, isClosedWithoutCompletion, statusDef, type StatusCatalog } from "@/lib/statuses";
 import type { ReportTask } from "@/lib/reports/data";
 import type { ReportProject } from "@/lib/reports/params";
 import { addedInCycle, type ActiveScope } from "@/lib/reports/scope";
@@ -31,8 +31,8 @@ function Tile({ label, value, note, problem = false }: { label: string; value: n
 }
 
 /** One line of detail: the blocker, why it was closed without completing, or the completion summary (the next action is on the row already). */
-function detailOf(catalogs: StatusCatalogs, task: ReportTask): string | null {
-  const status = statusDefFor(catalogs, { projectId: task.project?.id, status: task.status });
+function detailOf(statuses: StatusCatalog, task: ReportTask): string | null {
+  const status = statusDef(statuses, task.status);
   if (status.kind === "completed" || status.kind === "merged") return task.completionSummary;
   if (status.kind === "blocked") return [task.blockedReason ?? status.label, task.blockedBy ? `Waiting on ${task.blockedBy}` : null].filter((part) => part !== null).join(" · ");
   if (isClosedWithoutCompletion(status)) return task.rejectionReason ? `${status.label}: ${task.rejectionReason}` : null;
@@ -40,15 +40,15 @@ function detailOf(catalogs: StatusCatalogs, task: ReportTask): string | null {
 }
 
 /** The report's own words on a row: where it sits, then the detail. */
-function Note({ catalogs, task }: { catalogs: StatusCatalogs; task: ReportTask }) {
+function Note({ statuses, task }: { statuses: StatusCatalog; task: ReportTask }) {
   const place = task.project ? (task.goalTitle ? `${task.project.name} · ${task.goalTitle}` : task.project.name) : "No project";
-  const detail = detailOf(catalogs, task);
+  const detail = detailOf(statuses, task);
   return (
     <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
       <span className="truncate" data-scope-place>
         {place}
       </span>
-      {detail ? <span className={cn("min-w-0", statusDefFor(catalogs, { projectId: task.project?.id, status: task.status }).kind === "blocked" ? "text-status-red-fg" : undefined)}>{detail}</span> : null}
+      {detail ? <span className={cn("min-w-0", statusDef(statuses, task.status).kind === "blocked" ? "text-status-red-fg" : undefined)}>{detail}</span> : null}
     </span>
   );
 }
@@ -58,11 +58,11 @@ export function ActiveScopeView({
   items,
   today,
   project,
-  catalogs,
+  statuses,
   readOnly = false,
 }: {
   active: ActiveScope;
-  catalogs: StatusCatalogs;
+  statuses: StatusCatalog;
   /** The standard list row for every task in scope, by id (lib/reports/build.ts). */
   items: Map<string, TaskListItem>;
   today: string;
@@ -95,7 +95,7 @@ export function ActiveScopeView({
               </span>
             ) : null
           }
-          note={<Note catalogs={catalogs} task={task} />}
+          note={<Note statuses={statuses} task={task} />}
           trailing={
             closed && closedLabel !== undefined && task.closedDay ? (
               <span className="relative hidden shrink-0 text-[13px] whitespace-nowrap text-muted-foreground sm:inline" data-scope-closed>
@@ -126,7 +126,7 @@ export function ActiveScopeView({
     <>
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
         <p className="max-w-3xl text-sm text-muted-foreground" data-scope-intro>
-          Every task still open, plus everything closed on or after <strong className="font-medium text-foreground">{since}</strong> ({closedStatusNames(catalogs.default)}): the work this
+          Every task still open, plus everything closed on or after <strong className="font-medium text-foreground">{since}</strong> ({closedStatusNames(statuses)}): the work this
           report cycle was to get through. For a daily read choose Daily above; to start from the day of the last report, choose Custom and set Since to that day.
         </p>
         <CsvLink range={active.range} table="scope" project={project} label="Active scope" />
@@ -156,7 +156,7 @@ export function ActiveScopeView({
         </div>
       ) : (
         active.groups.map((group) => {
-          const closed = group.kind === "completed" || group.kind === "merged" || group.kind === "closed";
+          const closed = statusDef(statuses, group.status).closed;
           return (
             <div key={group.status} id={`scope-${group.status}`} data-scope-group={group.status} data-count={group.tasks.length} className="min-w-0 scroll-mt-20">
               <Panel title={closed ? `${group.label} since ${since}` : group.label} count={group.tasks.length}>

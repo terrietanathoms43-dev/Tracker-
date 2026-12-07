@@ -1,6 +1,6 @@
 "use server";
 
-import {and, eq, inArray, isNull, ne, sql} from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { LIMITS } from "@/lib/limits";
@@ -15,8 +15,7 @@ import { findGoal, goalsById, linkEdgesForCycleCheck, lockGoal, ownerError, subG
 import { assertNoOpenTasks, goalAchievedNotice } from "@/lib/dal/goal-achievement";
 import { syncLinkedWork } from "@/lib/dal/comment-tasks";
 import { completeGoalCloser, createGoalCloser, deleteGoalClosers, reopenGoalCloser, type ChangedCloser } from "@/lib/dal/goal-closers";
-import { taskOpenSql } from "@/lib/dal/statuses";
-import { catalogOf } from "@/lib/statuses";
+import { closedStatusKeys, type StatusCatalog } from "@/lib/statuses";
 import { findProject } from "@/lib/dal/projects";
 import { createGoalOccurrence, type NextGoal } from "@/lib/dal/recurrence";
 import { parentDeadlineProblem, subGoalDeadlineProblem } from "@/lib/goals/deadlines";
@@ -198,7 +197,7 @@ export async function updateGoal(input: z.input<typeof updateSchema>): Promise<A
               eq(tasks.orgId, viewer.orgId),
               eq(tasks.goalId, goal.id),
               eq(tasks.goalCloser, true),
-              taskOpenSql(),
+              notInArray(tasks.status, closedStatusKeys(viewer.statuses)),
               goal.targetDate === null ? isNull(tasks.dueDate) : eq(tasks.dueDate, goal.targetDate),
             ),
           )
@@ -230,7 +229,7 @@ const statusSchema = z.object({ goalId: id, status: z.enum(GOAL_STATUSES) });
  * project, owner, criteria and rule, target on the next scheduled day, with fresh copies of its tasks. Only the
  * latest occurrence makes one; a missed series is caught up when a work screen loads.
  */
-async function spawnNextGoal(tx: Tx, viewerId: string, orgId: string, goal: NonNullable<Awaited<ReturnType<typeof lockGoal>>>, today: string, now: Date): Promise<NextGoal | null> {
+async function spawnNextGoal(tx: Tx, viewerId: string, orgId: string, goal: NonNullable<Awaited<ReturnType<typeof lockGoal>>>, today: string, now: Date, statuses: StatusCatalog): Promise<NextGoal | null> {
   const rule: Recurrence | null = goal.recurrence ?? null;
   if (rule === null) return null;
   const seriesId = goal.seriesId ?? goal.id;
@@ -241,7 +240,7 @@ async function spawnNextGoal(tx: Tx, viewerId: string, orgId: string, goal: NonN
   if ((later?.n ?? 0) > 0) return null;
   const targetDate = nextAfterFinishing(rule, goal.targetDate, goal.targetDate, today);
   if (targetDate === null) return null;
-  return createGoalOccurrence(tx, viewerId, { ...goal, orgId, recurrence: rule }, targetDate, now);
+  return createGoalOccurrence(tx, viewerId, { ...goal, orgId, recurrence: rule }, targetDate, now, statuses);
 }
 
 /**
@@ -272,8 +271,8 @@ export async function setGoalStatus(input: z.input<typeof statusSchema>): Promis
       // A goal is achieved when its tasks are done (lib/dal/goal-achievement.ts): the button is a shortcut, not a way
       // round that. What it does stand in for is the goal's last step, so the closer is completed with the goal.
       if (data.status === "completed") {
-        await assertNoOpenTasks(tx, viewer.orgId, goal);
-        await sync(await completeGoalCloser(tx, viewer.userId, closerGoal, now, catalogOf(viewer.catalogs, goal.projectId)));
+        await assertNoOpenTasks(tx, viewer.orgId, goal, viewer.statuses);
+        await sync(await completeGoalCloser(tx, viewer.userId, closerGoal, now, viewer.statuses));
       }
       await tx
         .update(goals)
@@ -285,8 +284,8 @@ export async function setGoalStatus(input: z.input<typeof statusSchema>): Promis
         })
         .where(eq(goals.id, goal.id));
       // A goal that is no longer completed has its last step open again.
-      if (goal.status === "completed") await sync(await reopenGoalCloser(tx, viewer.userId, closerGoal, now, null, catalogOf(viewer.catalogs, goal.projectId)));
-      const next = data.status === "completed" ? await spawnNextGoal(tx, viewer.userId, viewer.orgId, goal, today, now) : null;
+      if (goal.status === "completed") await sync(await reopenGoalCloser(tx, viewer.userId, closerGoal, now, null, viewer.statuses));
+      const next = data.status === "completed" ? await spawnNextGoal(tx, viewer.userId, viewer.orgId, goal, today, now, viewer.statuses) : null;
       return { from: goal.status, next, achieved: data.status === "completed" ? { title: goal.title, people: [goal.ownerId, goal.createdBy] } : null };
     });
     log.info("goals.status_changed", { orgId: viewer.orgId, goalId: data.goalId, from: outcome.from, to: data.status, next: outcome.next?.id ?? null, by: viewer.userId });

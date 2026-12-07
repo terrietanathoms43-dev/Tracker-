@@ -1,9 +1,8 @@
 import "server-only";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db, type Tx } from "@/db";
-import { tasks, taskUpdates } from "@/db/schema";
+import { taskUpdates } from "@/db/schema";
 import type { Viewer } from "@/lib/permissions";
-import { catalogOf } from "@/lib/statuses";
 import { phraseHistory, type HistoryRow } from "@/lib/tasks/history";
 import type { HistoryFilter, HistoryPage } from "@/lib/tasks/types";
 
@@ -38,7 +37,7 @@ export async function listHistory(viewer: Viewer, taskId: string, cursor: string
       select u.kind::text as type, u.id, u.created_at, u.author_id as actor_id, null::text as kind, u.body, u.next_action, u.blocker,
              null::jsonb as before, null::jsonb as after, null::text as note, u.resolved_at, u.resolved_by,
              case when u.kind = 'comment' then (
-               select json_agg(json_build_object('id', lt.id, 'title', lt.title, 'status', lt.status, 'projectId', lt.project_id) order by lt.created_at)
+               select json_agg(json_build_object('id', lt.id, 'title', lt.title, 'status', lt.status) order by lt.created_at)
                from tasks lt
                where lt.source_comment_id = u.id and lt.org_id = t.org_id and (lt.proposal_status is null or lt.proposal_status = 'approved')
              ) end as linked,
@@ -70,8 +69,7 @@ export async function listHistory(viewer: Viewer, taskId: string, cursor: string
     order by h.created_at desc, h.id desc
     limit ${HISTORY_PAGE + 1}`);
   const rows = result.rows;
-  const [taskRow] = await db.select({ projectId: tasks.projectId }).from(tasks).where(eq(tasks.id, taskId));
-  const items = rows.slice(0, HISTORY_PAGE).map((row) => phraseHistory(row, viewer.timezone, now, catalogOf(viewer.catalogs, taskRow?.projectId)));
+  const items = rows.slice(0, HISTORY_PAGE).map((row) => phraseHistory(row, viewer.timezone, now, viewer.statuses));
   return { items, nextCursor: rows.length > HISTORY_PAGE ? items[items.length - 1].id : null };
 }
 

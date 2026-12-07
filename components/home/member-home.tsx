@@ -1,12 +1,7 @@
-import { ActivityTypeFilter } from "@/components/activity/activity-type-filter";
-import { OverviewActivity } from "@/components/activity/overview-activity";
-import type { ActivityType } from "@/lib/activity/types";
+import { ActivityFeed } from "@/components/dashboard/activity-feed";
 import { GoalProgressList } from "@/components/dashboard/goal-progress";
 import { Panel } from "@/components/dashboard/panel";
-import { ApprovalStaging } from "@/components/tasks/approval-staging";
-import type { ProposalListItem } from "@/lib/dal/approvals";
 import type { FeedEntry, GoalProgress } from "@/lib/dal/dashboard";
-import type { ApprovalStagingTask } from "@/lib/dal/tasks";
 import type { TaskListItem } from "@/lib/tasks/types";
 import { DividedStack } from "./divided-stack";
 import { LocalPanel } from "./local-panel";
@@ -21,9 +16,6 @@ export function MemberHome({
   local,
   goals,
   feed,
-  activityTypes,
-  staging,
-  pending,
   today,
   now,
   timeZone,
@@ -32,11 +24,7 @@ export function MemberHome({
   /** The viewer's local tasks, newest first. */
   local: TaskListItem[];
   goals: GoalProgress[];
-  feed: { preview: FeedEntry[] };
-  activityTypes: ActivityType[];
-  /** What waits for approval in scope: shown while there is any (2026-12-06). */
-  staging: ApprovalStagingTask[];
-  pending: ProposalListItem[];
+  feed: FeedEntry[];
   today: string;
   now: Date;
   timeZone: string;
@@ -44,14 +32,13 @@ export function MemberHome({
   return (
     <DividedStack>
       {local.length > 0 ? <LocalPanel tasks={local} today={today} /> : null}
-      {staging.length + pending.length > 0 ? <ApprovalStaging tasks={staging} proposals={pending} /> : null}
       <ResumePanel tasks={resume} today={today} />
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <Panel title="Goals" href="/goals" hrefLabel="All goals">
           <GoalProgressList goals={goals} today={today} empty="No active goals yet. Goals and the work under them show up here." />
         </Panel>
-        <Panel title="Recent Activity" aside={<ActivityTypeFilter value={activityTypes} />}>
-          <OverviewActivity preview={feed.preview} types={activityTypes} now={now} timeZone={timeZone} empty="Nothing of the kinds picked has happened yet." />
+        <Panel title="Recent Activity">
+          <ActivityFeed items={feed} now={now} timeZone={timeZone} empty="Nothing important has happened yet. Completions, blockers and decisions show up here." />
         </Panel>
       </div>
     </DividedStack>

@@ -1,5 +1,5 @@
 import { DUE_SOON_DAYS, type TaskPriority } from "@/lib/constants";
-import { statusDefFor, type StatusCatalogs } from "@/lib/statuses";
+import { statusDef, type StatusCatalog } from "@/lib/statuses";
 import { calendarDaysBetween } from "@/lib/time";
 import { isCodeRedLive } from "./code-red";
 import type { TaskListItem } from "./types";
@@ -57,9 +57,9 @@ export function smartCompare(today: string) {
 }
 
 /** Why a task needs the viewer now, or null when it doesn't. */
-export function attentionReason(row: MyWorkRow, viewerId: string, today: string, catalogs: StatusCatalogs): AttentionReason | null {
+export function attentionReason(row: MyWorkRow, viewerId: string, today: string, statuses: StatusCatalog): AttentionReason | null {
   const { item } = row;
-  const status = statusDefFor(catalogs, { projectId: item.project?.id, status: item.status });
+  const status = statusDef(statuses, item.status);
   if (item.proposal === "local") return null;
   if (status.kind === "awaiting_approval" && row.approverId === viewerId) return "Your approval";
   if (!row.mine || status.closed) return null;
@@ -78,14 +78,14 @@ export function attentionReason(row: MyWorkRow, viewerId: string, today: string,
 }
 
 /** Sorts the viewer's tasks into the four My Work groups; attention items carry their reason chip. */
-export function groupMyWork(rows: MyWorkRow[], viewerId: string, today: string, catalogs: StatusCatalogs): MyWorkGroups {
+export function groupMyWork(rows: MyWorkRow[], viewerId: string, today: string, statuses: StatusCatalog): MyWorkGroups {
   const sorted = [...rows].sort(smartCompare(today));
   const groups: MyWorkGroups = { local: [], codeRed: [], attention: [], continueWorking: [], waiting: [], finished: [] };
   const finished: MyWorkRow[] = [];
   for (const row of sorted) {
     const { mine } = row;
-    const status = statusDefFor(catalogs, { projectId: row.item.project?.id, status: row.item.status });
-    const reason = attentionReason(row, viewerId, today, catalogs);
+    const status = statusDef(statuses, row.item.status);
+    const reason = attentionReason(row, viewerId, today, statuses);
     // A local task is the viewer's whoever it is assigned to: only its maker ever sees it.
     if (row.item.proposal === "local") groups.local.push(row.item);
     // The critical work in a project under code red leads everything else it could have fallen under.

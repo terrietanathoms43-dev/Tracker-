@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { DM_Sans, Geist_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { SIDEBAR_INIT_SCRIPT } from "@/lib/sidebar";
-import { InstallProvider } from "@/components/pwa/install-provider";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -15,7 +14,6 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 export const metadata: Metadata = {
    title: { default: APP_NAME, template: `%s · ${APP_NAME}` },
    description: APP_TAGLINE,
-   appleWebApp: { capable: true, title: APP_NAME, statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {
@@ -40,9 +38,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
          </head>
          <body className="min-h-full">
             <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-               <InstallProvider>
-                  <TooltipProvider delayDuration={300}>{children}</TooltipProvider>
-               </InstallProvider>
+               <TooltipProvider delayDuration={300}>{children}</TooltipProvider>
                <Toaster position="bottom-right" />
             </ThemeProvider>
          </body>

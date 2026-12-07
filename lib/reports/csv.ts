@@ -1,4 +1,4 @@
-import { catalogOf, isClosedWithoutCompletion, labelOfKind, statusLabel, statusOf, type StatusCatalogs } from "@/lib/statuses";
+import { isClosedWithoutCompletion, labelOfKind, statusLabel, type StatusCatalog } from "@/lib/statuses";
 import { nameOf } from "@/lib/tasks/people";
 import { formatDue } from "@/lib/time";
 import type { ContributionRow, ReportTask } from "./data";
@@ -41,13 +41,13 @@ export function deliveredTable(tasks: ReportTask[]): CsvCell[][] {
   ];
 }
 
-export function openTable(tasks: ReportTask[], today: string, catalogs: StatusCatalogs): CsvCell[][] {
+export function openTable(tasks: ReportTask[], today: string, catalog: StatusCatalog): CsvCell[][] {
   return [
     ["Title", "Assignees", "Status", "Due date", "Due", "Next action"],
     ...tasks.map((task) => [
       task.title,
       peopleOf(task),
-      statusLabel(catalogOf(catalogs, task.project?.id), task.status),
+      statusLabel(catalog, task.status),
       task.dueDate,
       task.dueDate ? formatDue(task.dueDate, today).text : "",
       task.nextAction,
@@ -55,16 +55,16 @@ export function openTable(tasks: ReportTask[], today: string, catalogs: StatusCa
   ];
 }
 
-export function contributionsTable(rows: ContributionRow[], catalogs: StatusCatalogs): CsvCell[][] {
+export function contributionsTable(rows: ContributionRow[], catalog: StatusCatalog): CsvCell[][] {
   return [
-    ["Person", "Email", "Overdue", labelOfKind(catalogs.default, "blocked"), "Open", labelOfKind(catalogs.default, "completed"), "Change vs prior"],
+    ["Person", "Email", "Overdue", labelOfKind(catalog, "blocked"), "Open", labelOfKind(catalog, "completed"), "Change vs prior"],
     ...rows.map((row) => [nameOf(row.person, ""), row.person.email, row.overdue, row.blocked, row.open, row.completed, row.deltaCompleted ?? 0]),
   ];
 }
 
 /** What a scope row says in one column: the blocker (and who unblocks it), why it was closed without completing, the completion summary, or the next action. */
-const scopeDetail = (task: ReportTask, catalogs: StatusCatalogs): string | null => {
-  const status = statusOf(catalogOf(catalogs, task.project?.id), task.status);
+const scopeDetail = (task: ReportTask, catalog: StatusCatalog): string | null => {
+  const status = catalog.find((each) => each.key === task.status);
   if (status?.kind === "completed" || status?.kind === "merged") return task.completionSummary;
   if (status !== undefined && isClosedWithoutCompletion(status)) return task.rejectionReason;
   if (status?.kind === "blocked") return [task.blockedReason, task.blockedBy ? `Waiting on ${task.blockedBy}` : null].filter((part) => part !== null).join(" · ") || null;
@@ -72,7 +72,7 @@ const scopeDetail = (task: ReportTask, catalogs: StatusCatalogs): string | null 
 };
 
 /** The active scope in the view's order (lib/reports/scope.ts): one row per task, its place, its dates, and one Detail column. */
-export function scopeTable(scope: ActiveScope, catalogs: StatusCatalogs): CsvCell[][] {
+export function scopeTable(scope: ActiveScope, catalog: StatusCatalog): CsvCell[][] {
   return [
     ["Title", "Project", "Goal", "Assignees", "Status", "Due date", "Closed on", "Added on", "New this cycle", "Detail"],
     ...scope.codeRed.map((task) => [
@@ -80,12 +80,12 @@ export function scopeTable(scope: ActiveScope, catalogs: StatusCatalogs): CsvCel
       task.project?.name ?? "",
       task.goalTitle ?? "",
       peopleOf(task),
-      statusLabel(catalogOf(catalogs, task.project?.id), task.status),
+      statusLabel(catalog, task.status),
       task.dueDate,
       task.closedDay,
       task.createdDay,
       addedInCycle(task, scope.range) ? "yes" : "no",
-      ["Code red", scopeDetail(task, catalogs)].filter((part) => part !== null && part !== "").join(" · ") || "Code red",
+      ["Code red", scopeDetail(task, catalog)].filter((part) => part !== null && part !== "").join(" · ") || "Code red",
     ] satisfies CsvCell[]),
     ...scope.groups.flatMap((group) =>
       group.tasks.map((task) => [
@@ -93,12 +93,12 @@ export function scopeTable(scope: ActiveScope, catalogs: StatusCatalogs): CsvCel
         task.project?.name ?? "",
         task.goalTitle ?? "",
         peopleOf(task),
-        statusLabel(catalogOf(catalogs, task.project?.id), task.status),
+        statusLabel(catalog, task.status),
         task.dueDate,
         task.closedDay,
         task.createdDay,
         addedInCycle(task, scope.range) ? "yes" : "no",
-        scopeDetail(task, catalogs),
+        scopeDetail(task, catalog),
       ]),
     ),
   ];

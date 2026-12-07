@@ -11,7 +11,7 @@ import { QuickAddTask } from "@/components/tasks/quick-add-task";
 import { Panel } from "@/components/dashboard/panel";
 import type { ProposalListItem } from "@/lib/dal/approvals";
 import type { GoalProgress } from "@/lib/dal/dashboard";
-import type { StatusCatalogs } from "@/lib/statuses";
+import type { StatusCatalog } from "@/lib/statuses";
 import type { GoalRef } from "@/lib/dal/goals";
 import type { ReportSummary } from "@/lib/reports/build";
 import type { ScopedProject } from "@/lib/project-scope-server";
@@ -36,7 +36,7 @@ export function StakeholderHome({
   today,
   timeZone,
   scope,
-  catalogs,
+  statuses,
 }: {
   title: string;
   description: string;
@@ -48,7 +48,7 @@ export function StakeholderHome({
   now: Date;
   today: string;
   timeZone: string;
-  catalogs: StatusCatalogs;
+  statuses: StatusCatalog;
   scope: ScopedProject | null;
 }) {
   const waiting = proposals.filter((item) => item.status === "pending");
@@ -71,7 +71,7 @@ export function StakeholderHome({
               Open the full report
             </Link>
           </div>
-          <ReportVerdict summary={summary} project={scope?.id ?? ""} catalogs={catalogs} anchorBase="/reports" compact />
+          <ReportVerdict summary={summary} project={scope?.id ?? ""} statuses={statuses} anchorBase="/reports" compact />
         </section>
         <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <div className="grid min-w-0 gap-5">

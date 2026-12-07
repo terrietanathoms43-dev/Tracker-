@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { db } from "@/db";
-import { InstallApp } from "@/components/settings/install-app";
 import { LeaveWorkspace } from "@/components/settings/leave-workspace";
 import { NotificationPreferences } from "@/components/settings/notification-preferences";
 import { ProfileForm } from "@/components/settings/profile-form";
@@ -24,7 +23,6 @@ export default async function ProfileSettingsPage() {
     <div className="grid gap-6">
       <ProfileForm name={user.name ?? ""} email={user.email} timezone={user.timezone ?? ""} orgTimezone={org.timezone} zones={timeZoneOptions()} />
       <NotificationPreferences initial={preferences} email={user.email} />
-      <InstallApp />
       <LeaveWorkspace orgName={org.name} soleAdmin={otherAdmins === 0} />
     </div>
   );

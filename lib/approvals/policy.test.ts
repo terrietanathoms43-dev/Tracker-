@@ -5,7 +5,7 @@ import { canDecideProposal, canDecideStep, chainFor, currentStep, policyInForce 
 
 // Who signs off a new task, in what order (docs/PLAN.md, 2026-11-03 log).
 
-const viewer = (orgRole: Viewer["orgRole"], userId = "u"): Viewer => ({ userId, orgId: "org", orgRole, timezone: "UTC", statuses: DEFAULT_STATUSES, catalogs: { default: DEFAULT_STATUSES, byProject: {} } });
+const viewer = (orgRole: Viewer["orgRole"], userId = "u"): Viewer => ({ userId, orgId: "org", orgRole, timezone: "UTC", statuses: DEFAULT_STATUSES });
 const policy = (steps: (string | null)[], bypass: string[] = [], requiresApproval = true) => ({ requiresApproval, steps: steps.map((userId) => ({ userIds: userId === null ? [] : [userId] })), bypass });
 
 describe("chainFor", () => {

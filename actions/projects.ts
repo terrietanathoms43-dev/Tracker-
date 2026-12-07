@@ -12,7 +12,6 @@ import { CODE_RED_MODE_LABELS, CODE_RED_MODES, PROJECT_STATUSES, type ProjectSta
 import { saveApprovalSettings } from "@/lib/dal/approvals";
 import { ownerError } from "@/lib/dal/goals";
 import { lockProject, savePins } from "@/lib/dal/projects";
-import { seedProjectStatuses } from "@/lib/dal/statuses";
 import { log } from "@/lib/log";
 import { canCreatePlanning, canManageApprovals, canManagePlanning, canReadPlanning } from "@/lib/permissions";
 import { requireViewer } from "@/lib/viewer";
@@ -70,15 +69,10 @@ export async function createProject(input: z.input<typeof createSchema>): Promis
     if (!canCreatePlanning(viewer)) throw new GuardError("forbidden");
     const errors = await ownerErrors(db, viewer.orgId, data);
     if (errors) return fail(ERR.badRequest, errors);
-    const [created] = await db.transaction(async (tx) => {
-      const [project] = await tx
-        .insert(projects)
-        .values({ orgId: viewer.orgId, createdBy: viewer.userId, ...projectValues(data) })
-        .returning({ id: projects.id });
-      // It starts from the workspace's statuses; its own rows are what the project gear edits.
-      await seedProjectStatuses(viewer.orgId, project.id, viewer.userId, tx);
-      return [project];
-    });
+    const [created] = await db
+      .insert(projects)
+      .values({ orgId: viewer.orgId, createdBy: viewer.userId, ...projectValues(data) })
+      .returning({ id: projects.id });
     log.info("projects.created", { orgId: viewer.orgId, projectId: created.id, by: viewer.userId });
     refresh();
     return ok({ id: created.id }, "Project created.");

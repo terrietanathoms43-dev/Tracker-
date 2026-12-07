@@ -1,13 +1,12 @@
 import "server-only";
-import {and, asc, eq, isNull, sql} from "drizzle-orm";
+import { and, asc, eq, isNull, notInArray, sql } from "drizzle-orm";
 import { db, type Db, type Tx } from "@/db";
 import { goals, tasks, workflowPolicies, workflowPolicyAttachments } from "@/db/schema";
 import { GuardError } from "@/lib/action-result";
 import { recordActivity } from "@/lib/dal/activity";
 import { applyAssignment, assignmentOf } from "@/lib/dal/assignments";
 import { isLive, type Viewer } from "@/lib/permissions";
-import { taskOpenSql } from "@/lib/dal/statuses";
-import { backToWorkTarget, catalogOf, statusDefFor } from "@/lib/statuses";
+import { backToWorkTarget, closedStatusKeys, statusDef } from "@/lib/statuses";
 import { addPolicySnapshots, resolvePolicyApplications, type PolicyPlacement } from "@/lib/tasks/workflow-policies";
 import type { TaskPolicyItem } from "@/lib/tasks/policy-checklist";
 
@@ -95,15 +94,15 @@ export async function materializeScopePolicies(tx: Tx, viewer: Viewer, scope: { 
   const placement = scope.kind === "project" ? eq(tasks.projectId, scope.id) : scope.kind === "goal"
     ? sql`${tasks.goalId} in (select g.id from goals g where g.org_id = ${viewer.orgId} and (g.id = ${scope.id} or g.parent_goal_id = ${scope.id}))`
     : undefined;
-  const rows = await tx.select({ id: tasks.id, status: tasks.status, projectId: tasks.projectId, policyChecklist: tasks.policyChecklist }).from(tasks)
-    .where(and(eq(tasks.orgId, viewer.orgId), isNull(tasks.workflowPolicyId), taskOpenSql(), placement))
+  const rows = await tx.select({ id: tasks.id, status: tasks.status, policyChecklist: tasks.policyChecklist }).from(tasks)
+    .where(and(eq(tasks.orgId, viewer.orgId), isNull(tasks.workflowPolicyId), notInArray(tasks.status, closedStatusKeys(viewer.statuses)), placement))
     .orderBy(asc(tasks.id)).for("update");
   for (const row of rows) {
     await materializePolicies(tx, viewer.orgId, row.id, viewer.userId, now);
-    if (statusDefFor(viewer.catalogs, row).kind !== "awaiting_approval") continue;
+    if (statusDef(viewer.statuses, row.status).kind !== "awaiting_approval") continue;
     const [after] = await tx.select({ checklist: tasks.policyChecklist }).from(tasks).where(eq(tasks.id, row.id));
     if (!after || after.checklist.length <= row.policyChecklist.length) continue;
-    const status = backToWorkTarget(catalogOf(viewer.catalogs, row.projectId));
+    const status = backToWorkTarget(viewer.statuses);
     await tx.update(tasks).set({ status, approverId: null, updatedAt: now }).where(eq(tasks.id, row.id));
     await recordActivity(tx, { orgId: viewer.orgId, taskId: row.id, actorId: viewer.userId }, [{ kind: "sent_back", before: { status: row.status }, after: { status }, note: "A newly attached mandatory policy must be checked and signed before review." }], now);
   }

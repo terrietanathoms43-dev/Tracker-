@@ -1,7 +1,7 @@
 "use client";
 
-import { useStatusCatalogs } from "@/components/status-catalog";
-import { catalogOf, statusDef } from "@/lib/statuses";
+import { useStatusCatalog } from "@/components/status-catalog";
+import { statusDef } from "@/lib/statuses";
 import { describeSubTasks } from "@/lib/tasks/sub-tasks";
 import type { TaskListItem } from "@/lib/tasks/types";
 import { TaskList } from "../task-list";
@@ -11,8 +11,8 @@ import { TaskList } from "../task-list";
 // them, and the page shows it once there is one. A sub-task itself has no section: one level only.
 
 export function SubTasksSection({ items, today, readOnly }: { items: TaskListItem[]; today: string; readOnly: boolean }) {
-  const catalogs = useStatusCatalogs();
-  const open = items.filter((item) => !statusDef(catalogOf(catalogs, item.project?.id), item.status).closed).length;
+  const statuses = useStatusCatalog();
+  const open = items.filter((item) => !statusDef(statuses, item.status).closed).length;
   return (
     <section id="sub-tasks" aria-labelledby="sub-tasks-heading" className="min-w-0 scroll-mt-20 overflow-hidden rounded-xl border bg-card" data-sub-tasks>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3 md:px-6">

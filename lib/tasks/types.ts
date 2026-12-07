@@ -17,7 +17,7 @@ export type Assignees = Person[];
 export type TaskGroupRef = { id: string; name: string | null; size: number };
 
 /** A task named beside something else (a task made from a comment, the task a comment sits on): enough for a link and a status mark. */
-export type TaskRef = { id: string; title: string; status: string; projectId?: string | null };
+export type TaskRef = { id: string; title: string; status: string };
 
 /** One row of any task list, board column or My Work group. The row expands to show the longer fields. */
 export type TaskListItem = {
@@ -68,8 +68,6 @@ export type TaskListItem = {
   /** Whether the viewer may set or clear the flag (leaders and admins). */
   canFlagCodeRed: boolean;
   updatedAt: string;
-  /** When it was made (the main lists carry it, for the List tab's Newest sections). */
-  createdAt?: string;
   /** Attention lists only: why it is there ("Overdue", "Your approval", …). */
   reason?: string;
 };

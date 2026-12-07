@@ -35,7 +35,7 @@ import { SHOW_COMMENTS_EVENT } from "./task-history";
 
 /** The title, editable in place for people who may edit: Enter saves, Escape cancels. */
 function TitleEditor({ detail, editable }: { detail: TaskDetail; editable: boolean }) {
-  const statuses = useStatusCatalog(detail.project?.id);
+  const statuses = useStatusCatalog();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(detail.title);
   const [pending, startTransition] = useTransition();
@@ -130,7 +130,7 @@ export function TaskHeader({
   /** Leaders and admins flag the task as its project's critical work (code red, 2026-12-01 log). */
   canFlagCodeRed?: boolean;
 }) {
-  const statuses = useStatusCatalog(detail.project?.id);
+  const statuses = useStatusCatalog();
   const [updating, setUpdating] = useState(false);
   const [focusKey, setFocusKey] = useState(0);
   // Where the arrow leads when there is no screen to go back to (a new tab, an emailed link): a proposal belongs on
@@ -240,7 +240,7 @@ export function TaskHeader({
               {PROPOSAL_STATUS_LABELS[detail.proposalStatus!]}
             </span>
           ) : abilities.progress ? (
-            <StatusEditor taskId={detail.id} status={detail.status} allowReject={abilities.reject} hasParent={detail.parent !== null} projectId={detail.project?.id} />
+            <StatusEditor taskId={detail.id} status={detail.status} allowReject={abilities.reject} hasParent={detail.parent !== null} />
           ) : (
             <StatusBadge status={status} />
           )}

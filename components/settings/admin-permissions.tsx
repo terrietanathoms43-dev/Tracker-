@@ -24,7 +24,7 @@ import { Section } from "./section";
 
 const ROLE_LABELS: Record<OrgRole, string> = { member: "Member", leader: "Leader", admin: "Admin", stakeholder: "Stakeholder" };
 
-const viewer = (role: OrgRole, toggles: PermissionToggles): Viewer => ({ userId: "me", orgId: "x", orgRole: role, timezone: "UTC", toggles, statuses: DEFAULT_STATUSES, catalogs: { default: DEFAULT_STATUSES, byProject: {} } });
+const viewer = (role: OrgRole, toggles: PermissionToggles): Viewer => ({ userId: "me", orgId: "x", orgRole: role, timezone: "UTC", toggles, statuses: DEFAULT_STATUSES });
 const task = (createdBy: string): TaskScope => ({ orgId: "x", assigneeIds: [], createdBy, approverId: null, proposalStatus: null });
 
 const CAPABILITIES: { label: string; check: (viewer: Viewer) => boolean }[] = [
