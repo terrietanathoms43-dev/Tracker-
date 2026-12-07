@@ -34,23 +34,36 @@ export async function unlockAlertSound() {
   } catch { return false; }
 }
 
+// TrackWise signature: a soft, resolved three-note motif with a warm bell timbre.
+// A brief cooldown coalesces bursts without extending the sound or stacking voices.
+let lastChimeAt = -Infinity;
 export function playAlertSound(): boolean {
   if (!audio || audio.state !== "running") return false;
   const context = audio;
-  for (const [index, frequency] of [660, 880].entries()) {
-    const start = context.currentTime + index * 0.12;
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    oscillator.type = "sine";
-    oscillator.frequency.value = frequency;
-    gain.gain.setValueAtTime(0.001, start);
-    gain.gain.exponentialRampToValueAtTime(0.12, start + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.17);
-    oscillator.connect(gain);
-    gain.connect(context.destination);
-    oscillator.start(start);
-    oscillator.stop(start + 0.18);
-    oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
+  if (context.currentTime - lastChimeAt < 1.2) return true;
+  lastChimeAt = context.currentTime;
+  const notes = [
+    { frequency: 523.251, offset: 0, duration: 0.27, level: 0.075 },
+    { frequency: 659.255, offset: 0.12, duration: 0.30, level: 0.065 },
+    { frequency: 587.330, offset: 0.27, duration: 0.40, level: 0.055 },
+  ];
+  const origin = context.currentTime + 0.015;
+  for (const note of notes) {
+    const start = origin + note.offset;
+    for (const [ratio, strength] of [[1, 1], [2, 0.12]]) {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.value = note.frequency * ratio;
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(note.level * strength, start + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + note.duration);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start(start);
+      oscillator.stop(start + note.duration + 0.01);
+      oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
+    }
   }
   return true;
 }
