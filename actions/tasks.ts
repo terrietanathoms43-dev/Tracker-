@@ -1050,7 +1050,7 @@ export async function assignComment(input: z.input<typeof assignCommentSchema>):
     const now = new Date();
     const notices: Notice[] = [];
     const changed = await db.transaction(async (tx) => {
-      const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
+      const locked = await lockTask(tx, viewer.orgId, data.taskId);
       if (locked === null) throw new GuardError("not_found");
       if (!canResolveComment(viewer, locked.scope)) throw new GuardError("forbidden");
       const comment = await lockComment(tx, locked.task.id, data.commentId);
