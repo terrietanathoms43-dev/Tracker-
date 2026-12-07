@@ -68,6 +68,8 @@ export type TaskListItem = {
   /** Whether the viewer may set or clear the flag (leaders and admins). */
   canFlagCodeRed: boolean;
   updatedAt: string;
+  /** When it was made (the main lists carry it, for the List tab's Newest sections). */
+  createdAt?: string;
   /** Attention lists only: why it is there ("Overdue", "Your approval", …). */
   reason?: string;
 };
