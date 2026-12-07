@@ -10,7 +10,7 @@ import { canEditTask, canManagePlanning, isAdmin } from "@/lib/permissions";
 import { lockTask } from "@/lib/dal/tasks";
 import { assertNotEditLocked } from "@/lib/dal/edit-locks";
 import { attachTaskPolicies, materializePolicies, materializeScopePolicies } from "@/lib/dal/workflow-policies";
-import { statusDef } from "@/lib/statuses";
+import {statusDefFor} from "@/lib/statuses";
 import { requireViewer } from "@/lib/viewer";
 
 const id = z.string().min(1).max(64);
@@ -61,12 +61,12 @@ export async function applyWorkflowPolicies(input: z.input<typeof applySchema>) 
   return runAction("policies.apply", applySchema, input, async (data) => {
     const viewer = await requireViewer();
     await db.transaction(async (tx) => {
-      const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
+      const locked = await lockTask(tx, viewer.orgId, data.taskId);
       // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
       await assertNotEditLocked(tx, viewer, data.taskId);
       if (!locked) throw new GuardError("not_found");
       if (!canEditTask(viewer, locked.scope)) throw new GuardError("forbidden");
-      const status = statusDef(viewer.statuses, locked.task.status);
+      const status = statusDefFor(viewer.catalogs, locked.task);
       if (status.closed || status.kind === "awaiting_approval") throw new GuardError("conflict", "Reopen or send back the task before applying policies.");
       if (data.policyIds.length) await attachTaskPolicies(tx, viewer.orgId, data.taskId, data.policyIds, viewer.userId, new Date());
       else await materializePolicies(tx, viewer.orgId, data.taskId, viewer.userId, new Date());

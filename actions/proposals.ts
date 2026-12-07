@@ -49,7 +49,7 @@ export async function decideProposal(input: z.input<typeof decideSchema>): Promi
     const now = new Date();
     const notices: Notice[] = [];
     const outcome = await db.transaction(async (tx): Promise<{ error: string } | { live: boolean }> => {
-      const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
+      const locked = await lockTask(tx, viewer.orgId, data.taskId);
       // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
       await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");
@@ -111,7 +111,7 @@ export async function sendLocalTask(input: z.input<typeof sendSchema>): Promise<
     const viewer = await requireViewer();
     const now = new Date();
     const outcome = await db.transaction(async (tx) => {
-      const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
+      const locked = await lockTask(tx, viewer.orgId, data.taskId);
       if (locked === null) throw new GuardError("not_found");
       return submitLocalTask(tx, viewer, locked, now);
     });
@@ -131,7 +131,7 @@ export async function resubmitProposal(input: z.input<typeof resubmitSchema>): P
     const now = new Date();
     const notices: Notice[] = [];
     const outcome = await db.transaction(async (tx): Promise<string | null> => {
-      const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
+      const locked = await lockTask(tx, viewer.orgId, data.taskId);
       // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
       await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");

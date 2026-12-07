@@ -62,6 +62,25 @@ export type TaskStatusDef = {
 /** The resolved list for a workspace, sorted in picker/board order. */
 export type StatusCatalog = TaskStatusDef[];
 
+/**
+ * Every status catalog in a workspace (2026-12-05: statuses are per project). `default` is the workspace
+ * catalog — what project-less tasks resolve against and what a new project starts from — keyed under `""`
+ * in task_statuses.project_id; `byProject` holds each project's own copy. A task reads its catalog with
+ * `catalogOf(catalogs, task.projectId)`.
+ */
+export type StatusCatalogs = { default: StatusCatalog; byProject: Record<string, StatusCatalog> };
+
+/** The catalog a task's status key resolves in: its project's own, or the workspace default for project-less work. */
+export const catalogOf = (catalogs: StatusCatalogs, projectId: string | null | undefined): StatusCatalog =>
+  (projectId !== null && projectId !== undefined && projectId !== "" ? catalogs.byProject[projectId] : undefined) ?? catalogs.default;
+
+/** A def for a task's stored key, in its own project's catalog. */
+export const statusDefFor = (catalogs: StatusCatalogs, task: { projectId?: string | null; status: string }): TaskStatusDef =>
+  statusDef(catalogOf(catalogs, task.projectId), task.status);
+
+/** Whether the task's status closes it, in its own project's catalog. */
+export const isClosedFor = (catalogs: StatusCatalogs, task: { projectId?: string | null; status: string }): boolean => statusDefFor(catalogs, task).closed;
+
 /** Built-in keys and their behaviour — the kind is fixed and never configurable. */
 const BUILTIN_KINDS: Record<TaskStatus, StatusKind> = {
   not_started: "open",

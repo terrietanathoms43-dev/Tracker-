@@ -9,8 +9,8 @@ import { loadHistory, setCommentResolved } from "@/actions/tasks";
 import { StatusIcon } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { UserAvatar } from "@/components/user-avatar";
-import { useStatusCatalog } from "@/components/status-catalog";
-import { statusDef } from "@/lib/statuses";
+import { useStatusCatalogs } from "@/components/status-catalog";
+import { catalogOf, statusDef } from "@/lib/statuses";
 import { LIMITS } from "@/lib/limits";
 import { commentWaitsMessage, titleFromComment, waitsForLabel } from "@/lib/tasks/comment-tasks";
 import { historyFilterCookie } from "@/lib/tasks/history-filter";
@@ -100,8 +100,8 @@ function ResolveButton({ taskId, item }: { taskId: string; item: HistoryItem }) 
 
 /** One task made from a comment, as a chip beside "Make a task": its status, its title (a link) and its status in words. */
 function MadeTaskChip({ made }: { made: HistoryItem["tasks"][number] }) {
-  const statuses = useStatusCatalog();
-  const def = statusDef(statuses, made.status);
+  const catalogs = useStatusCatalogs();
+  const def = statusDef(catalogOf(catalogs, made.projectId), made.status);
   return (
     <Link
       href={`/tasks/${made.id}`}
@@ -171,12 +171,12 @@ function CommentBody({ body, item, className }: { body: string; item: HistoryIte
 }
 
 function Entry({ task, item, canResolve }: { task: HistoryTask; item: HistoryItem; canResolve: boolean }) {
-  const statuses = useStatusCatalog();
+  const catalogs = useStatusCatalogs();
   const taskId = task.id;
   const comment = item.type === "comment";
   const resolved = comment && item.resolved !== null;
   // Open tasks made from the comment: it cannot be resolved by hand until they are closed.
-  const waitingFor = comment && !resolved ? item.tasks.filter((made) => !statusDef(statuses, made.status).closed) : [];
+  const waitingFor = comment && !resolved ? item.tasks.filter((made) => !statusDef(catalogOf(catalogs, made.projectId), made.status).closed) : [];
   return (
     <li className="flex gap-3 py-2.5">
       <UserAvatar name={item.actor.name} email={item.actor.email} image={item.actor.image} size="sm" className="mt-0.5" />
@@ -224,7 +224,7 @@ function Entry({ task, item, canResolve }: { task: HistoryTask; item: HistoryIte
                   <span className="inline-flex items-center gap-1.5 text-muted-foreground">
                     <CheckCircle2 className="size-3.5 text-status-green-dot" aria-hidden />
                     Resolved by {item.resolved!.by}
-                    {item.tasks.length > 0 && item.tasks.every((made) => statusDef(statuses, made.status).closed) ? ` · ${item.tasks.length === 1 ? "its task was" : "its tasks were"} closed` : ""}
+                    {item.tasks.length > 0 && item.tasks.every((made) => statusDef(catalogOf(catalogs, made.projectId), made.status).closed) ? ` · ${item.tasks.length === 1 ? "its task was" : "its tasks were"} closed` : ""}
                   </span>
                 ) : (
                   <span className="font-medium text-status-amber-fg">Open comment</span>
