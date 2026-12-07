@@ -31,6 +31,7 @@ import type { ConfigurableLimit } from "@/lib/limits";
 import type { Recurrence } from "@/lib/recurrence";
 import type { DueChangeKind, DueChangeStatus } from "@/lib/tasks/due-change";
 import type { TaskPolicyItem } from "@/lib/tasks/policy-checklist";
+import type { GroupListStatus } from "@/lib/tasks/types";
 import type { PolicyOwnerKind, PolicyScopeKind, PolicyTemplate } from "@/lib/tasks/workflow-policies";
 
 // The whole Trackwise schema (docs/PLAN.md §4), applied with `npm run db:push`. The 2026-11-03 overhaul (the
@@ -517,6 +518,7 @@ export const taskGroups = pgTable(
       .references(() => organizations.id, { onDelete: "cascade" }),
     /** Optional: what the tasks have in common ("Login revamp"). Without one the lists say "Group". */
     name: text("name"),
+    listStatus: jsonb("list_status").$type<GroupListStatus>(),
     createdBy: text("created_by")
       .notNull()
       .references(() => users.id),

@@ -30,6 +30,7 @@ import type {
   TaskDetail,
   TaskFormOptions,
   TaskGroupRef,
+  GroupListStatus,
   TaskListItem,
   TaskPage,
   TaskProgress,
@@ -162,6 +163,7 @@ function fromCommentFor(viewer: Viewer, row: FromCommentRow | null): TaskDetail[
 
 /** The name of the group the task is in (2026-11-11 log): null when the group has none, or the task is in no group. */
 export const groupNameSql = sql<string | null>`(select tg.name from task_groups tg where tg.id = ${tasks}.group_id)`;
+const groupListStatusSql = sql<GroupListStatus | null>`(select tg.list_status from task_groups tg where tg.id = ${tasks}.group_id and tg.org_id = ${tasks}.org_id)`;
 
 /** How many live tasks are in the task's group, itself included; 0 for a task in no group. A group is drawn from two up. */
 export const groupSizeSql = sql<number>`(select count(*)::int from tasks m where m.group_id = ${tasks}.group_id and (m.proposal_status is null or m.proposal_status = 'approved'))`;
@@ -231,6 +233,7 @@ const listColumns = {
   subTasks: subTasksSql,
   groupId: tasks.groupId,
   groupName: groupNameSql,
+  groupListStatus: groupListStatusSql,
   groupSize: groupSizeSql,
   sourceCommentId: tasks.sourceCommentId,
   assignees: assigneesJson,
@@ -265,14 +268,15 @@ type ListRow = {
   subTasks: number;
   groupId: string | null;
   groupName: string | null;
+  groupListStatus: GroupListStatus | null;
   groupSize: number;
   sourceCommentId: string | null;
   assignees: Person[];
 };
 
 /** A group is one from two live tasks up: a task left alone in its group reads as a task in none. */
-const groupOf = (row: { groupId: string | null; groupName: string | null; groupSize: number }): TaskGroupRef | null =>
-  row.groupId !== null && row.groupSize >= 2 ? { id: row.groupId, name: row.groupName, size: row.groupSize } : null;
+const groupOf = (row: { groupId: string | null; groupName: string | null; groupSize: number; groupListStatus: GroupListStatus | null }): TaskGroupRef | null =>
+  row.groupId !== null && row.groupSize >= 2 ? { id: row.groupId, name: row.groupName, size: row.groupSize, listStatus: row.groupListStatus } : null;
 
 /** A closer is one while it has its goal: a row flagged `goal_closer` whose goal is gone (old data) is an ordinary task. */
 const isCloser = (row: { goalCloser: boolean; goalId: string | null }): boolean => row.goalCloser && row.goalId !== null;
@@ -1036,6 +1040,7 @@ export async function getTask(viewer: Viewer, id: string): Promise<{ detail: Tas
       parentTitle: parentTitleSql,
       subTasks: subTasksSql,
       groupName: groupNameSql,
+      groupListStatus: groupListStatusSql,
       groupSize: groupSizeSql,
       fromComment: fromCommentJson,
       otherOpenGoalTasks: otherOpenGoalTasksSql,
@@ -1067,7 +1072,7 @@ export async function getTask(viewer: Viewer, id: string): Promise<{ detail: Tas
     goal: t.goalId && row.goalTitle ? { id: t.goalId, title: row.goalTitle } : null,
     parent: t.parentTaskId && row.parentTitle !== null ? { id: t.parentTaskId, title: row.parentTitle } : null,
     subTasks: row.subTasks,
-    group: groupOf({ groupId: t.groupId, groupName: row.groupName, groupSize: row.groupSize }),
+    group: groupOf({ ...row, groupId: t.groupId }),
     fromComment: fromCommentFor(viewer, row.fromComment),
     assignees: row.assignees,
     approver: row.approver,

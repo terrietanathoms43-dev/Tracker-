@@ -8,10 +8,10 @@ import { DividedStack } from "@/components/home/divided-stack";
 import { useStatusCatalogs } from "@/components/status-catalog";
 import { Button } from "@/components/ui/button";
 import { TASK_PRIORITY_LABELS } from "@/lib/constants";
-import { catalogOf, statusDef } from "@/lib/statuses";
-import { groupRows, type ListEntry } from "@/lib/tasks/groups";
+import { catalogOf, statusDef, type StatusCatalogs } from "@/lib/statuses";
+import { groupListStatusDef, groupRows, type ListEntry } from "@/lib/tasks/groups";
 import { nestSubTasks } from "@/lib/tasks/sub-tasks";
-import type { TaskListItem, TaskPage } from "@/lib/tasks/types";
+import type { TaskGroupRef, TaskListItem, TaskPage } from "@/lib/tasks/types";
 import { toastResult } from "@/lib/toast-result";
 import { FOLD_ALL_EVENT, type FoldAllDetail } from "./fold-all";
 import { TaskGroupBlock } from "./task-group";
@@ -25,12 +25,26 @@ import { TaskRow } from "./task-row";
 //   Next 7 days, Later, No due date;
 // - priority: Urgent, High, Normal, Low;
 // - recently updated, by the day it last changed, and newest, by the day it was made: Today, Yesterday, Older.
-// The rows already come in that order, so a section starts wherever the next row's section changes; a sub-task stays
-// under its parent's heading and a group under its first task's. The cards stack with the Overview's spacing and
+// Ungrouped rows already come in that order. A sub-task stays under its parent's heading, and groups have their
+// own sections by saved status, with the selected sort retained within each. The cards stack with the Overview's spacing and
 // divider (components/home/divided-stack.tsx), and a header folds its rows away and back with the same glide as a
 // group or a parent's sub-tasks.
 export type ListSections = "due" | "priority" | "updated" | "created";
-type Section = { key: string; label: string; urgent?: boolean };
+type Section = { key: string; label: string; urgent?: boolean; groupPosition?: number };
+
+function sectionForGroup(catalogs: StatusCatalogs, group: TaskGroupRef): Section {
+  const status = groupListStatusDef(catalogs, group.listStatus);
+  if (status) {
+    return {
+      key: `groups-${encodeURIComponent(JSON.stringify([status.key, status.label, status.kind]))}`,
+      label: `Groups · ${status.label}`,
+      groupPosition: status.position,
+    };
+  }
+  return group.listStatus
+    ? { key: "groups-unavailable", label: "Groups · Unavailable status", groupPosition: Number.MAX_SAFE_INTEGER - 1 }
+    : { key: "groups-unset", label: "Groups · No status", groupPosition: Number.MAX_SAFE_INTEGER };
+}
 
 const DUE_LABELS = {
   overdue: "Overdue",
@@ -87,7 +101,7 @@ function sectionFor(mode: ListSections, task: TaskListItem, today: string, timeZ
 function SectionCard({ section, count, folded, onToggle, children }: { section: Section; count: number; folded: boolean; onToggle: () => void; children: ReactNode }) {
   const id = `list-section-${section.key}`;
   return (
-    <section aria-labelledby={id} className="overflow-hidden rounded-lg border bg-card" data-date-section={section.key}>
+    <section aria-labelledby={id} className="overflow-hidden rounded-lg border bg-card" data-date-section={section.key} data-group-status-section={section.groupPosition !== undefined ? "" : undefined}>
       <h3 id={id} className={cn("border-b bg-muted/40 transition-[border-color] duration-300", folded && "border-b-transparent")}>
         <button
           type="button"
@@ -162,14 +176,19 @@ export function TaskList({
   const flip = (keys: string[], key: string) => (keys.includes(key) ? keys.filter((each) => each !== key) : [...keys, key]);
   const nestedUnder = new Set(entries.flatMap((entry) => (entry.type === "row" ? [entry.row] : entry.rows)).flatMap(({ task, nested }) => (nested && task.parent ? [task.parent.id] : [])));
   const hidden = ({ task, nested }: { task: TaskListItem; nested: boolean }) => nested && task.parent !== null && foldedParents.includes(task.parent.id);
-  // Each entry's section (a sub-task takes its parent's, a group its first task's), and how many tasks each holds.
+  // A filtered group with one visible row still uses its group's section. A nested sub-task follows its parent.
   const sectionOf: Section[] = [];
   const counts = new Map<string, number>();
   if (sections) {
     let previous: Section | null = null;
     for (const entry of entries) {
       const lead = entry.type === "row" ? entry.row : entry.rows[0];
-      const section: Section = lead.nested && previous !== null ? previous : sectionFor(sections, lead.task, today, timeZone, statusDef(catalogOf(catalogs, lead.task.project?.id), lead.task.status).closed);
+      const group = entry.type === "group" ? entry.group : lead.task.group;
+      const section: Section = lead.nested && previous !== null
+        ? previous
+        : group
+          ? sectionForGroup(catalogs, group)
+          : sectionFor(sections, lead.task, today, timeZone, statusDef(catalogOf(catalogs, lead.task.project?.id), lead.task.status).closed);
       sectionOf.push(section);
       const tasksHere = entry.type === "row" ? (entry.row.nested ? 0 : 1) : entry.rows.filter((row) => !row.nested).length;
       counts.set(section.key, (counts.get(section.key) ?? 0) + tasksHere);
@@ -203,6 +222,7 @@ export function TaskList({
         group={entry.group}
         shown={entry.shown}
         readOnly={readOnly}
+        listStatusAction={sections !== undefined}
         fold={{ folded: foldedGroups.includes(entry.group.id), toggle: () => setFoldedGroups((keys) => flip(keys, entry.group.id)) }}
       >
         {entry.rows.map((row) => (
@@ -211,16 +231,27 @@ export function TaskList({
       </TaskGroupBlock>
     ),
   );
-  // The rows cut into runs of one section each, in order.
-  const runs: { section: Section; items: ReactNode[] }[] = [];
+  // Keep the normal sort sections, then collect groups of the same status into one section.
+  type Run = { section: Section; items: ReactNode[] };
+  const runs: Run[] = [];
+  const groupRuns = new Map<string, Run>();
   if (sections) {
     rendered.forEach((item, index) => {
       const section = sectionOf[index];
       if (!section) return;
+      if (section.groupPosition !== undefined) {
+        const run = groupRuns.get(section.key);
+        if (run) run.items.push(item);
+        else groupRuns.set(section.key, { section, items: [item] });
+        return;
+      }
       const last = runs.at(-1);
       if (last && last.section.key === section.key) last.items.push(item);
       else runs.push({ section, items: [item] });
     });
+    runs.push(...[...groupRuns.values()].sort((a, b) =>
+      (a.section.groupPosition ?? 0) - (b.section.groupPosition ?? 0) || a.section.label.localeCompare(b.section.label)
+    ));
   }
 
   return (
