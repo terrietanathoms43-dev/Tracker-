@@ -8,11 +8,13 @@ import { TabContentMotion, TabHeaderMotion } from "@/components/home/tab-motion"
 import { ViewTabs } from "@/components/home/view-tabs";
 import { PageHeader } from "@/components/page-header";
 import { ORG_ROLE_LABELS } from "@/lib/constants";
-import { countProposalsWaitingFor, listProposals } from "@/lib/dal/approvals";
-import { activeGoalProgress, teamFeed } from "@/lib/dal/dashboard";
+import { countProposalsWaitingFor, listProposals, pendingProposals } from "@/lib/dal/approvals";
+import { readActivityTypes } from "@/lib/activity/server";
+import { activeGoalProgress, overviewFeed } from "@/lib/dal/dashboard";
 import { goalsPastTarget } from "@/lib/dal/goals";
 import { getSetupState } from "@/lib/dal/orgs";
 import { attentionTasks, approvalStagingTasks, localTasksFor, myWorkMentions, myWorkTasks, taskCounts, workload } from "@/lib/dal/tasks";
+import type { ActivityType } from "@/lib/activity/types";
 import type { HomeTabConfig } from "@/lib/home-tabs";
 import type { Membership } from "@/lib/dal/orgs";
 import { canCompleteGoal, isAdmin, isLeader, isStakeholder, type Viewer } from "@/lib/permissions";
@@ -32,17 +34,18 @@ const MEMBER_FEED_ROWS = 6;
 const LEADER_FEED_ROWS = 8;
 
 /** The reads only leaders and admins need, so a member's Home never runs them. Counts cover the last 30 days. */
-async function loadLeaderData(viewer: Viewer, now: Date, today: string, project: string): Promise<LeaderHomeData> {
-  const [proposals, counts, attention, rows, feed, staging, mentions] = await Promise.all([
+async function loadLeaderData(viewer: Viewer, now: Date, today: string, project: string, types: ActivityType[]): Promise<LeaderHomeData> {
+  const [proposals, counts, attention, rows, feed, staging, pending, mentions] = await Promise.all([
     countProposalsWaitingFor(viewer, project),
     taskCounts(viewer, { today, since: periodStart(now, DEFAULT_PERIOD), project }),
     attentionTasks(viewer, today, 50, project),
     workload(viewer, project, periodStart(now, DEFAULT_PERIOD)),
-    teamFeed(viewer, LEADER_FEED_ROWS, project),
+    overviewFeed(viewer, LEADER_FEED_ROWS, project, types),
     approvalStagingTasks(viewer, project),
+    pendingProposals(viewer, project),
     myWorkMentions(viewer, project),
   ]);
-  return { proposals, counts, attention, workload: rows, feed, staging, mentions };
+  return { proposals, counts, attention, workload: rows, feed, activityTypes: types, staging, pending, mentions };
 }
 
 /** "What needs me right now?", answered for the viewer's role. */
@@ -62,18 +65,22 @@ export async function HomeView({ viewer, user, org, tabsConfig, scope }: { viewe
       buildReport(viewer, parseReportRange({}, today), today, project),
       activeGoalProgress(viewer, GOALS_SHOWN + 2, project),
     ]);
-    return <StakeholderHome title={title} description={description} proposals={proposals} lateGoals={lateGoals} summary={report.summary} goals={goals} now={now} today={today} timeZone={timeZone} scope={scope} statuses={viewer.statuses} />;
+    return <StakeholderHome title={title} description={description} proposals={proposals} lateGoals={lateGoals} summary={report.summary} goals={goals} now={now} today={today} timeZone={timeZone} scope={scope} catalogs={viewer.catalogs} />;
   }
 
   const leader = isLeader(viewer);
-  const [resume, local, goals, lateGoals, leaderData, memberFeed, setup] = await Promise.all([
+  const activityTypes = await readActivityTypes();
+  const [resume, local, goals, lateGoals, leaderData, memberFeed, setup, memberStaging, memberPending] = await Promise.all([
     myWorkTasks(viewer, project),
     localTasksFor(viewer, project),
     activeGoalProgress(viewer, GOALS_SHOWN, project),
     goalsPastTarget(viewer, today, project),
-    leader ? loadLeaderData(viewer, now, today, project) : null,
-    leader ? [] : teamFeed(viewer, MEMBER_FEED_ROWS, project),
+    leader ? loadLeaderData(viewer, now, today, project, activityTypes) : null,
+    leader ? { preview: [] } : overviewFeed(viewer, MEMBER_FEED_ROWS, project, activityTypes),
     isAdmin(viewer) ? getSetupState(viewer) : null,
+    // A member sees what waits for approval too (2026-12-06), with the buttons only where they may sign.
+    leader ? [] : approvalStagingTasks(viewer, project),
+    leader ? [] : pendingProposals(viewer, project),
   ]);
   // An admin with nobody else in the workspace has no team to track yet: inviting people is the next step.
   const alone = setup !== null && setup.otherMembers === 0;
@@ -95,9 +102,9 @@ export async function HomeView({ viewer, user, org, tabsConfig, scope }: { viewe
           </div>
         ) : null}
         {leaderData ? (
-          <LeaderHome data={leaderData} days={DEFAULT_PERIOD} resume={resume} local={local} goals={goals} today={today} now={now} timeZone={timeZone} statuses={viewer.statuses} />
+          <LeaderHome data={leaderData} days={DEFAULT_PERIOD} resume={resume} local={local} goals={goals} today={today} now={now} timeZone={timeZone} catalogs={viewer.catalogs} />
         ) : (
-          <MemberHome resume={resume} local={local} goals={goals} feed={memberFeed} today={today} now={now} timeZone={timeZone} />
+          <MemberHome resume={resume} local={local} goals={goals} feed={memberFeed} activityTypes={activityTypes} staging={memberStaging} pending={memberPending} today={today} now={now} timeZone={timeZone} />
         )}
       </TabContentMotion>
     </>

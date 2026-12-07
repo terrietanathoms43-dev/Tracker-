@@ -1,14 +1,17 @@
 import { ApprovalStaging } from "@/components/tasks/approval-staging";
 import { TaggedCommentList } from "@/components/tasks/tagged-comments";
 import { TaskList } from "@/components/tasks/task-list";
-import { ActivityFeed } from "@/components/dashboard/activity-feed";
+import { ActivityTypeFilter } from "@/components/activity/activity-type-filter";
+import { OverviewActivity } from "@/components/activity/overview-activity";
+import type { ActivityType } from "@/lib/activity/types";
 import { CountTiles } from "@/components/dashboard/count-tiles";
 import { GoalProgressList } from "@/components/dashboard/goal-progress";
 import { PanelEmpty } from "@/components/dashboard/panel";
 import { WorkloadCompact } from "@/components/dashboard/workload";
 import type { FeedEntry, GoalProgress } from "@/lib/dal/dashboard";
+import type { ProposalListItem } from "@/lib/dal/approvals";
 import type { ApprovalStagingTask } from "@/lib/dal/tasks";
-import type { StatusCatalog } from "@/lib/statuses";
+import type { StatusCatalogs } from "@/lib/statuses";
 import { tasksHref } from "@/lib/tasks/filters";
 import type { TaggedComment, TaskCounts, TaskListItem, WorkloadRow } from "@/lib/tasks/types";
 import { PanelTabs } from "./panel-tabs";
@@ -32,8 +35,12 @@ export type LeaderHomeData = {
   counts: TaskCounts;
   attention: TaskListItem[];
   workload: WorkloadRow[];
-  feed: FeedEntry[];
+  /** Recent Activity's preview, through the person's activity filter (2026-12-06). */
+  feed: { preview: FeedEntry[] };
+  activityTypes: ActivityType[];
   staging: ApprovalStagingTask[];
+  /** Tasks submitted for sign-off and still waiting (2026-12-06: they belong in Waiting for approval too). */
+  pending: ProposalListItem[];
   /** Open comments that tag this person, newest first (lib/dal/tasks.ts myWorkMentions). */
   mentions: TaggedComment[];
 };
@@ -47,7 +54,7 @@ export function LeaderHome({
   today,
   now,
   timeZone,
-  statuses,
+  catalogs,
 }: {
   data: LeaderHomeData;
   days: number;
@@ -58,14 +65,14 @@ export function LeaderHome({
   today: string;
   now: Date;
   timeZone: string;
-  statuses: StatusCatalog;
+  catalogs: StatusCatalogs;
 }) {
   return (
     <div className="grid gap-5">
-      <CountTiles counts={data.counts} days={days} statuses={statuses} quiet />
+      <CountTiles counts={data.counts} days={days} statuses={catalogs.default} quiet />
 
       {/* Supervisor Approval Staging Area: Eliminates hallucination before sign-off */}
-      <ApprovalStaging tasks={data.staging} />
+      <ApprovalStaging tasks={data.staging} proposals={data.pending} />
 
       {/* Dividers start after Needs Attention: the counts and the approvals above keep plain spacing. */}
       <DividedStack>
@@ -88,7 +95,8 @@ export function LeaderHome({
             {
               value: "activity",
               label: "Recent Activity",
-              content: <ActivityFeed items={data.feed} now={now} timeZone={timeZone} empty="No decisions or blockers yet. Completions, blockers, approvals and request decisions show up here." />,
+              aside: <ActivityTypeFilter value={data.activityTypes} />,
+              content: <OverviewActivity preview={data.feed.preview} types={data.activityTypes} glide={false} now={now} timeZone={timeZone} empty="Nothing of the kinds picked has happened yet." />,
             },
             {
               // Open comments that tag this person (2026-12-05): the latest few, the rest on My Work.
@@ -100,7 +108,7 @@ export function LeaderHome({
                 data.mentions.length === 0 ? (
                   <PanelEmpty>Nobody has tagged you in an open comment.</PanelEmpty>
                 ) : (
-                  <TaggedCommentList items={data.mentions.slice(0, MENTION_ROWS)} today={today} timeZone={timeZone} statuses={statuses} seeMore />
+                  <TaggedCommentList items={data.mentions.slice(0, MENTION_ROWS)} today={today} timeZone={timeZone} catalogs={catalogs} seeMore />
                 ),
             },
           ]}

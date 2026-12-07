@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "cn";
-import { CalendarRange, Check, Columns3, ListFilter, Search, SlidersHorizontal, X } from "lucide-react";
+import { CalendarRange, Check, ChevronsDownUp, ChevronsUpDown, Columns3, ListFilter, Search, SlidersHorizontal, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { NativeSelect } from "@/components/native-select";
@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
-import { TASK_PRIORITIES, TASK_PRIORITY_LABELS, type TaskPriority } from "@/lib/constants";
+import { TASK_PRIORITIES, TASK_PRIORITY_LABELS, TASK_SORT_COOKIE, type TaskPriority } from "@/lib/constants";
 import { LIMITS } from "@/lib/limits";
 import { statusLabel, type StatusCatalog } from "@/lib/statuses";
 import { boardStatuses } from "@/lib/tasks/board";
@@ -34,12 +34,21 @@ import {
 } from "@/lib/tasks/filters";
 import { nameOf } from "@/lib/tasks/people";
 import type { GoalOption, Person } from "@/lib/tasks/types";
+import { foldAll } from "./fold-all";
 
 // The task list's search, filters and sort, all kept in the URL. A filter that is on looks on: its control takes
 // the brand tint, and a row of chips under the toolbar says what is narrowing the list, each chip removable. The
 // project is not here: the navigation's project picker narrows every screen at once.
 
 const half = "w-[calc(50%-0.25rem)]";
+
+/** A year, like the app's other preference cookies. */
+const SORT_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
+
+/** Keeps the sort the person picked, so the list opens in it next time (2026-12-06). A shared link never writes it. */
+function saveSort(sort: TaskSort) {
+  document.cookie = `${TASK_SORT_COOKIE}=${sort}; path=/; max-age=${SORT_COOKIE_MAX_AGE}; samesite=lax`;
+}
 /** A picker whose value narrows the list: the same tint as the active nav item, so "on" is unmistakable. */
 const ACTIVE = "[&>select]:border-primary [&>select]:bg-sidebar-accent [&>select]:font-medium [&>select]:text-foreground";
 
@@ -132,7 +141,16 @@ export function TaskToolbar({ filters, view, people, goals, today, statuses: cat
   const [pending, startTransition] = useTransition();
   const [q, setQ] = useState(filters.q);
   const [open, setOpen] = useState(false);
-  const apply = (patch: Partial<TaskFilters>) => startTransition(() => router.replace(tasksHref({ ...filters, ...patch }, view), { scroll: false }));
+  const apply = (patch: Partial<TaskFilters>) => startTransition(() => router.replace(tasksHref({ ...filters, ...patch }, view, true), { scroll: false }));
+
+  // Arriving without a sort in the address (the navigation, a bookmark) opens in the saved sort: write it into the
+  // address too, without a new request, so the address on screen always says the order and copying it shares it.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("sort")) return;
+    params.set("sort", filters.sort);
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}?${params}${window.location.hash}`);
+  }, [filters.sort]);
 
   // The last search the box pushed to the URL itself — null when nothing is in flight. Its echo changes
   // nothing in the box; a search that isn't our echo (Clear filters, the back button, a shared link) is an
@@ -176,7 +194,11 @@ export function TaskToolbar({ filters, view, people, goals, today, statuses: cat
   // Goals of the chosen project only; without a project scope, every goal.
   const goalChoices = filters.project ? goals.filter((goal) => goal.projectId === filters.project) : goals;
   const sortSelect = (className: string, label: string) => (
-    <NativeSelect aria-label={label} className={className} value={filters.sort} onChange={(event) => apply({ sort: event.target.value as TaskSort })}>
+    <NativeSelect aria-label={label} className={className} value={filters.sort} onChange={(event) => {
+      const sort = event.target.value as TaskSort;
+      saveSort(sort);
+      apply({ sort });
+    }}>
       {Object.entries(SORT_LABELS).map(([value, text]) => (
         <option key={value} value={value}>
           {text}
@@ -296,6 +318,18 @@ export function TaskToolbar({ filters, view, people, goals, today, statuses: cat
               <Label htmlFor="show-closed" className={cn("text-[13px] font-normal", filters.closed ? "font-medium text-foreground" : "text-muted-foreground")}>
                 Show closed
               </Label>
+            </div>
+          ) : null}
+          {view === "list" ? (
+            <div className="flex items-center gap-1" role="group" aria-label="Fold the list" data-fold-all>
+              <Button type="button" variant="ghost" size="sm" className="h-8 text-[13px] text-muted-foreground" onClick={() => foldAll(true)}>
+                <ChevronsDownUp aria-hidden />
+                Collapse all
+              </Button>
+              <Button type="button" variant="ghost" size="sm" className="h-8 text-[13px] text-muted-foreground" onClick={() => foldAll(false)}>
+                <ChevronsUpDown aria-hidden />
+                Expand all
+              </Button>
             </div>
           ) : null}
         </div>

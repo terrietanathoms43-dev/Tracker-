@@ -95,8 +95,8 @@ export function DescriptionEditor({ taskId, description, editable }: { taskId: s
 }
 
 /** The status badge as a menu: one click for quick statuses, the small dialog for the ones that need input. */
-export function StatusEditor({ taskId, status, allowReject, hasParent = false }: { taskId: string; status: string; allowReject: boolean; hasParent?: boolean }) {
-  const statuses = useStatusCatalog();
+export function StatusEditor({ taskId, status, allowReject, hasParent = false, projectId }: { taskId: string; status: string; allowReject: boolean; hasParent?: boolean; projectId?: string | null }) {
+  const statuses = useStatusCatalog(projectId);
   const { change, pending } = useChangeStatus(taskId);
   return (
     <DropdownMenu>
@@ -107,7 +107,7 @@ export function StatusEditor({ taskId, status, allowReject, hasParent = false }:
         </span>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-52">
-        <StatusMenuItems current={status} allowReject={allowReject} hasParent={hasParent} onPick={(to) => change(status, to)} />
+        <StatusMenuItems current={status} allowReject={allowReject} hasParent={hasParent} projectId={projectId} onPick={(to) => change(status, to)} />
       </DropdownMenuContent>
     </DropdownMenu>
   );

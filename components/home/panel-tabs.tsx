@@ -26,6 +26,8 @@ export type PanelTab = {
   highlight?: boolean;
   /** The link at the row's right end while this tab is shown ("All open tasks →"). */
   link?: { href: string; label: string };
+  /** A control at the row's right end while this tab is shown, in place of a link (Recent Activity's filter). */
+  aside?: ReactNode;
   content: ReactNode;
 };
 
@@ -93,7 +95,7 @@ export function PanelTabs({ label, tabs, heightFrom, className }: { label: strin
     if (!bar || !list || !labelEl) return;
     const place = () => {
       bar.style.width = `${labelEl.offsetWidth}px`;
-      bar.style.transform = `translateX(${labelEl.getBoundingClientRect().left - list.getBoundingClientRect().left}px)`;
+      bar.style.transform = `translateX(${labelEl.getBoundingClientRect().left - list.getBoundingClientRect().left + list.scrollLeft}px)`;
     };
     if (!barPlaced.current) {
       bar.style.transition = "none";
@@ -120,8 +122,10 @@ export function PanelTabs({ label, tabs, heightFrom, className }: { label: strin
       asChild
     >
       <section aria-label={label} className={cn("min-w-0 overflow-hidden rounded-lg border bg-card", className)} data-panel-tabs>
-        <div className="flex items-center justify-between gap-3 border-b px-2 pr-4">
-          <TabsPrimitive.List ref={listRef} aria-label="Show" className="relative flex min-w-0 items-center gap-2 self-stretch">
+        {/* On a narrow screen the tabs scroll sideways and the control at the right drops to its own line under them,
+            instead of the two overlapping (2026-12-06). */}
+        <div className="flex flex-wrap items-center justify-between gap-x-3 border-b px-2 pr-4">
+          <TabsPrimitive.List ref={listRef} aria-label="Show" className="relative flex min-w-0 max-w-full items-center gap-2 self-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {tabs.map((item) => (
               <TabsPrimitive.Trigger key={item.value} value={item.value} className={triggerClass} data-panel-tab={item.value}>
                 <span className={labelClass}>
@@ -142,8 +146,10 @@ export function PanelTabs({ label, tabs, heightFrom, className }: { label: strin
             {/* The gold bar: one element that slides under whichever tab is shown, laid over the row's bottom rule. */}
             <span ref={barRef} aria-hidden className={cn("pointer-events-none absolute -bottom-px left-0 h-0.5 rounded-full bg-highlight opacity-0 transition-[transform,width] duration-[420ms] motion-reduce:transition-none", EASE)} />
           </TabsPrimitive.List>
-          {current?.link ? (
-            <Link href={current.link.href} className="inline-flex shrink-0 items-center gap-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground">
+          {current?.aside ? (
+            <div className="flex shrink-0 items-center pb-2 sm:pb-0">{current.aside}</div>
+          ) : current?.link ? (
+            <Link href={current.link.href} className="inline-flex shrink-0 items-center gap-1 pb-2 text-[13px] sm:pb-0 text-muted-foreground transition-colors hover:text-foreground">
               {current.link.label}
               <ArrowRight className="size-3" aria-hidden />
             </Link>
