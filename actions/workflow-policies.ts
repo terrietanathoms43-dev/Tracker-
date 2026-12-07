@@ -13,12 +13,11 @@ import { attachTaskPolicies, materializePolicies, materializeScopePolicies } fro
 import { codeRedFrozen } from "@/lib/tasks/code-red";
 import { statusDef } from "@/lib/statuses";
 import { requireViewer } from "@/lib/viewer";
-import { POLICY_SIGNOFFS } from "@/lib/tasks/workflow-policies";
 
 const id = z.string().min(1).max(64);
 const scope = z.object({ kind: z.enum(["workspace", "project", "goal"]), id });
-const definition = { name: z.string().trim().min(1).max(100), description: z.string().trim().max(1000).default(""), signoff: z.enum(POLICY_SIGNOFFS).default("signed"), labels: z.array(z.string().trim().min(1).max(200)).min(1).max(20) };
-const createSchema = z.object({ scope, ...definition, automatic: z.boolean() });
+const definition = { name: z.string().trim().min(1).max(100), description: z.string().trim().max(1000).default(""), labels: z.array(z.string().trim().min(1).max(200)).min(1).max(20) };
+const createSchema = z.object(definition);
 const attachSchema = z.object({ scope, policyId: id });
 async function validateScope(viewer: Awaited<ReturnType<typeof requireViewer>>, target: z.infer<typeof scope>) {
   if (target.kind === "workspace") {
@@ -33,14 +32,8 @@ async function validateScope(viewer: Awaited<ReturnType<typeof requireViewer>>, 
 export async function createWorkflowPolicy(input: z.input<typeof createSchema>) {
   return runAction("policies.create", createSchema, input, async (data) => {
     const viewer = await requireViewer();
-    await validateScope(viewer, data.scope);
-    await db.transaction(async (tx) => {
-      const [policy] = await tx.insert(workflowPolicies).values({ orgId: viewer.orgId, ownerKind: data.scope.kind, ownerId: data.scope.id, name: data.name, description: data.description, signoff: data.signoff, templates: data.labels.map((label) => ({ id: crypto.randomUUID(), label })), createdBy: viewer.userId }).returning({ id: workflowPolicies.id });
-      if (data.automatic) {
-        await tx.insert(workflowPolicyAttachments).values({ orgId: viewer.orgId, policyId: policy.id, scopeKind: data.scope.kind, scopeId: data.scope.id, createdBy: viewer.userId }).onConflictDoNothing();
-        await materializeScopePolicies(tx, viewer, data.scope, new Date());
-      }
-    });
+    if (!canManagePlanning(viewer)) throw new GuardError("forbidden");
+    await db.insert(workflowPolicies).values({ orgId: viewer.orgId, ownerKind: "workspace", ownerId: viewer.orgId, name: data.name, description: data.description, signoff: "signed", templates: data.labels.map((label) => ({ id: crypto.randomUUID(), label })), createdBy: viewer.userId });
     refresh();
     return ok(undefined, "Policy created.");
   });
@@ -89,7 +82,7 @@ export async function updateWorkflowPolicy(input: z.input<typeof updateSchema>) 
     const viewer = await requireViewer();
     const [owner] = await db.select({ kind: workflowPolicies.ownerKind, id: workflowPolicies.ownerId }).from(workflowPolicies).where(and(eq(workflowPolicies.orgId, viewer.orgId), eq(workflowPolicies.id, data.policyId)));
     if (!owner) throw new GuardError("not_found");
-    await validateScope(viewer, owner);
+    if (!canManagePlanning(viewer)) throw new GuardError("forbidden");
     await db.transaction(async (tx) => {
       const [policy] = await tx.select().from(workflowPolicies).where(and(eq(workflowPolicies.orgId, viewer.orgId), eq(workflowPolicies.id, data.policyId))).for("update");
       if (!policy || policy.retiredAt) throw new GuardError("not_found", "Restore this policy before editing it.");
@@ -98,7 +91,7 @@ export async function updateWorkflowPolicy(input: z.input<typeof updateSchema>) 
         const index = remaining.findIndex((item) => item.label === label);
         return index === -1 ? { id: crypto.randomUUID(), label } : remaining.splice(index, 1)[0];
       });
-      await tx.update(workflowPolicies).set({ name: data.name, description: data.description, signoff: data.signoff, templates, updatedAt: new Date() }).where(and(eq(workflowPolicies.orgId, viewer.orgId), eq(workflowPolicies.id, data.policyId)));
+      await tx.update(workflowPolicies).set({ name: data.name, description: data.description, signoff: "signed", templates, updatedAt: new Date() }).where(and(eq(workflowPolicies.orgId, viewer.orgId), eq(workflowPolicies.id, data.policyId)));
     });
     refresh();
     return ok(undefined, "Policy updated for future applications.");
@@ -122,7 +115,7 @@ export async function setWorkflowPolicyRetired(input: z.input<typeof retirementS
     const viewer = await requireViewer();
     const [owner] = await db.select({ kind: workflowPolicies.ownerKind, id: workflowPolicies.ownerId }).from(workflowPolicies).where(and(eq(workflowPolicies.orgId, viewer.orgId), eq(workflowPolicies.id, data.policyId)));
     if (!owner) throw new GuardError("not_found");
-    await validateScope(viewer, owner);
+    if (!canManagePlanning(viewer)) throw new GuardError("forbidden");
     await db.transaction(async (tx) => {
       const [policy] = await tx.select({ id: workflowPolicies.id }).from(workflowPolicies).where(and(eq(workflowPolicies.orgId, viewer.orgId), eq(workflowPolicies.id, data.policyId))).for("update");
       if (!policy) throw new GuardError("not_found");
