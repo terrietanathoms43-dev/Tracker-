@@ -11,7 +11,7 @@ import { lockTask } from "@/lib/dal/tasks";
 import { assertNotEditLocked } from "@/lib/dal/edit-locks";
 import { materializePolicies, materializeScopePolicies } from "@/lib/dal/workflow-policies";
 import { codeRedFrozen } from "@/lib/tasks/code-red";
-import { statusDef } from "@/lib/statuses";
+import {statusDefFor} from "@/lib/statuses";
 import { requireViewer } from "@/lib/viewer";
 
 const id = z.string().min(1).max(64);
@@ -57,14 +57,14 @@ export async function applyWorkflowPolicies(input: z.input<typeof applySchema>) 
   return runAction("policies.apply", applySchema, input, async (data) => {
     const viewer = await requireViewer();
     await db.transaction(async (tx) => {
-      const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
+      const locked = await lockTask(tx, viewer.orgId, data.taskId);
       // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
       await assertNotEditLocked(tx, viewer, data.taskId);
       if (!locked) throw new GuardError("not_found");
       if (!isWorker(viewer) || !canEditTask(viewer, locked.scope)) throw new GuardError("forbidden");
       if (locked.task.parentTaskId !== null) throw new GuardError("conflict", "Apply reusable policies on the top-level task.");
       if (codeRedFrozen(locked.task, viewer)) throw new GuardError("conflict", "This task is frozen during code red.");
-      const status = statusDef(viewer.statuses, locked.task.status);
+      const status = statusDefFor(viewer.catalogs, locked.task);
       if (status.closed || status.kind === "awaiting_approval") throw new GuardError("conflict", "Reopen or send back the task before applying policies.");
       await materializePolicies(tx, viewer.orgId, data.taskId, viewer.userId, new Date());
     });

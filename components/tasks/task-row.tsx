@@ -85,7 +85,7 @@ export function TaskRow({
   /** Folded away under its parent: the row glides shut (its height to nothing, fading) and is inert until opened. */
   folded?: boolean;
 }) {
-  const statuses = useStatusCatalog();
+  const statuses = useStatusCatalog(task.project?.id);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [open, setOpen] = useState(false);
   // The details mount on the first open and stay, so opening and closing both glide (the same 0fr/1fr grid glide as

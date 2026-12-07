@@ -31,6 +31,7 @@ import type { ConfigurableLimit } from "@/lib/limits";
 import type { Recurrence } from "@/lib/recurrence";
 import type { DueChangeKind, DueChangeStatus } from "@/lib/tasks/due-change";
 import type { TaskPolicyItem } from "@/lib/tasks/policy-checklist";
+import type { GroupListStatus } from "@/lib/tasks/types";
 import type { PolicyOwnerKind, PolicyScopeKind, PolicyTemplate } from "@/lib/tasks/workflow-policies";
 
 // The whole Trackwise schema (docs/PLAN.md §4), applied with `npm run db:push`. The 2026-11-03 overhaul (the
@@ -224,6 +225,8 @@ export const taskStatuses = pgTable(
     orgId: text("org_id")
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
+    /** The catalog this row belongs to: a project, or "" for the workspace default (project-less tasks, new projects' seed). */
+    projectId: text("project_id").notNull().default(""),
     /** "not_started" | … | a built-in TaskStatus key, or "custom_<8 hex>" for org-made statuses. */
     key: text("key").notNull(),
     label: text("label").notNull(),
@@ -238,7 +241,7 @@ export const taskStatuses = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex("task_statuses_org_key_idx").on(t.orgId, t.key)],
+  (t) => [uniqueIndex("task_statuses_org_key_idx").on(t.orgId, t.projectId, t.key)],
 );
 
 export const invitations = pgTable(
@@ -518,6 +521,7 @@ export const taskGroups = pgTable(
       .references(() => organizations.id, { onDelete: "cascade" }),
     /** Optional: what the tasks have in common ("Login revamp"). Without one the lists say "Group". */
     name: text("name"),
+    listStatus: jsonb("list_status").$type<GroupListStatus>(),
     createdBy: text("created_by")
       .notNull()
       .references(() => users.id),
@@ -794,6 +798,15 @@ export const notificationPreferences = pgTable("notification_preferences", {
   /** A proposal waits for my sign-off, or mine was decided. */
   emailProposal: boolean("email_proposal").notNull().default(true),
   emailComment: boolean("email_comment").notNull().default(false),
+});
+
+/** A device subscription belongs to a signed-in session, so revocation cascades on sign-out. */
+export const notificationPushSubscriptions = pgTable("notification_push_subscriptions", {
+  endpoint: text("endpoint").primaryKey(),
+  sessionId: text("session_id").notNull().references(() => sessions.id, { onDelete: "cascade" }).unique(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  createdAt: createdAt(),
 });
 
 // --- row types ----------------------------------------------------------------

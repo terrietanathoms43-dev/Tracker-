@@ -2,18 +2,22 @@
 
 import { cn } from "cn";
 import { Markdown } from "@/components/markdown";
-import { ArrowRight, AtSign, CheckCircle2, Hourglass, Link2, ListPlus, RotateCcw } from "lucide-react";
+import { ArrowRight, AtSign, Check, CheckCircle2, ChevronsUpDown, Hourglass, Link2, ListPlus, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useEffect, useState, useTransition, type ReactNode } from "react";
-import { loadHistory, setCommentResolved } from "@/actions/tasks";
+import { assignComment, loadHistory, setCommentResolved } from "@/actions/tasks";
 import { StatusIcon } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { UserAvatar } from "@/components/user-avatar";
-import { useStatusCatalog } from "@/components/status-catalog";
-import { statusDef } from "@/lib/statuses";
+import { useStatusCatalogs } from "@/components/status-catalog";
+import { catalogOf, statusDef } from "@/lib/statuses";
 import { LIMITS } from "@/lib/limits";
+import { useTaskFormOptions } from "@/components/tasks/use-task-form-options";
 import { commentWaitsMessage, titleFromComment, waitsForLabel } from "@/lib/tasks/comment-tasks";
 import { historyFilterCookie } from "@/lib/tasks/history-filter";
+import { sameIds } from "@/lib/tasks/assignees";
 import { nameOf } from "@/lib/tasks/people";
 import type { HistoryFilter, HistoryItem, HistoryPage } from "@/lib/tasks/types";
 import { toastResult } from "@/lib/toast-result";
@@ -46,7 +50,7 @@ function MakeTaskButton({ task, item }: { task: HistoryTask; item: HistoryItem }
       size="sm"
       variant="ghost"
       className="h-7 shrink-0 text-[13px] text-muted-foreground"
-      aria-label={`Create sub-task from the comment by ${nameOf(item.actor)}`}
+      aria-label={`Make a sub-task from the comment by ${nameOf(item.actor)}`}
       data-make-task
       onClick={() =>
         openCreate({
@@ -62,8 +66,78 @@ function MakeTaskButton({ task, item }: { task: HistoryTask; item: HistoryItem }
       }
     >
       <ListPlus aria-hidden />
-      Create sub-task
+      Make a sub-task
     </Button>
+  );
+}
+
+/**
+ * "Tag" on one open comment (the 2026-12-07 ticket): tag one or more people on a comment already posted,
+ * without editing its text — the same searchable people list the assignees picker uses. Saving the list
+ * replaces the comment's tags, so unticking everyone clears them. Newly tagged people are told and find the
+ * comment in Tagged in comments while it stays open.
+ */
+function TagCommentButton({ taskId, item }: { taskId: string; item: HistoryItem }) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState<string[]>(() => item.mentions.map((person) => person.id));
+  const [pending, startTransition] = useTransition();
+  const { options } = useTaskFormOptions();
+  const tagged = item.mentions;
+  // Someone tagged who is no longer a worker here stays pickable, so saving doesn't silently drop them.
+  const people = options === null ? [] : [...tagged.filter((person) => !options.people.some((each) => each.id === person.id)), ...options.people];
+  const toggle = (personId: string) => setValue((current) => (current.includes(personId) ? current.filter((each) => each !== personId) : [...current, personId]));
+  function save() {
+    const current = tagged.map((person) => person.id);
+    if (sameIds(current, value)) return;
+    startTransition(async () => {
+      const result = await assignComment({ taskId, commentId: item.id, userIds: value });
+      if (!toastResult(result)) setValue(current);
+    });
+  }
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) setValue(tagged.map((person) => person.id));
+        else save();
+      }}
+    >
+      <PopoverTrigger
+        aria-label={`Tag people on the comment by ${nameOf(item.actor)}`}
+        disabled={pending}
+        data-tag-comment
+        className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+      >
+        <AtSign className="size-3.5" aria-hidden />
+        Tag
+        <ChevronsUpDown className="size-3 text-muted-foreground/70" aria-hidden />
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-64 p-0">
+        <Command loop>
+          <CommandInput placeholder="Search people…" maxLength={LIMITS.search} />
+          <CommandList>
+            <CommandEmpty>{options === null ? "Loading…" : "Nobody matches."}</CommandEmpty>
+            <CommandGroup heading="People to tag">
+              {people.map((person) => {
+                const on = value.includes(person.id);
+                const me = options !== null && person.id === options.viewerId;
+                return (
+                  <CommandItem key={person.id} value={`person ${nameOf(person)} ${person.email ?? ""} ${me ? "me" : ""}`} onSelect={() => toggle(person.id)} aria-selected={on} data-picked={on ? "true" : undefined}>
+                    <UserAvatar name={person.name} email={person.email} image={person.image} size="sm" />
+                    <span className="min-w-0 flex-1 truncate">
+                      {nameOf(person)}
+                      {me ? <span className="text-muted-foreground"> (me)</span> : null}
+                    </span>
+                    <Check className={cn("size-4", on ? "opacity-100" : "opacity-0")} aria-hidden />
+                  </CommandItem>
+                );
+              })}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -100,8 +174,8 @@ function ResolveButton({ taskId, item }: { taskId: string; item: HistoryItem }) 
 
 /** One task made from a comment, as a chip beside "Make a task": its status, its title (a link) and its status in words. */
 function MadeTaskChip({ made }: { made: HistoryItem["tasks"][number] }) {
-  const statuses = useStatusCatalog();
-  const def = statusDef(statuses, made.status);
+  const catalogs = useStatusCatalogs();
+  const def = statusDef(catalogOf(catalogs, made.projectId), made.status);
   return (
     <Link
       href={`/tasks/${made.id}`}
@@ -171,12 +245,12 @@ function CommentBody({ body, item, className }: { body: string; item: HistoryIte
 }
 
 function Entry({ task, item, canResolve }: { task: HistoryTask; item: HistoryItem; canResolve: boolean }) {
-  const statuses = useStatusCatalog();
+  const catalogs = useStatusCatalogs();
   const taskId = task.id;
   const comment = item.type === "comment";
   const resolved = comment && item.resolved !== null;
   // Open tasks made from the comment: it cannot be resolved by hand until they are closed.
-  const waitingFor = comment && !resolved ? item.tasks.filter((made) => !statusDef(statuses, made.status).closed) : [];
+  const waitingFor = comment && !resolved ? item.tasks.filter((made) => !statusDef(catalogOf(catalogs, made.projectId), made.status).closed) : [];
   return (
     <li className="flex gap-3 py-2.5">
       <UserAvatar name={item.actor.name} email={item.actor.email} image={item.actor.image} size="sm" className="mt-0.5" />
@@ -224,7 +298,7 @@ function Entry({ task, item, canResolve }: { task: HistoryTask; item: HistoryIte
                   <span className="inline-flex items-center gap-1.5 text-muted-foreground">
                     <CheckCircle2 className="size-3.5 text-status-green-dot" aria-hidden />
                     Resolved by {item.resolved!.by}
-                    {item.tasks.length > 0 && item.tasks.every((made) => statusDef(statuses, made.status).closed) ? ` · ${item.tasks.length === 1 ? "its task was" : "its tasks were"} closed` : ""}
+                    {item.tasks.length > 0 && item.tasks.every((made) => statusDef(catalogOf(catalogs, made.projectId), made.status).closed) ? ` · ${item.tasks.length === 1 ? "its task was" : "its tasks were"} closed` : ""}
                   </span>
                 ) : (
                   <span className="font-medium text-status-amber-fg">Open comment</span>
@@ -255,7 +329,9 @@ function Entry({ task, item, canResolve }: { task: HistoryTask; item: HistoryIte
                   {item.tasks.map((made) => (
                     <MadeTaskChip key={made.id} made={made} />
                   ))}
-                  {canResolve && !resolved ? task.commentSubtaskBlock === null ? <MakeTaskButton task={task} item={item} /> : <span className="text-xs text-muted-foreground" title={task.commentSubtaskBlock}>{task.commentSubtaskBlock}</span> : null}
+                  {/* One sub-task per comment: once it has one, the chip above is the way to it (2026-12-06). */}
+                  {canResolve && !resolved && item.tasks.length === 0 ? task.commentSubtaskBlock === null ? <MakeTaskButton task={task} item={item} /> : <span className="text-xs text-muted-foreground" title={task.commentSubtaskBlock}>{task.commentSubtaskBlock}</span> : null}
+                  {canResolve && !resolved ? <TagCommentButton taskId={taskId} item={item} /> : null}
                   {waitingFor.length > 0 ? (
                     <span
                       className="inline-flex h-7 min-w-0 items-center gap-1.5 px-1.5 font-medium text-status-amber-fg"

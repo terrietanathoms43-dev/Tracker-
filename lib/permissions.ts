@@ -1,6 +1,6 @@
 import { ORG_ROLES, type OrgRole, type ProposalStatus } from "@/lib/constants";
 import type { ConfigurableLimit } from "@/lib/limits";
-import type { StatusCatalog } from "@/lib/statuses";
+import type { StatusCatalog, StatusCatalogs } from "@/lib/statuses";
 
 /**
  * Who may do what (docs/PLAN.md §3, 2026-11-03 log). Pure predicates over a Viewer and the scope of a resource,
@@ -18,8 +18,10 @@ export type Viewer = {
   toggles?: PermissionToggles;
   /** Admin-tuned limits for this workspace (org_config.limits); absent means every LIMITS default. */
   limits?: Partial<Record<ConfigurableLimit, number>>;
-  /** The workspace's task statuses, resolved (task_statuses over the defaults). Travels with the viewer to every screen. */
+  /** The workspace's own task statuses, resolved (task_statuses over the defaults) — the catalog project-less tasks use. */
   statuses: StatusCatalog;
+  /** Every catalog in the workspace: `default` (the workspace's, what `statuses` is) plus each project's own. Read a task's with `catalogOf(catalogs, task.projectId)`. */
+  catalogs: StatusCatalogs;
 };
 
 /**

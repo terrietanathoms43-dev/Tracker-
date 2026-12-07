@@ -41,7 +41,7 @@ export function TaskCard({
    overlay?: boolean;
    inGroup?: boolean;
 }) {
-   const statuses = useStatusCatalog();
+   const statuses = useStatusCatalog(task.project?.id);
    const [sheetOpen, setSheetOpen] = useState(false);
    const { handlers, swallowClick } = useLongPress(() => setSheetOpen(true));
    return (

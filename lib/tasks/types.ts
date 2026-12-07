@@ -13,11 +13,14 @@ export type Person = { id: string; name: string | null; email: string | null; im
 /** Who a task is assigned to: any number of people, all equal (docs/PLAN.md, 2026-10-18 and 2026-10-30 logs). */
 export type Assignees = Person[];
 
-/** A group of tasks as a row names it: its optional name and how many live tasks are in it. */
-export type TaskGroupRef = { id: string; name: string | null; size: number };
+/** The status and catalog last chosen for the group's section in the List. */
+export type GroupListStatus = { status: string; projectId: string | null };
+
+/** A group of tasks as a row names it. */
+export type TaskGroupRef = { id: string; name: string | null; size: number; listStatus: GroupListStatus | null };
 
 /** A task named beside something else (a task made from a comment, the task a comment sits on): enough for a link and a status mark. */
-export type TaskRef = { id: string; title: string; status: string };
+export type TaskRef = { id: string; title: string; status: string; projectId?: string | null };
 
 /** One row of any task list, board column or My Work group. The row expands to show the longer fields. */
 export type TaskListItem = {
@@ -68,6 +71,8 @@ export type TaskListItem = {
   /** Whether the viewer may set or clear the flag (leaders and admins). */
   canFlagCodeRed: boolean;
   updatedAt: string;
+  /** When it was made (the main lists carry it, for the List tab's Newest sections). */
+  createdAt?: string;
   /** Attention lists only: why it is there ("Overdue", "Your approval", …). */
   reason?: string;
 };
@@ -317,4 +322,5 @@ export type TaskProgress = { completed: number; total: number; blocked: number; 
 export type TaskCounts = { active: number; completed: number; overdue: number; blocked: number; awaiting: number };
 
 /** One person's open work (person null = nobody). */
-export type WorkloadRow = { person: Person | null; active: TaskListItem[]; blocked: number; overdue: number };
+/** One person's open work (`active`), its trouble, and what they completed since the period began (Home's Workload; 2026-12-05). */
+export type WorkloadRow = { person: Person | null; active: TaskListItem[]; blocked: number; overdue: number; completed: number };

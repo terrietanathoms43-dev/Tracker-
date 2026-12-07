@@ -1,3 +1,4 @@
+import { ALL_FEED_KINDS } from "@/lib/activity/types";
 import { TASK_PRIORITY_LABELS, type TaskActivityKind, type TaskPriority } from "@/lib/constants";
 import { factoryWorded, statusLabel, statusOf, type StatusCatalog } from "@/lib/statuses";
 import { calendarDaysBetween, dayKey, formatAbsolute, formatDay } from "@/lib/time";
@@ -39,6 +40,8 @@ export type HistoryRow = {
 };
 
 const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : null);
+/** " · 3 sub-tasks now" on a parent's sub-task line, from the count it recorded (2026-12-05). */
+const subTaskCount = (payload: Record<string, unknown>) => (typeof payload.subTasks === "number" ? ` · ${payload.subTasks === 0 ? "no sub-tasks" : payload.subTasks === 1 ? "1 sub-task" : `${payload.subTasks} sub-tasks`} now` : "");
 const storedLabel = (statuses: StatusCatalog, value: unknown) => {
   if (typeof value !== "string" || value === "") return null;
   // Deferred was a status until 2026-11-24: history rows from then still name it.
@@ -169,9 +172,12 @@ function activityPhrase(row: HistoryRow, today: string, statuses: StatusCatalog)
       return { phrase: namedPhrase(statuses, row.kind, after), change: null };
     case "merged":
       return { phrase: text(after.parentTitle) ? `merged it into ${text(after.parentTitle)}` : "merged it into its parent", change: null };
+    // On the parent (2026-12-05): a sub-task made under it, attached, detached or deleted, and how many it has now.
     case "attached":
+      if (text(after.childTitle)) return { phrase: `${after.how === "added" ? "added a sub-task" : "attached a sub-task"}: ${text(after.childTitle)}${subTaskCount(after)}`, change: null };
       return { phrase: text(after.parentTitle) ? `attached it to ${text(after.parentTitle)}` : "attached it to a task", change: null };
     case "detached":
+      if (text(before.childTitle)) return { phrase: `${before.how === "deleted" ? "deleted the sub-task" : "detached the sub-task"} ${text(before.childTitle)}${subTaskCount(before)}`, change: null };
       return { phrase: text(before.parentTitle) ? `detached it from ${text(before.parentTitle)}` : "detached it from its parent", change: null };
     case "grouped": {
       const name = text(after.groupName);
@@ -191,6 +197,15 @@ function activityPhrase(row: HistoryRow, today: string, statuses: StatusCatalog)
       return { phrase: text(after.byTaskId) ? "resolved a comment by closing the task made from it" : "resolved a comment", change: null };
     case "comment_reopened":
       return { phrase: text(after.byTaskId) ? "opened a comment again by reopening the task made from it" : "reopened a comment", change: null };
+    // Tagging people on an already-posted comment (2026-12-07 ticket): the name lists are stored, so the line
+    // still reads right after a rename.
+    case "comment_tagged": {
+      const was = Array.isArray(before.tagged) ? before.tagged.filter((name): name is string => typeof name === "string") : [];
+      const now = Array.isArray(after.tagged) ? after.tagged.filter((name): name is string => typeof name === "string") : [];
+      if (was.length === 0) return { phrase: `tagged ${joinNames(now)} in a comment`, change: null };
+      if (now.length === 0) return { phrase: `untagged ${joinNames(was)} from a comment`, change: null };
+      return { phrase: "changed who a comment tags", change: { before: joinNames(was), after: joinNames(now) } };
+    }
     case "link_added":
       return { phrase: `added evidence: ${text(after.label) ?? text(after.url) ?? "a link"}`, change: null };
     case "link_removed":
@@ -249,19 +264,39 @@ export function phraseHistory(row: HistoryRow, timeZone: string, now: Date, stat
   };
 }
 
-/** The activity kinds worth a line in the Home and Members feeds (docs/PLAN.md §8): decisions and problems, not edits. */
-export const FEED_KINDS = ["completed", "blocked", "unblocked", "approved", "sent_back", "rejected", "due_changed", "reopened", "proposal_approved", "proposal_declined"] as const satisfies readonly TaskActivityKind[];
-export type FeedKind = (typeof FEED_KINDS)[number];
+/**
+ * The activity kinds the Home feed and the /activity history may show (2026-12-06: every kind a type of the activity
+ * filter names, lib/activity/types.ts; which of them a person sees is their filter). Edits and links stay out.
+ */
+export const FEED_KINDS = ALL_FEED_KINDS;
+export type FeedKind = TaskActivityKind;
 
-const FEED_VERBS: Record<Exclude<FeedKind, NamedKind>, string> = {
+const FEED_VERBS: Partial<Record<TaskActivityKind, string>> = {
+  created: "created",
+  commented: "commented on",
   unblocked: "unblocked",
+  approval_requested: "asked for approval on",
   approved: "approved",
   sent_back: "sent back",
-  due_changed: "changed the due date of",
-  reopened: "reopened",
+  proposal_sent: "sent for sign-off",
+  proposal_signed: "signed off a step of",
   proposal_approved: "approved the proposal",
   proposal_declined: "declined the proposal",
+  merged: "merged",
+  reopened: "reopened",
+  due_changed: "changed the due date of",
+  deferred: "deferred",
+  scheduled: "set a due date on",
+  brought_forward: "brought forward",
+  due_removed: "removed the due date of",
+  progress_updated: "posted an update on",
+  assigned: "changed who is on",
+  handed_over: "handed over",
+  status_changed: "changed the status of",
 };
+
+/** Kinds whose note is a due date moving: "Dec 4 → Dec 9". */
+const DATE_KINDS: readonly TaskActivityKind[] = ["due_changed", "deferred", "scheduled", "brought_forward", "due_removed"];
 
 /** One row of the feed query (lib/dal/tasks.ts recentActivity), before it is phrased. */
 export type FeedRow = {
@@ -273,12 +308,13 @@ export type FeedRow = {
   createdAt: Date;
   taskId: string;
   taskTitle: string;
+  projectId: string | null;
   actor: { id: string; name: string | null; email: string | null; image: string | null };
 };
 
 /** The feed's verb: "completed", or "marked Complete JA" once the workspace renamed the status. */
 function feedVerb(row: FeedRow, statuses: StatusCatalog): string {
-  if (row.kind !== "completed" && row.kind !== "blocked" && row.kind !== "rejected") return FEED_VERBS[row.kind];
+  if (row.kind !== "completed" && row.kind !== "blocked" && row.kind !== "rejected" && row.kind !== "cancelled") return FEED_VERBS[row.kind] ?? "updated";
   const status = enteredStatus(statuses, row.kind, row.after);
   return status === undefined || factoryWorded(status) ? NAMED_VERBS[row.kind].verb : `marked ${status.label}:`;
 }
@@ -288,9 +324,11 @@ export function phraseFeed(row: FeedRow, today: string, statuses: StatusCatalog)
   const verb = feedVerb(row, statuses);
   const actorName = row.actor.name ?? row.actor.email ?? "Someone";
   const note =
-    row.kind === "due_changed"
+    DATE_KINDS.includes(row.kind)
       ? `${dayOrNone(row.before?.dueDate, today)} → ${dayOrNone(row.after?.dueDate, today)}`
-      : row.note;
+      : row.kind === "commented"
+        ? (text(row.after?.excerpt) ?? row.note)
+        : row.note;
   return {
     id: row.id,
     kind: row.kind,

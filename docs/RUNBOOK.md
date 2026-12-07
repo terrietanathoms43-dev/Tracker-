@@ -36,6 +36,8 @@ Either job asks the server for one word, `staging` or `production`, and the serv
 
 ## Staging
 
+**Group status sections** require `task_groups.list_status` before the feature deploys. Back up the target database and run `npm run db:push` from the approved release schema that includes the target branch's existing changes. For a staging preflight before the PR merges, the exact additive change is `ALTER TABLE public.task_groups ADD COLUMN IF NOT EXISTS list_status jsonb;`. Existing groups appear under **Groups · No status** until their members match and someone chooses **Match status to tasks**. No backfill is required.
+
 Staging is the `staging` branch running as a second copy of the app on the same VPS, on its own database, so a change is used by a person before it reaches production. Work reaches production this way: a `feature/<name>` branch off `staging` → a reviewed pull request into `staging` (squash-merged; the push deploys staging) → the author and the owner try it on staging → a release pull request `staging` → `main` (merged with a merge commit, never squashed, so the two branches don't drift; then Deploy production is run from the Actions tab). A hotfix branches off `main`, merges into `main` by pull request, and `main` is then merged back into `staging` so the next release keeps the fix. Both branches are protected: changes arrive only by pull request with the quality checks green.
 
 Setting it up once, on the VPS as the app user (`<repo>` is the remote the production checkout pulls from: `git -C <production dir> remote get-url origin`):

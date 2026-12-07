@@ -1,5 +1,6 @@
+import { catalogOf, statusOf, type StatusCatalogs } from "@/lib/statuses";
 import { nestSubTasks, type NestedRow } from "./sub-tasks";
-import type { TaskGroupRef, TaskListItem } from "./types";
+import type { GroupListStatus, TaskGroupRef, TaskListItem } from "./types";
 
 // Tasks grouped together (docs/PLAN.md, 2026-11-11 log): equals, not parent and child. Wherever a list shows two or
 // more tasks of one group, they sit side by side inside one border, at the place of the first of them; the list
@@ -93,6 +94,21 @@ export function groupRuns<T extends { group: TaskGroupRef | null }>(items: T[]):
 
 /** "Login revamp", or "Group" for one without a name. */
 export const groupLabel = (group: Pick<TaskGroupRef, "name">): string => group.name?.trim() || "Group";
+
+/** A shared key must mean the same thing in each member's catalog. */
+export function matchingGroupStatus(catalogs: StatusCatalogs, members: GroupListStatus[]): GroupListStatus | null {
+  if (members.length < 2) return null;
+  const [first, ...rest] = members;
+  const definition = statusOf(catalogOf(catalogs, first.projectId), first.status);
+  if (!definition) return null;
+  return rest.every((member) => member.status === first.status && statusOf(catalogOf(catalogs, member.projectId), member.status)?.kind === definition.kind)
+    ? { status: first.status, projectId: first.projectId }
+    : null;
+}
+
+export function groupListStatusDef(catalogs: StatusCatalogs, status: GroupListStatus | null) {
+  return status === null ? undefined : statusOf(catalogOf(catalogs, status.projectId), status.status);
+}
 
 /** "3 tasks", or "2 of 5 tasks here" when the list holds only part of the group. */
 export function describeGroupCount(shown: number, size: number): string {

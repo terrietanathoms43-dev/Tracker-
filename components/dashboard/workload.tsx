@@ -9,7 +9,9 @@ import { tasksHref } from "@/lib/tasks/filters";
 import { nameOf } from "@/lib/tasks/people";
 import { statusDef, type StatusCatalog } from "@/lib/statuses";
 import type { Person, WorkloadRow } from "@/lib/tasks/types";
+import { DEFAULT_PERIOD } from "@/lib/dashboard/period";
 import { PanelEmpty } from "./panel";
+import { WorkloadCompactList } from "./workload-compact";
 
 // Who holds what: one row per worker with their open tasks, and an Unassigned row last (lib/dal/tasks.ts workload).
 
@@ -95,25 +97,23 @@ export function Workload({ rows, today, statuses }: { rows: WorkloadRow[]; today
   );
 }
 
-/** Home's short version: name, open count and trouble, each row a link to that person's open tasks. */
-export function WorkloadCompact({ rows }: { rows: WorkloadRow[] }) {
-  if (rows.length === 0) return <PanelEmpty>Nobody in the workspace does work yet.</PanelEmpty>;
+/**
+ * Home's short version: name, trouble, completed in Home's period and open count, sortable, with Idle for anyone
+ * with nothing open (components/dashboard/workload-compact.tsx). Only what the rows show goes to the browser.
+ */
+export function WorkloadCompact({ rows, days = DEFAULT_PERIOD }: { rows: WorkloadRow[]; days?: number }) {
   return (
-    <ul className="divide-y">
-      {rows.map((row) => (
-        <li key={row.person?.id ?? "unassigned"}>
-          <Link
-            href={assigneeFilter(row)}
-            className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-accent/60"
-            title={row.active.map((task) => task.title).join("\n") || undefined}
-          >
-            <PersonMark person={row.person} />
-            <span className={cn("min-w-0 flex-1 truncate text-sm font-medium", row.person === null && "text-muted-foreground")}>{nameOf(row.person, "Unassigned")}</span>
-            <TroubleCounts row={row} className="shrink-0" />
-            <span className={cn("w-16 shrink-0 text-right text-[13px] tabular-nums", row.active.length === 0 ? "text-muted-foreground" : "font-medium")}>{row.active.length} active</span>
-          </Link>
-        </li>
-      ))}
-    </ul>
+    <WorkloadCompactList
+      days={days}
+      rows={rows.map((row) => ({
+        person: row.person,
+        open: row.active.length,
+        completed: row.completed,
+        blocked: row.blocked,
+        overdue: row.overdue,
+        titles: row.active.map((task) => task.title),
+        href: assigneeFilter(row),
+      }))}
+    />
   );
 }

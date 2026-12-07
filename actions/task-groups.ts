@@ -15,7 +15,7 @@ import { log } from "@/lib/log";
 import { canGroupTask, canManageTaskGroup, isLive, isWorker, type TaskScope, type Viewer } from "@/lib/permissions";
 import { optionalText } from "@/lib/sanitize";
 import { CODE_RED_FROZEN_MESSAGE, codeRedFrozen } from "@/lib/tasks/code-red";
-import { GROUP_REFUSALS, groupLabel } from "@/lib/tasks/groups";
+import { GROUP_REFUSALS, groupLabel, matchingGroupStatus } from "@/lib/tasks/groups";
 import { requireViewer } from "@/lib/viewer";
 
 // Tasks grouped together (docs/PLAN.md, 2026-11-11 log): equals that every list draws side by side inside one
@@ -68,7 +68,7 @@ export async function groupTasks(input: z.input<typeof groupSchema>): Promise<Ac
       const outcome: Outcome = { done: 0, failed: [] };
       const joining: Locked[] = [];
       for (const taskId of ids) {
-        const locked = await lockTask(tx, viewer.orgId, taskId, viewer.statuses);
+        const locked = await lockTask(tx, viewer.orgId, taskId);
         // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
         await assertNotEditLocked(tx, viewer, taskId);
         if (locked === null) {
@@ -96,7 +96,14 @@ export async function groupTasks(input: z.input<typeof groupSchema>): Promise<Ac
       if (target === null) {
         const [row] = await tx
           .insert(taskGroups)
-          .values({ orgId: viewer.orgId, name: data.name || null, createdBy: viewer.userId, createdAt: now, updatedAt: now })
+          .values({
+            orgId: viewer.orgId,
+            name: data.name || null,
+            listStatus: matchingGroupStatus(viewer.catalogs, joining.map(({ task }) => task)),
+            createdBy: viewer.userId,
+            createdAt: now,
+            updatedAt: now,
+          })
           .returning({ id: taskGroups.id, name: taskGroups.name });
         target = row;
       } else if (data.name !== "" && data.name !== target.name) {
@@ -151,7 +158,7 @@ export async function ungroupTask(input: z.input<typeof ungroupSchema>): Promise
     const now = new Date();
     const scope = { orgId: viewer.orgId, actorId: viewer.userId };
     const gone = await db.transaction(async (tx) => {
-      const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
+      const locked = await lockTask(tx, viewer.orgId, data.taskId);
       // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
       await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");
@@ -176,8 +183,9 @@ async function lockGroup(tx: Tx, viewer: Viewer, groupId: string) {
   if (group === null) throw new GuardError("not_found", "That group doesn't exist any more.");
   const members: Locked[] = [];
   const scopes: TaskScope[] = [];
-  for (const member of await groupMembers(tx, viewer.orgId, groupId)) {
-    const locked = await lockTask(tx, viewer.orgId, member.id, viewer.statuses);
+  const memberIds = (await groupMembers(tx, viewer.orgId, groupId)).map((member) => member.id).sort();
+  for (const memberId of memberIds) {
+    const locked = await lockTask(tx, viewer.orgId, memberId);
     if (locked === null) continue;
     members.push(locked);
     scopes.push(locked.scope);
@@ -189,6 +197,39 @@ async function lockGroup(tx: Tx, viewer: Viewer, groupId: string) {
 }
 
 const renameSchema = z.object({ groupId: id, name: optionalText(LIMITS.groupName) });
+
+const syncGroupStatusSchema = z.object({ groupId: id });
+
+/** Move the group's List section to the status currently shared by all its tasks. */
+export async function syncGroupStatus(input: z.input<typeof syncGroupStatusSchema>): Promise<ActionResult> {
+  return runAction("tasks.group_status", syncGroupStatusSchema, input, async (data) => {
+    const viewer = await requireViewer();
+    const changed = await db.transaction(async (tx) => {
+      const { group, members } = await lockGroup(tx, viewer, data.groupId);
+      const where = and(eq(taskGroups.id, group.id), eq(taskGroups.orgId, viewer.orgId));
+      // Membership changes lock their task rows first. Lock the group after its tasks, then check for
+      // any member added or removed before the locks were acquired.
+      const [lockedGroup] = await tx.select({ listStatus: taskGroups.listStatus }).from(taskGroups).where(where).for("update");
+      if (!lockedGroup) throw new GuardError("not_found", "That group doesn't exist any more.");
+      const memberIds = new Set(members.filter(({ task }) => task.groupId === group.id).map(({ task }) => task.id));
+      const current = await groupMembers(tx, viewer.orgId, group.id);
+      if (current.length !== memberIds.size || current.some((member) => !memberIds.has(member.id))) {
+        throw new GuardError("conflict", "The group changed while it was open. Refresh it and try again.");
+      }
+      const status = members.every(({ task }) => task.groupId === group.id && isLive(task))
+        ? matchingGroupStatus(viewer.catalogs, members.map(({ task }) => task))
+        : null;
+      if (status === null) throw new GuardError("conflict", "Every task in the group must share the same status before you can move the group.");
+      if (lockedGroup.listStatus?.status === status.status && lockedGroup.listStatus.projectId === status.projectId) return false;
+      await tx.update(taskGroups).set({ listStatus: status, updatedAt: new Date() }).where(where);
+      return true;
+    });
+    refresh();
+    if (!changed) return ok(undefined, "The group already has that status.");
+    log.info("tasks.group_status_updated", { orgId: viewer.orgId, groupId: data.groupId, by: viewer.userId });
+    return ok(undefined, "Group status updated.");
+  });
+}
 
 /** Names a group, or takes its name away (the lists then say "Group"). */
 export async function renameGroup(input: z.input<typeof renameSchema>): Promise<ActionResult> {

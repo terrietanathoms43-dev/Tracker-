@@ -21,13 +21,16 @@ import { toastResult } from "@/lib/toast-result";
 
 const stepName = (step: ApprovalStepView) => describeStepPeople(step.users.map((user) => nameOf(user)));
 
-/** "Terri Tan ✓ → Max Reid (up next) → Avery Admin" as chips, so the whole chain is visible at once. */
+/** Show who decided each finished step and who can act on the steps still waiting. */
 export function ApprovalChain({ steps, currentId, className }: { steps: ApprovalStepView[]; currentId: string | null; className?: string }) {
   if (steps.length === 0) return null;
   return (
     <ol className={cn("flex flex-wrap items-center gap-1.5", className)} aria-label="Sign-off chain">
       {steps.map((step, index) => {
         const current = step.id === currentId;
+        const label = step.decision === null
+          ? stepName(step)
+          : step.decidedBy ? nameOf(step.decidedBy) : "Name unavailable";
         return (
           <li key={step.id} className="flex items-center gap-1.5">
             {index > 0 ? <span className="text-muted-foreground" aria-hidden>→</span> : null}
@@ -41,7 +44,9 @@ export function ApprovalChain({ steps, currentId, className }: { steps: Approval
               )}
             >
               {step.decision === "approved" ? <Check className="size-3" aria-hidden /> : step.decision === "declined" ? <X className="size-3" aria-hidden /> : null}
-              {stepName(step)}
+              {step.decision === "approved" ? <span className="sr-only">Signed off by </span> : null}
+              {step.decision === "declined" ? <span className="sr-only">Declined by </span> : null}
+              {label}
               {step.decision === null && current ? <span className="font-normal opacity-80">· up next</span> : null}
             </span>
           </li>

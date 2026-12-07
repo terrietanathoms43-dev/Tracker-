@@ -54,12 +54,12 @@ export async function createGoalCloser(
 }
 
 /** The goal's closer rows, locked: one, unless old data left none (or a copy left two). */
-function closersOf(tx: Tx, orgId: string, goalId: string, catalog: StatusCatalog) {
+function closersOf(tx: Tx, orgId: string, goalId: string) {
   return tx
     .select({
       id: tasks.id,
       title: tasks.title,
-      status: tasks.status,
+      status: tasks.status, projectId: tasks.projectId,
       dueDate: tasks.dueDate,
       startedAt: tasks.startedAt,
       approverId: tasks.approverId,
@@ -69,7 +69,7 @@ function closersOf(tx: Tx, orgId: string, goalId: string, catalog: StatusCatalog
       sourceCommentId: tasks.sourceCommentId,
       proposalStatus: tasks.proposalStatus,
       openComments: openCommentsSql,
-      commentsWaitingOnTasks: commentsWaitingSql(catalog),
+      commentsWaitingOnTasks: commentsWaitingSql,
     })
     .from(tasks)
     .where(and(eq(tasks.orgId, orgId), eq(tasks.goalId, goalId), eq(tasks.goalCloser, true)))
@@ -82,7 +82,7 @@ function closersOf(tx: Tx, orgId: string, goalId: string, catalog: StatusCatalog
  * (lib/dal/comment-tasks.ts), like every other status change. A closer is never made from a comment, so that finds
  * nothing to do; the call keeps the rule "every status change syncs" without exceptions.
  */
-export type ChangedCloser = { id: string; title: string; status: string; sourceCommentId: string | null; proposalStatus: ProposalStatus | null; to: string };
+export type ChangedCloser = { id: string; title: string; status: string; projectId: string | null; sourceCommentId: string | null; proposalStatus: ProposalStatus | null; to: string };
 
 /**
  * A goal that is active again has its last step open again: its completed closer goes back to Not started, with a
@@ -91,7 +91,7 @@ export type ChangedCloser = { id: string; title: string; status: string; sourceC
  * Returns the closers it reopened.
  */
 export async function reopenGoalCloser(tx: Tx, actorId: string, goal: CloserGoal, now: Date, exceptTaskId: string | null = null, catalog: StatusCatalog): Promise<ChangedCloser[]> {
-  const closers = await closersOf(tx, goal.orgId, goal.id, catalog);
+  const closers = await closersOf(tx, goal.orgId, goal.id);
   const changed: ChangedCloser[] = [];
   if (closers.length === 0) {
     await createGoalCloser(tx, goal, actorId, now, `Made when “${goal.title}” became active again: completing it marks the goal achieved.`);
@@ -109,7 +109,7 @@ export async function reopenGoalCloser(tx: Tx, actorId: string, goal: CloserGoal
     await materializePolicies(tx, goal.orgId, closer.id, actorId, now);
     const note = `Open again with its goal: “${goal.title}” is active again.`;
     await recordActivity(tx, { orgId: goal.orgId, taskId: closer.id, actorId }, plan.activities.map((activity) => (activity.kind === "reopened" ? { ...activity, note } : activity)), now);
-    changed.push({ id: closer.id, title: closer.title, status: closer.status, sourceCommentId: closer.sourceCommentId, proposalStatus: closer.proposalStatus, to: reopenTarget(catalog) });
+    changed.push({ id: closer.id, title: closer.title, status: closer.status, projectId: closer.projectId, sourceCommentId: closer.sourceCommentId, proposalStatus: closer.proposalStatus, to: reopenTarget(catalog) });
   }
   return changed;
 }
@@ -121,7 +121,7 @@ export async function reopenGoalCloser(tx: Tx, actorId: string, goal: CloserGoal
  */
 export async function completeGoalCloser(tx: Tx, actorId: string, goal: CloserGoal, now: Date, catalog: StatusCatalog): Promise<ChangedCloser[]> {
   const changed: ChangedCloser[] = [];
-  for (const closer of await closersOf(tx, goal.orgId, goal.id, catalog)) {
+  for (const closer of await closersOf(tx, goal.orgId, goal.id)) {
     if (isClosedStatusKey(catalog, closer.status)) continue;
     const plan = planTransition(closer, "completed", { summary: `Completed with its goal: “${goal.title}” was marked completed.` }, now, catalog);
     if (!plan.ok) throw new GuardError("conflict", `“${closer.title}” is completed with the goal. ${plan.error}`);
@@ -130,7 +130,7 @@ export async function completeGoalCloser(tx: Tx, actorId: string, goal: CloserGo
       .set({ ...plan.patch, updatedAt: now })
       .where(eq(tasks.id, closer.id));
     await recordActivity(tx, { orgId: goal.orgId, taskId: closer.id, actorId }, plan.activities, now);
-    changed.push({ id: closer.id, title: closer.title, status: closer.status, sourceCommentId: closer.sourceCommentId, proposalStatus: closer.proposalStatus, to: "completed" });
+    changed.push({ id: closer.id, title: closer.title, status: closer.status, projectId: closer.projectId, sourceCommentId: closer.sourceCommentId, proposalStatus: closer.proposalStatus, to: "completed" });
   }
   return changed;
 }

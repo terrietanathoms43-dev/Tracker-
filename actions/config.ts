@@ -1,24 +1,31 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { and, count, eq } from "drizzle-orm";
+import { and, count, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { tasks } from "@/db/schema";
 import { fail, GuardError, ok, runAction, type ActionResult } from "@/lib/action-result";
 import { getOrgConfig, saveOrgConfig } from "@/lib/dal/org-config";
-import { deleteStatusRow, saveStatusRow, statusRowsFor, statusesFor } from "@/lib/dal/statuses";
+import { findProject } from "@/lib/dal/projects";
+import { approvalSettings, type ApprovalSettings } from "@/lib/dal/approvals";
+import { ownerOptions } from "@/lib/dal/goals";
+import { deleteStatusRow, saveStatusRow, statusRowsFor, statusesFor, statusUsageFor } from "@/lib/dal/statuses";
 import { ORG_ROLES } from "@/lib/constants";
 import { requireOrgAdmin } from "@/lib/guards";
 import { HOME_TAB_KEYS, tabsForRole } from "@/lib/home-tabs";
 import { LIMIT_BOUNDS, LIMITS } from "@/lib/limits";
 import { log } from "@/lib/log";
+import { canManagePlanning, type Viewer } from "@/lib/permissions";
 import { encryptSecret } from "@/lib/secrets";
-import { archiveLocked, closedLocked, newStatusKey, STATUS_ICONS, STATUS_TONES, statusOf } from "@/lib/statuses";
+import { archiveLocked, closedLocked, newStatusKey, STATUS_ICONS, STATUS_TONES, statusOf, type StatusCatalog } from "@/lib/statuses";
+import { requireViewer } from "@/lib/viewer";
 
 // The admin panel on Settings → Workspace: the AI provider and key, the workspace's default /home tab order,
 // and the permission switches. Admins only (requireOrgAdmin); the API key is stored encrypted (lib/secrets.ts)
-// and never read back to a client — the panel shows only its tail.
+// and never read back to a client — the panel shows only its tail. The status actions below are different:
+// statuses live per project (task_statuses.project_id; "" is the workspace default catalog), the editor is
+// the project gear, and leaders edit them too (canManagePlanning) — anyone else reads them.
 
 const aiSchema = z.object({
   provider: z.enum(["anthropic", "openai", ""]).default(""),
@@ -105,7 +112,53 @@ export async function setWorkspaceLimit(input: z.input<typeof limitSchema>): Pro
   });
 }
 
+/**
+ * The scope a status action edits: the project's catalog (the row's project_id), or the workspace default
+ * when empty. Editing is for leaders and admins — members read the catalog through the same gear.
+ */
+async function statusScope(projectId: string): Promise<{ viewer: Viewer; catalog: StatusCatalog }> {
+  const viewer = await requireViewer();
+  if (!canManagePlanning(viewer)) throw new GuardError("forbidden");
+  if (projectId !== "" && (await findProject(db, viewer.orgId, projectId)) === null) throw new GuardError("not_found", "That project doesn't exist.");
+  return { viewer, catalog: await statusesFor(viewer.orgId, projectId) };
+}
+
+const projectSettingsSchema = z.object({ projectId: z.string().default("") });
+
+export type ProjectSettings = {
+  statuses: StatusCatalog;
+  usage: Record<string, number>;
+  /** The project's sign-off chain (the workspace default catalog has none). Null when the viewer may not read planning. */
+  approval: ApprovalSettings | null;
+  people: Awaited<ReturnType<typeof ownerOptions>>;
+  /** Admins and leaders edit; everyone else reads. */
+  canEdit: boolean;
+};
+
+/**
+ * What the project settings gear opens: the status catalog for the project's scope (its own rows over the
+ * workspace defaults), how many of that project's tasks carry each status, and its sign-off chain.
+ * `projectId` "" is the workspace default catalog — every project without its own rows and every
+ * project-less task follows it.
+ */
+export async function projectSettings(input: z.input<typeof projectSettingsSchema>): Promise<ActionResult<ProjectSettings>> {
+  return runAction("config.project_settings", projectSettingsSchema, input, async (data) => {
+    const viewer = await requireViewer();
+    if (data.projectId !== "" && (await findProject(db, viewer.orgId, data.projectId)) === null) throw new GuardError("not_found", "That project doesn't exist.");
+    const manage = canManagePlanning(viewer);
+    const [statuses, usage, approval, people] = await Promise.all([
+      statusesFor(viewer.orgId, data.projectId),
+      statusUsageFor(viewer.orgId, data.projectId),
+      data.projectId === "" ? Promise.resolve(null) : approvalSettings(viewer, { projectId: data.projectId }),
+      manage ? ownerOptions(viewer) : Promise.resolve([]),
+    ]);
+    return ok({ statuses, usage, approval, people, canEdit: manage });
+  });
+}
+
 const statusSchema = z.object({
+  /** The catalog the status lives in: a project's id, or "" for the workspace default. */
+  projectId: z.string().default(""),
   /** A built-in key edits that status; a custom_* key edits that status; empty creates a new custom status. */
   key: z.string().regex(/^([a-z0-9_]{0,64})$/).default(""),
   label: z.string().trim().min(1).max(40),
@@ -121,8 +174,7 @@ const statusSchema = z.object({
  */
 export async function saveTaskStatus(input: z.input<typeof statusSchema>): Promise<ActionResult> {
   return runAction("config.status_save", statusSchema, input, async (data) => {
-    const { viewer } = await requireOrgAdmin();
-    const catalog = await statusesFor(viewer.orgId);
+    const { viewer, catalog } = await statusScope(data.projectId);
     const creating = data.key === "";
     const def = creating ? undefined : statusOf(catalog, data.key);
     if (!creating && def === undefined) return fail("That status doesn't exist.");
@@ -133,15 +185,16 @@ export async function saveTaskStatus(input: z.input<typeof statusSchema>): Promi
     const key = def?.key ?? newStatusKey();
     const position = def?.position ?? Math.max(0, ...catalog.map((status) => status.position + 1));
     await db.transaction(async (tx) =>
-      saveStatusRow(viewer.orgId, { key, label: data.label, icon: data.icon, tone: data.tone, closed: data.closed, position, archivedAt: null }, viewer.userId, tx),
+      saveStatusRow(viewer.orgId, data.projectId, { key, label: data.label, icon: data.icon, tone: data.tone, closed: data.closed, position, archivedAt: null }, viewer.userId, tx),
     );
-    log.info("config.status_saved", { orgId: viewer.orgId, key, label: data.label, creating, by: viewer.userId });
+    log.info("config.status_saved", { orgId: viewer.orgId, projectId: data.projectId, key, label: data.label, creating, by: viewer.userId });
     refresh();
     return ok(undefined, creating ? "Status added." : "Status saved.");
   });
 }
 
 const archiveSchema = z.object({
+  projectId: z.string().default(""),
   key: z.string().regex(/^[a-z0-9_]{1,64}$/),
   archived: z.boolean(),
 });
@@ -152,21 +205,20 @@ const archiveSchema = z.object({
  */
 export async function setStatusArchived(input: z.input<typeof archiveSchema>): Promise<ActionResult> {
   return runAction("config.status_archive", archiveSchema, input, async (data) => {
-    const { viewer } = await requireOrgAdmin();
-    const catalog = await statusesFor(viewer.orgId);
+    const { viewer, catalog } = await statusScope(data.projectId);
     const def = statusOf(catalog, data.key);
     if (def === undefined) return fail("That status doesn't exist.");
     if (data.archived && archiveLocked(def)) return fail(`"${def.label}" can't be archived: ${def.kind === "completed" ? "it is how tasks and goals finish" : "every new task starts in it"}.`);
     await db.transaction(async (tx) =>
-      saveStatusRow(viewer.orgId, { key: def.key, label: def.label, icon: def.icon, tone: def.tone, closed: def.closed, position: def.position, archivedAt: data.archived ? new Date() : null }, viewer.userId, tx),
+      saveStatusRow(viewer.orgId, data.projectId, { key: def.key, label: def.label, icon: def.icon, tone: def.tone, closed: def.closed, position: def.position, archivedAt: data.archived ? new Date() : null }, viewer.userId, tx),
     );
-    log.info("config.status_archive", { orgId: viewer.orgId, key: data.key, archived: data.archived, by: viewer.userId });
+    log.info("config.status_archive", { orgId: viewer.orgId, projectId: data.projectId, key: data.key, archived: data.archived, by: viewer.userId });
     refresh();
     return ok(undefined, data.archived ? `"${def.label}" archived — existing tasks keep it.` : `"${def.label}" restored.`);
   });
 }
 
-const deleteSchema = z.object({ key: z.string().regex(/^[a-z0-9_]{1,64}$/) });
+const deleteSchema = z.object({ projectId: z.string().default(""), key: z.string().regex(/^[a-z0-9_]{1,64}$/) });
 
 /**
  * Deletes a custom status that no task carries — the only way a status ever goes away. Built-ins and
@@ -174,42 +226,40 @@ const deleteSchema = z.object({ key: z.string().regex(/^[a-z0-9_]{1,64}$/) });
  */
 export async function deleteTaskStatus(input: z.input<typeof deleteSchema>): Promise<ActionResult> {
   return runAction("config.status_delete", deleteSchema, input, async (data) => {
-    const { viewer } = await requireOrgAdmin();
-    const catalog = await statusesFor(viewer.orgId);
+    const { viewer, catalog } = await statusScope(data.projectId);
     const def = statusOf(catalog, data.key);
     if (def === undefined) return fail("That status doesn't exist.");
     if (def.builtin) return fail(`"${def.label}" comes with every workspace — it can only be archived.`);
     await db.transaction(async (tx) => {
-      const used = () => tx.select({ n: count() }).from(tasks).where(and(eq(tasks.orgId, viewer.orgId), eq(tasks.status, data.key))).then((r) => r[0].n);
+      const used = () => tx.select({ n: count() }).from(tasks).where(and(eq(tasks.orgId, viewer.orgId), eq(tasks.status, data.key), sql`coalesce(${tasks.projectId}, '') = ${data.projectId}`)).then((r) => r[0].n);
       const n = await used();
       if (n > 0) throw new GuardError("conflict", `${n} ${n === 1 ? "task still has" : "tasks still have"} it — archive it instead.`);
-      await deleteStatusRow(viewer.orgId, data.key, tx);
+      await deleteStatusRow(viewer.orgId, data.projectId, data.key, tx);
       if ((await used()) > 0) throw new GuardError("conflict", "A task just took this status — archive it instead.");
     });
-    log.info("config.status_deleted", { orgId: viewer.orgId, key: data.key, by: viewer.userId });
+    log.info("config.status_deleted", { orgId: viewer.orgId, projectId: data.projectId, key: data.key, by: viewer.userId });
     refresh();
     return ok(undefined, `"${def.label}" deleted.`);
   });
 }
 
-const reorderSchema = z.object({ keys: z.array(z.string().regex(/^[a-z0-9_]{1,64}$/)).min(1) });
+const reorderSchema = z.object({ projectId: z.string().default(""), keys: z.array(z.string().regex(/^[a-z0-9_]{1,64}$/)).min(1) });
 
 /** Saves the picker's order, top to bottom. Every status (edited or not) gets its row so the order sticks. */
 export async function reorderTaskStatuses(input: z.input<typeof reorderSchema>): Promise<ActionResult> {
   return runAction("config.status_reorder", reorderSchema, input, async (data) => {
-    const { viewer } = await requireOrgAdmin();
-    const catalog = await statusesFor(viewer.orgId);
-    const rows = await statusRowsFor(viewer.orgId);
+    const { viewer, catalog } = await statusScope(data.projectId);
+    const rows = await statusRowsFor(viewer.orgId, data.projectId);
     const archivedAtByKey = new Map(rows.map((row) => [row.key, row.archivedAt]));
     const byKey = new Map(catalog.map((status) => [status.key, status]));
     const ordered = data.keys.map((key) => byKey.get(key)).filter((status) => status !== undefined);
     for (const status of catalog) if (!ordered.includes(status)) ordered.push(status);
     await db.transaction(async (tx) => {
       for (const [position, status] of ordered.entries()) {
-        await saveStatusRow(viewer.orgId, { key: status.key, label: status.label, icon: status.icon, tone: status.tone, closed: status.closed, position, archivedAt: archivedAtByKey.get(status.key) ?? null }, viewer.userId, tx);
+        await saveStatusRow(viewer.orgId, data.projectId, { key: status.key, label: status.label, icon: status.icon, tone: status.tone, closed: status.closed, position, archivedAt: archivedAtByKey.get(status.key) ?? null }, viewer.userId, tx);
       }
     });
-    log.info("config.status_reordered", { orgId: viewer.orgId, count: ordered.length, by: viewer.userId });
+    log.info("config.status_reordered", { orgId: viewer.orgId, projectId: data.projectId, count: ordered.length, by: viewer.userId });
     refresh();
     return ok(undefined, "Status order saved.");
   });
