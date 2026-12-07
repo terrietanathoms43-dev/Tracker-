@@ -17,16 +17,30 @@ export function LiveNotificationAlerts() {
     let busy = false;
     let snapshot: Snapshot | null = null;
     let controller: AbortController | undefined;
+    let pendingSound = false;
+
+    // A minimized/background tab may still play audio if the browser keeps it active.
+    // With Web Push enabled, leave hidden-window alerts to the OS to avoid two sounds.
+    const canChime = (userId: string) => document.visibilityState === "visible" ||
+      (alertEnabled(userId, "sound") && !alertEnabled(userId, "device"));
+
+    const trySound = () => {
+      if (stopped || !snapshot || !canChime(snapshot.userId)) return;
+      if (!alertEnabled(snapshot.userId, "sound")) { pendingSound = false; return; }
+      if (pendingSound && playAlertSound()) pendingSound = false;
+    };
 
     const unlock = () => {
-      if (snapshot && alertEnabled(snapshot.userId, "sound")) void unlockAlertSound();
+      if (snapshot && alertEnabled(snapshot.userId, "sound")) {
+        void unlockAlertSound().then((ready) => { if (ready) trySound(); });
+      }
     };
 
     async function announce(next: Snapshot, arrivals: Item[]) {
-      if (document.visibilityState !== "visible") return;
+      if (!canChime(next.userId)) return;
       const key = "trackwise.alert-seen." + JSON.stringify([next.userId, next.orgId]);
       const deliver = async () => {
-        if (stopped || document.visibilityState !== "visible") return;
+        if (stopped || !canChime(next.userId)) return;
         let seen: string[] = [];
         try {
           const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
@@ -35,7 +49,10 @@ export function LiveNotificationAlerts() {
         const fresh = arrivals.filter((item) => !seen.includes(item.id));
         try { localStorage.setItem(key, JSON.stringify([...new Set([...next.items.map((item) => item.id), ...seen])].slice(0, 200))); } catch { /* private mode */ }
         if (!fresh.length) return;
-        if (document.visibilityState === "visible" && alertEnabled(next.userId, "sound") && !alertEnabled(next.userId, "device")) playAlertSound();
+        if (alertEnabled(next.userId, "sound")) {
+          pendingSound = true;
+          trySound();
+        }
         const latest = fresh[0];
         if (document.visibilityState === "visible") {
           toast(fresh.length === 1 ? latest.title : fresh.length + " new notifications", {
@@ -48,16 +65,17 @@ export function LiveNotificationAlerts() {
     }
 
     async function poll() {
-      if (stopped || busy) return;
+      if (stopped || busy || (document.visibilityState !== "visible" && (!snapshot || !canChime(snapshot.userId)))) return;
+      trySound();
       busy = true;
       controller = new AbortController();
       try {
         const response = await fetch("/api/notifications/live", { cache: "no-store", signal: controller.signal });
         if (stopped) return;
-        if (response.status === 401) { snapshot = null; return; }
+        if (response.status === 401) { snapshot = null; pendingSound = false; return; }
         if (!response.ok) return;
         const next: Snapshot = await response.json();
-        if (stopped) return;
+        if (stopped || !canChime(next.userId)) return;
         const previous = snapshot;
         snapshot = next;
         if (!previous || previous.userId !== next.userId) {
@@ -66,16 +84,21 @@ export function LiveNotificationAlerts() {
             if (!stopped && snapshot?.userId === next.userId) setAlertEnabled(next.userId, "device", status.enabled);
           }).catch(() => {});
         }
-        if (!previous || previous.userId !== next.userId || previous.orgId !== next.orgId) return;
+        if (!previous || previous.userId !== next.userId || previous.orgId !== next.orgId) {
+          pendingSound = false;
+          return;
+        }
         const known = new Set(previous.items.map((item) => item.id));
         const arrivals = next.items.filter((item) => !item.readAt && !known.has(item.id));
-        if (previous.unread !== next.unread || arrivals.length) router.refresh();
         if (arrivals.length) await announce(next, arrivals);
+        if (!stopped && (previous.unread !== next.unread || arrivals.length)) router.refresh();
       } catch { /* a temporary network failure must not interrupt work */ }
       finally { busy = false; }
     }
 
-    const visible = () => { if (document.visibilityState === "visible") void poll(); };
+    const visible = () => {
+      if (document.visibilityState === "visible") { trySound(); void poll(); }
+    };
     const pushed = (event: MessageEvent) => { if (event.data?.type === "trackwise-push") void poll(); };
     if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", pushed);
     void poll();
