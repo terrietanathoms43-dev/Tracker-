@@ -9,8 +9,6 @@ import { TaskHistory } from "@/components/tasks/detail/task-history";
 import { EditLock } from "@/components/tasks/detail/edit-lock";
 import { TaskOverview, TaskSidebar } from "@/components/tasks/detail/task-overview";
 import { UpstreamCard } from "@/components/tasks/detail/upstream-card";
-import { TaskPolicyControls } from "@/components/tasks/workflow-policy-controls";
-import { listWorkflowPolicies } from "@/lib/dal/workflow-policies";
 import { CurrentTask } from "@/components/tasks/task-actions";
 import { db } from "@/db";
 import { chainForPlacement } from "@/lib/approvals/chain";
@@ -153,8 +151,6 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
     : null;
 
   const status = statusDef(viewer.statuses, detail.status);
-  const canApplyPolicies = abilities.edit && worker && detail.parent === null && !status.closed && status.kind !== "awaiting_approval" && !codeRedFrozen(detail, viewer);
-  const policyOptions = canApplyPolicies ? await listWorkflowPolicies(viewer.orgId) : [];
   const canGroup = !lockedOut && canGroupTask(viewer, scope) && detail.parent === null && !detail.goalCloser;
   return (
     // min-w-0 all the way down: no column is ever wider than the page gives it, whatever a card holds.
@@ -168,7 +164,6 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
         <div className="min-w-0">
           <TaskHeader detail={detail} abilities={abilities} today={today} updateContext={updateContext} subTaskIds={subTasks === null ? null : subTasks.map((item) => item.id)} works={allowed.progress} canFlagCodeRed={canManagePlanning(viewer)} />
           <TaskOverview detail={detail} links={links} removableLinks={removableLinks} abilities={abilities} statuses={viewer.statuses} localChain={localChain} timeZone={viewer.timezone} now={now} />
-          {canApplyPolicies && policyOptions.length > 0 ? <details data-task-policy-apply className="mt-3 rounded-lg border bg-card p-3"><summary className="cursor-pointer text-sm font-medium">Apply additional policies</summary><div className="mt-2"><TaskPolicyControls taskId={detail.id} policies={policyOptions.map(({ id, name }) => ({ id, name }))} applied={[...new Set(detail.policyChecklist.flatMap((item) => item.policyId ? [item.policyId] : []))]} /></div></details> : null}
         </div>
         <aside aria-label="Task details" className="grid min-w-0 content-start gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:pt-8" data-task-sidebar>
           <TaskSidebar
