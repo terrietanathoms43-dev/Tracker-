@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ClipboardCheck, Lock, MessageSquareText } from "lucide-react";
+import { ClipboardCheck, Lock, MessageSquareText } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -10,7 +10,6 @@ import { GoalPicker } from "@/components/goals/goal-picker";
 import { ProjectPicker } from "@/components/projects/project-picker";
 import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { TASK_PRIORITIES, TASK_PRIORITY_LABELS, type TaskPriority } from "@/lib/constants";
@@ -50,7 +49,6 @@ export function CreateTaskForm({ defaults = {}, onDone, onCancel }: { defaults?:
   const [nextAction, setNextAction] = useState("");
   const [description, setDescription] = useState(defaults.description ?? "");
   const [policyText, setPolicyText] = useState("");
-  const [policyIds, setPolicyIds] = useState<string[]>([]);
   const [errors, setErrors] = useState<Errors>({});
   const [pending, startTransition] = useTransition();
 
@@ -78,7 +76,7 @@ export function CreateTaskForm({ defaults = {}, onDone, onCancel }: { defaults?:
       const ready = options ?? (await loadTaskFormOptions()).options;
       const assigneeIds = assignment ?? me(ready);
       const policyItems = policyText.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
-      const result = await createTask({ title, assigneeIds, projectId, goalId, parentId: defaults.parentId ?? "", sourceCommentId: fromComment?.id ?? "", priority, dueDate, dueTime, recurrence, nextAction, description, policyItems, policyIds });
+      const result = await createTask({ title, assigneeIds, projectId, goalId, parentId: defaults.parentId ?? "", sourceCommentId: fromComment?.id ?? "", priority, dueDate, dueTime, recurrence, nextAction, description, policyItems });
       if (!result.ok) {
         setErrors(result.fieldErrors ?? { description: [result.error] });
         return;
@@ -209,7 +207,6 @@ export function CreateTaskForm({ defaults = {}, onDone, onCancel }: { defaults?:
       <Field id="task-next" label="First next action" hint="Optional: the very next step, so whoever picks it up knows where to start." count={{ value: nextAction, max: LIMITS.nextAction }}>
         <Input id="task-next" value={nextAction} onChange={(event) => setNextAction(event.target.value)} placeholder="e.g. Reproduce it on staging" maxLength={LIMITS.nextAction} />
       </Field>
-      {(options?.workflowPolicies ?? []).length > 0 ? <details className="group rounded-md border p-3"><summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden"><span className="flex min-w-0 items-center gap-2"><ClipboardCheck className="size-4 shrink-0 text-muted-foreground" aria-hidden />Additional reusable policies{policyIds.length ? <span className="text-xs text-muted-foreground">({policyIds.length} selected)</span> : null}</span><ChevronDown className="size-4 shrink-0 text-muted-foreground group-open:rotate-180" aria-hidden /></summary><div className="mt-3 grid gap-2">{options?.workflowPolicies?.map((policy) => <label key={policy.id} className="flex min-w-0 items-center gap-2 text-sm"><Checkbox checked={policyIds.includes(policy.id)} onCheckedChange={(checked) => setPolicyIds((old) => checked === true ? [...old, policy.id] : old.filter((id) => id !== policy.id))} /><span className="min-w-0 break-words">{policy.name}</span></label>)}</div></details> : null}
       {!subTask ? (
         <div className="grid gap-2">
           <Field id="task-policy-checklist" label="Policy checks" hint="Optional. Add one requirement per line. Every check must be met before the task can be sent for approval." error={error("policyItems")}>
