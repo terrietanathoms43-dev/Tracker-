@@ -94,7 +94,7 @@ export default async function ProjectPage(props: PageProps<"/projects/[id]">) {
           </>
         }
       />
-      {manage ? <WorkflowPolicySection orgId={viewer.orgId} kind="project" id={project.id} /> : null}
+      {manage ? <div className="mb-6"><WorkflowPolicySection orgId={viewer.orgId} kind="project" id={project.id} /></div> : null}
       {active && canCreateTask(viewer) ? <QuickAddTask today={today} defaults={{ projectId: project.id }} /> : null}
       <div className="grid gap-8">
         <div className="grid gap-3">

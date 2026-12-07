@@ -119,7 +119,7 @@ export default async function GoalPage(props: PageProps<"/goals/[id]">) {
         }
       />
       {late && goal.targetDate ? <GoalPastTargetStrip targetDate={goal.targetDate} today={today} actions={statusActions} /> : null}
-      {manage ? <WorkflowPolicySection orgId={viewer.orgId} kind="goal" id={goal.id} /> : null}
+      {manage ? <div className="mb-6"><WorkflowPolicySection orgId={viewer.orgId} kind="goal" id={goal.id} /></div> : null}
       {active && canCreateTask(viewer) ? <QuickAddTask today={today} defaults={{ projectId: goal.project.id, goalId: goal.id }} /> : null}
       <div className="grid gap-8">
         <PlanningSummary successCriteria={goal.successCriteria} description={goal.description} progress={goal.progress} />
