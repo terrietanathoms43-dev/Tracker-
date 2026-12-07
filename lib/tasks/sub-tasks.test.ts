@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { clusterGroups, describeGroupCount, groupRows, groupRuns } from "./groups";
+import { DEFAULT_STATUSES, type StatusCatalogs } from "@/lib/statuses";
+import { clusterGroups, describeGroupCount, groupRows, groupRuns, matchingGroupStatus } from "./groups";
 import { describeSubTasks, nestSubTasks } from "./sub-tasks";
 import type { TaskGroupRef, TaskListItem } from "./types";
 
@@ -60,7 +61,7 @@ describe("nestSubTasks", () => {
 // Groups (2026-11-11 log) are the other way rows are rearranged: equals pulled together inside one border, with
 // their sub-tasks. Kept here, beside the nesting they are built on (lib/tasks/groups.ts).
 describe("groupRows", () => {
-  const group = (id: string, size = 2): TaskGroupRef => ({ id, name: null, size });
+  const group = (id: string, size = 2): TaskGroupRef => ({ id, name: null, size, listStatus: null });
   const grouped = (id: string, g: TaskGroupRef, parent: string | null = null): TaskListItem => ({ ...item(id, parent), group: g });
   /** The drawn order as text: `[a b]` is one group's border, `>` marks a nested sub-task. */
   const drawn = (items: TaskListItem[], nest = true) =>
@@ -103,5 +104,32 @@ describe("groupRows", () => {
     const column = [grouped("a", g), item("b"), grouped("c", g), item("d")];
     expect(clusterGroups(column).map((each) => each.id)).toEqual(["a", "c", "b", "d"]);
     expect(groupRuns(clusterGroups(column)).map((run) => run.items.map((each) => each.id).join(""))).toEqual(["ac", "b", "d"]);
+  });
+});
+
+describe("matchingGroupStatus", () => {
+  const catalogs: StatusCatalogs = {
+    default: DEFAULT_STATUSES,
+    byProject: {
+      project: DEFAULT_STATUSES.map((status) => status.key === "cancelled" ? { ...status, kind: "open", closed: false } : status),
+    },
+  };
+
+  it("uses the shared status and the first member's catalog", () => {
+    expect(matchingGroupStatus(catalogs, [
+      { status: "in_progress", projectId: "project" },
+      { status: "in_progress", projectId: null },
+    ])).toEqual({ status: "in_progress", projectId: "project" });
+  });
+
+  it("rejects mixed statuses and keys that have different meanings across projects", () => {
+    expect(matchingGroupStatus(catalogs, [
+      { status: "not_started", projectId: "project" },
+      { status: "in_progress", projectId: "project" },
+    ])).toBeNull();
+    expect(matchingGroupStatus(catalogs, [
+      { status: "cancelled", projectId: "project" },
+      { status: "cancelled", projectId: null },
+    ])).toBeNull();
   });
 });

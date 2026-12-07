@@ -13,8 +13,11 @@ export type Person = { id: string; name: string | null; email: string | null; im
 /** Who a task is assigned to: any number of people, all equal (docs/PLAN.md, 2026-10-18 and 2026-10-30 logs). */
 export type Assignees = Person[];
 
-/** A group of tasks as a row names it: its optional name and how many live tasks are in it. */
-export type TaskGroupRef = { id: string; name: string | null; size: number };
+/** The status and catalog last chosen for the group's section in the List. */
+export type GroupListStatus = { status: string; projectId: string | null };
+
+/** A group of tasks as a row names it. */
+export type TaskGroupRef = { id: string; name: string | null; size: number; listStatus: GroupListStatus | null };
 
 /** A task named beside something else (a task made from a comment, the task a comment sits on): enough for a link and a status mark. */
 export type TaskRef = { id: string; title: string; status: string; projectId?: string | null };

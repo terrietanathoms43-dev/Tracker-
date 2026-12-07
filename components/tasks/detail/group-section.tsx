@@ -4,7 +4,8 @@ import { Group, Plus, Ungroup } from "lucide-react";
 import { useState, useTransition } from "react";
 import { ungroupTask } from "@/actions/task-groups";
 import { Button } from "@/components/ui/button";
-import { groupLabel } from "@/lib/tasks/groups";
+import { useStatusCatalogs } from "@/components/status-catalog";
+import { groupLabel, groupListStatusDef } from "@/lib/tasks/groups";
 import type { TaskGroupRef, TaskListItem } from "@/lib/tasks/types";
 import { toastResult } from "@/lib/toast-result";
 import { AttachTaskDialog } from "../attach-task-dialog";
@@ -34,6 +35,7 @@ export function GroupSection({
 }) {
   const [adding, setAdding] = useState(false);
   const [pending, startTransition] = useTransition();
+  const listStatus = groupListStatusDef(useStatusCatalogs(), group.listStatus);
   return (
     <section id="group" aria-labelledby="group-heading" className="scroll-mt-20 overflow-hidden rounded-xl border-2 border-primary/35 bg-card" data-group-section={group.id}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-primary/20 bg-primary/[0.07] px-5 py-3 md:px-6">
@@ -55,10 +57,12 @@ export function GroupSection({
               </Button>
             </>
           ) : null}
-          {readOnly ? null : <GroupMenu group={group} />}
+          {readOnly ? null : <GroupMenu group={group} listStatusAction />}
         </div>
       </div>
-      <p className="border-b px-5 py-2 text-[13px] text-muted-foreground md:px-6">On the same level as this task: wherever a list shows more than one of them, they sit together inside one border.</p>
+      <p className="border-b px-5 py-2 text-[13px] text-muted-foreground md:px-6">
+        List section <span className="font-medium text-foreground">{listStatus?.label ?? (group.listStatus ? "Unavailable status" : "No group status")}</span>
+      </p>
       {others.length === 0 ? (
         <p className="px-5 py-4 text-base text-muted-foreground md:px-6">The other tasks in this group are not ones you can see.</p>
       ) : (
