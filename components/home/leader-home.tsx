@@ -11,7 +11,7 @@ import { WorkloadCompact } from "@/components/dashboard/workload";
 import type { FeedEntry, GoalProgress } from "@/lib/dal/dashboard";
 import type { ProposalListItem } from "@/lib/dal/approvals";
 import type { ApprovalStagingTask } from "@/lib/dal/tasks";
-import type { StatusCatalog } from "@/lib/statuses";
+import type { StatusCatalogs } from "@/lib/statuses";
 import { tasksHref } from "@/lib/tasks/filters";
 import type { TaggedComment, TaskCounts, TaskListItem, WorkloadRow } from "@/lib/tasks/types";
 import { PanelTabs } from "./panel-tabs";
@@ -54,7 +54,7 @@ export function LeaderHome({
   today,
   now,
   timeZone,
-  statuses,
+  catalogs,
 }: {
   data: LeaderHomeData;
   days: number;
@@ -65,11 +65,11 @@ export function LeaderHome({
   today: string;
   now: Date;
   timeZone: string;
-  statuses: StatusCatalog;
+  catalogs: StatusCatalogs;
 }) {
   return (
     <div className="grid gap-5">
-      <CountTiles counts={data.counts} days={days} statuses={statuses} quiet />
+      <CountTiles counts={data.counts} days={days} statuses={catalogs.default} quiet />
 
       {/* Supervisor Approval Staging Area: Eliminates hallucination before sign-off */}
       <ApprovalStaging tasks={data.staging} proposals={data.pending} />
@@ -96,7 +96,7 @@ export function LeaderHome({
               value: "activity",
               label: "Recent Activity",
               aside: <ActivityTypeFilter value={data.activityTypes} />,
-              content: <OverviewActivity preview={data.feed.preview} types={data.activityTypes} now={now} timeZone={timeZone} empty="Nothing of the kinds picked has happened yet." />,
+              content: <OverviewActivity preview={data.feed.preview} types={data.activityTypes} glide={false} now={now} timeZone={timeZone} empty="Nothing of the kinds picked has happened yet." />,
             },
             {
               // Open comments that tag this person (2026-12-05): the latest few, the rest on My Work.
@@ -108,7 +108,7 @@ export function LeaderHome({
                 data.mentions.length === 0 ? (
                   <PanelEmpty>Nobody has tagged you in an open comment.</PanelEmpty>
                 ) : (
-                  <TaggedCommentList items={data.mentions.slice(0, MENTION_ROWS)} today={today} timeZone={timeZone} statuses={statuses} seeMore />
+                  <TaggedCommentList items={data.mentions.slice(0, MENTION_ROWS)} today={today} timeZone={timeZone} catalogs={catalogs} seeMore />
                 ),
             },
           ]}

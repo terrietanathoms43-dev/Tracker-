@@ -30,7 +30,7 @@ import {
   type Viewer,
 } from "./permissions";
 
-const viewer = (orgRole: OrgRole, userId = "u1", orgId = "org1"): Viewer => ({ userId, orgId, orgRole, timezone: "UTC", statuses: DEFAULT_STATUSES });
+const viewer = (orgRole: OrgRole, userId = "u1", orgId = "org1"): Viewer => ({ userId, orgId, orgRole, timezone: "UTC", statuses: DEFAULT_STATUSES, catalogs: { default: DEFAULT_STATUSES, byProject: {} } });
 
 const task = (overrides: Partial<TaskScope> = {}): TaskScope => ({
   orgId: "org1",
