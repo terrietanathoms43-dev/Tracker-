@@ -27,9 +27,15 @@ If keys are missing or the table has not been applied, device push is shown as u
 
 - Android Chrome: sign in, open Settings → Live notifications, enable Device notifications and accept the permission prompt. Press Send test notification; confirm OS notification and sound if permitted. Close the TrackWise tab (do not force-stop Chrome), generate an assignment from another account, verify delivery and tap to open inbox.
 - iOS/iPadOS 16.4+: Safari → Share → Add to Home Screen, launch installed TrackWise, sign in, enable Device notifications by tapping the switch. Send a test, then background or close the app and generate a comment mention from another account. Verify delivery and notification tap.
-- Desktop supported browser: verify permission denied, permission granted, test delivery, open-app notification count, foreground chime without push, and device toggle off.
+- Windows desktop (Edge and Chrome, separately): install TrackWise as a web app if desired, sign in, enable both TrackWise chime and Device notifications, and allow Windows notifications for the relevant app/browser. Test the signature sound and send a device test. From a second account post a comment, mention the recipient, and assign a task with the recipient window (1) visible, (2) minimized, (3) closed with the browser still running, and (4) with the browser's last window closed. Record each delivery and whether the OS plays a sound. Repeat after disabling push, then after signing out. Check Focus/Do not disturb, browser background settings and Windows volume. Do not treat provider acceptance as delivery.
 - Multi-device: enable two signed-in devices, send one assignment and verify both receive it; sign out one and confirm it no longer receives newly generated notifications. Verify a removed workspace member receives no new workspace push. Test with separate accounts in staging only.
 - Existing notification center, mark-read actions, email preferences, task approvals and comments must still behave normally.
+
+## Signature chime and closed-window desktop sound
+
+The open app plays an original, soft three-note TrackWise motif (about 0.7 seconds) with a short cooldown to coalesce bursts. It applies to all eligible incoming notification types, including comments and mentions. The sound preference is independent from the device push preference. With both enabled, a foreground notification may produce both the app chime and the system sound; this must be checked on real devices.
+
+Closed-window delivery uses the existing push-only service worker and the native system notification center. It does not require a TrackWise tab to stay open, but the browser/OS must support background delivery. The standard Web Notifications API does not expose a portable custom sound field, and service workers cannot play Web Audio. Installing the PWA alone does not change that. For the exact TrackWise chime with every window closed, a separately installed native desktop/tray companion with an explicit background-running preference, authenticated notification delivery and sign-out/revocation handling would be required. No such companion is shipped in this PR.
 
 ## Limits
 
