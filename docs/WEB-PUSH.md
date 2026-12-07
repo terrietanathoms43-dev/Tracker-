@@ -40,3 +40,12 @@ Closed-window delivery uses the existing push-only service worker and the native
 ## Limits
 
 OS/browser permission, sound, network, battery and force-stop rules control actual delivery. The test endpoint confirms the push service accepted a message, not that a device displayed it. Push is best-effort after the existing notification transaction; the database inbox is authoritative. Transient network/provider 5xx failures receive one bounded retry; there is no durable retry queue yet. Expired/revoked sessions are excluded, and HTTP 404/410 subscriptions are deleted. If a subscription stops working, toggle it off/on to register again; rotating VAPID keys requires re-subscribing. Do not expose VAPID private keys or endpoint URLs in logs.
+
+## Signature chime and Windows desktop acceptance
+
+- Open TrackWise Settings > Live notifications > TrackWise chime > Preview chime. The branded sound is a soft three-note motif, approximately 0.7 seconds, with a short burst cooldown. Comments and mentions use the same notification pipeline as assignments.
+- Test from a second staging account: add a comment to a task assigned to the first account, then repeat for a mention and an assignment. Confirm one in-app chime for an isolated alert, and no repetitive chime during a burst.
+- With device notifications disabled, minimize the TrackWise window and repeat; the branded chime can play only if the browser keeps the page and audio active. Browser throttling and autoplay restrictions still apply.
+- For a closed TrackWise window on Windows, enable Device notifications and Windows notification permissions for the browser or installed PWA. In Chrome or Edge, enable background operation if available, and verify the browser process stays running. Close the TrackWise window, send a comment from a different account, verify the system toast and sound, and click it to reopen the inbox. Repeat with every browser window closed but the browser process still running.
+- Standard Web Push does not support a custom sound file in a service worker. Closed-window alerts use the operating system sound, and a completely terminated Windows browser may not receive push. A separately installed, opt-in native desktop tray companion would be required for a branded chime after the web window closes without relying on the browser. Such a companion is not implemented here.
+- Check for duplicate audible alerts with both toggles enabled while the app is visible; system and app audio can both play. Do not claim device verification until actually tested.
