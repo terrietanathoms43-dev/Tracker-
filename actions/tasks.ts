@@ -139,7 +139,7 @@ async function insertLinks(tx: Tx, taskId: string, userId: string, links: { url:
 
 /** Who may move a task: finishing an approval is the approver's, closing without completing needs edit rights, the rest is progress. */
 function mayMove(viewer: Viewer, scope: TaskScope, from: TaskStatusDef, to: TaskStatusDef, via: TransitionVia): boolean {
-  if (via !== "status" || (from.kind === "awaiting_approval" && to.kind === "completed")) return canApproveTask(viewer, scope) && (!scope.hasWorkflowPolicy || via === "send_back" || !scope.assigneeIds.includes(viewer.userId));
+  if (via !== "status" || (from.kind === "awaiting_approval" && to.kind === "completed")) return canApproveTask(viewer, scope);
   if (requiresEditToEnter(to)) return canRejectTask(viewer, scope);
   return canUpdateProgress(viewer, scope);
 }
@@ -709,7 +709,6 @@ export async function changeStatus(input: z.input<typeof statusSchema>): Promise
       if (!mayMove(viewer, scope, statusDef(catalogOf(viewer.catalogs, task.projectId), task.status), toDef, via)) throw new GuardError("forbidden");
       assertCodeRedThawed(viewer, task);
       if (toDef.kind === "awaiting_approval" && data.approverId) {
-        if (scope.hasWorkflowPolicy && scope.assigneeIds.includes(data.approverId)) throw new GuardError("forbidden", "Choose an independent reviewer.");
         await requireWorker(tx, viewer.orgId, data.approverId, "The approver must be a member of this workspace.");
       }
       const rules = await subTaskRules(tx, viewer.orgId, task, toDef, data.reason, catalogOf(viewer.catalogs, task.projectId));
@@ -828,7 +827,6 @@ export async function updateProgress(input: z.input<typeof progressSchema>): Pro
           throw new GuardError("forbidden", requiresEditToEnter(toDef) ? `Only people who may edit this task can mark it ${statusWord(toDef)}.` : "Only the approver can complete a task that is waiting for approval.");
         }
         if (toDef.kind === "awaiting_approval") {
-          if (scope.hasWorkflowPolicy && after.includes(data.approverId)) throw new GuardError("forbidden", "Choose an independent reviewer.");
           await requireWorker(tx, viewer.orgId, data.approverId, "The approver must be a member of this workspace.");
         }
         const rules = await subTaskRules(tx, viewer.orgId, task, toDef, data.reason, catalogOf(viewer.catalogs, task.projectId));
@@ -1362,7 +1360,6 @@ export async function bulkChangeStatus(input: z.input<typeof bulkStatusSchema>):
       if (!mayMove(viewer, scope, statusDef(catalogOf(viewer.catalogs, task.projectId), task.status), toDef, via)) throw new GuardError("forbidden", "you can't change its status");
       assertCodeRedThawed(viewer, task);
       if (toDef.kind === "awaiting_approval" && data.approverId) {
-        if (scope.hasWorkflowPolicy && scope.assigneeIds.includes(data.approverId)) throw new GuardError("forbidden", "Choose an independent reviewer.");
         await requireWorker(tx, viewer.orgId, data.approverId, "The approver must be a member of this workspace.");
       }
       const rules = await subTaskRules(tx, viewer.orgId, task, toDef, data.reason, catalogOf(viewer.catalogs, task.projectId));
