@@ -215,6 +215,7 @@ const listColumns = {
   nextAction: tasks.nextAction,
   latestProgress: sql<string | null>`left(${tasks.latestProgress}, 600)`,
   updatedAt: tasks.updatedAt,
+  createdAt: tasks.createdAt,
   createdBy: tasks.createdBy,
   proposalStatus: tasks.proposalStatus,
   needsSignOff: needsSignOffSql,
@@ -248,6 +249,7 @@ type ListRow = {
   nextAction: string | null;
   latestProgress: string | null;
   updatedAt: Date;
+  createdAt: Date;
   createdBy: string;
   proposalStatus: ProposalStatus | null;
   needsSignOff: boolean;
@@ -289,6 +291,7 @@ export function toListItem(row: ListRow, viewer: Viewer): TaskListItem {
     nextAction: row.nextAction,
     latestProgress: row.latestProgress,
     updatedAt: row.updatedAt.toISOString(),
+    createdAt: row.createdAt.toISOString(),
     project: row.projectId && row.projectName ? { id: row.projectId, name: row.projectName } : null,
     codeRed: row.codeRed,
     projectCodeRedMode: row.projectCodeRedMode,
