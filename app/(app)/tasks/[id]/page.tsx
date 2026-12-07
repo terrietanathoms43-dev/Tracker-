@@ -43,8 +43,7 @@ export const metadata: Metadata = { title: "Task" };
  * then status, assignees and priority), one card with the strip for a state that needs someone, the description,
  * the supporting facts in small type, the evidence and where the work stopped; the comment it was made from; then
  * comments and history. After them come its sub-tasks, the tasks it is grouped with and the viewer's own drafts
- * attached to it (private to them, 2026-11-11 log). The task page has no policy card (2026-11-30): policies are
- * attached on the workspace, project and goal, and their steps show as the task's checklist in the card above. A local task is found only by its maker
+ * attached to it (private to them, 2026-11-11 log). Policy steps show in the task checklist; authorized editors may apply additional reusable policies through a compact disclosure. A local task is found only by its maker
  * (lib/permissions.ts canReadTask).
  */
 export default async function TaskPage(props: PageProps<"/tasks/[id]">) {

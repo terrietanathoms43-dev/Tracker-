@@ -57,7 +57,8 @@ import { commentSubtaskBlockedReason, commentSubtaskParentId, commentWaitsMessag
 import { parseFilters } from "@/lib/tasks/filters";
 import { catalogOf, isClosedFor, reopenTarget, requiresEditToEnter, statusDef, statusLabel, statusOf, statusToast, statusWord, type StatusCatalog, type TaskStatusDef } from "@/lib/statuses";
 import { asksReason, MERGE_NEEDS_PARENT, planTransition, reasonPrompt, SUMMARY_REQUIRED, type ActivityDraft, type TransitionInput, type TransitionVia } from "@/lib/tasks/transitions";
-import { createPolicyChecklist } from "@/lib/tasks/policy-checklist";
+import { directPolicyIds } from "@/lib/tasks/workflow-policies";
+import { createPolicyChecklist, requiresPolicySignature } from "@/lib/tasks/policy-checklist";
 import { HISTORY_FILTERS, type HistoryPage, type TaskFormOptions, type TaskListItem, type TaskPage, type UpdateContext } from "@/lib/tasks/types";
 import { dayKey, formatDay } from "@/lib/time";
 import { requireViewer, requireViewerContext } from "@/lib/viewer";
@@ -138,7 +139,7 @@ async function insertLinks(tx: Tx, taskId: string, userId: string, links: { url:
 
 /** Who may move a task: finishing an approval is the approver's, closing without completing needs edit rights, the rest is progress. */
 function mayMove(viewer: Viewer, scope: TaskScope, from: TaskStatusDef, to: TaskStatusDef, via: TransitionVia): boolean {
-  if (via !== "status" || (from.kind === "awaiting_approval" && to.kind === "completed")) return canApproveTask(viewer, scope) && (!scope.hasWorkflowPolicy || via === "send_back" || !scope.assigneeIds.includes(viewer.userId));
+  if (via !== "status" || (from.kind === "awaiting_approval" && to.kind === "completed")) return canApproveTask(viewer, scope);
   if (requiresEditToEnter(to)) return canRejectTask(viewer, scope);
   return canUpdateProgress(viewer, scope);
 }
@@ -216,7 +217,7 @@ async function spawnNextOccurrence(tx: Tx, viewer: Viewer, task: LockedTask, ass
     })
     .returning({ id: tasks.id });
   await applyAssignment(tx, created.id, viewer.userId, [], assignment, now);
-  await attachTaskPolicies(tx, viewer.orgId, created.id, [...new Set(task.policyChecklist.flatMap((item) => item.policyId && item.policySources?.some((source) => source.kind === "task") ? [item.policyId] : []))], viewer.userId, now);
+  await attachTaskPolicies(tx, viewer.orgId, created.id, directPolicyIds(task.policyChecklist), viewer.userId, now, true);
   await recordActivity(
     tx,
     { orgId: viewer.orgId, taskId: created.id, actorId: viewer.userId },
@@ -398,7 +399,7 @@ const createSchema = z.object({
   nextAction: optionalText(LIMITS.nextAction),
   description: optionalText(LIMITS.taskDescription),
   policyItems: z.array(requiredText(1, 200, "Write a policy check.")).max(20).default([]),
-  policyIds: z.array(id).max(30).default([]),
+  policyIds: z.array(id).max(0).default([]),
 });
 
 /** What a task with neither a title nor a description hears. */
@@ -708,7 +709,6 @@ export async function changeStatus(input: z.input<typeof statusSchema>): Promise
       if (!mayMove(viewer, scope, statusDef(catalogOf(viewer.catalogs, task.projectId), task.status), toDef, via)) throw new GuardError("forbidden");
       assertCodeRedThawed(viewer, task);
       if (toDef.kind === "awaiting_approval" && data.approverId) {
-        if (scope.hasWorkflowPolicy && scope.assigneeIds.includes(data.approverId)) throw new GuardError("forbidden", "Choose an independent reviewer.");
         await requireWorker(tx, viewer.orgId, data.approverId, "The approver must be a member of this workspace.");
       }
       const rules = await subTaskRules(tx, viewer.orgId, task, toDef, data.reason, catalogOf(viewer.catalogs, task.projectId));
@@ -827,7 +827,6 @@ export async function updateProgress(input: z.input<typeof progressSchema>): Pro
           throw new GuardError("forbidden", requiresEditToEnter(toDef) ? `Only people who may edit this task can mark it ${statusWord(toDef)}.` : "Only the approver can complete a task that is waiting for approval.");
         }
         if (toDef.kind === "awaiting_approval") {
-          if (scope.hasWorkflowPolicy && after.includes(data.approverId)) throw new GuardError("forbidden", "Choose an independent reviewer.");
           await requireWorker(tx, viewer.orgId, data.approverId, "The approver must be a member of this workspace.");
         }
         const rules = await subTaskRules(tx, viewer.orgId, task, toDef, data.reason, catalogOf(viewer.catalogs, task.projectId));
@@ -919,7 +918,8 @@ export async function setPolicyChecklistItem(input: z.input<typeof policyCheckSc
       const current = task.policyChecklist ?? [];
       const item = current.find((candidate) => candidate.id === data.itemId);
       if (!item) throw new GuardError("not_found", "That policy check is no longer on this task.");
-      if (data.sign && (!item.policyId || !item.checkedAt || !item.checkedBy)) throw new GuardError("conflict", "Tick the requirement before signing it.");
+      if (data.sign && (!requiresPolicySignature(item) || !item.checkedAt || !item.checkedBy)) throw new GuardError("conflict", "Tick the requirement before signing it.");
+      if (data.sign && item.policySignoff === "independent" && item.checkedBy === viewer.userId) throw new GuardError("forbidden", "A different authorized teammate must sign this requirement.");
       const policyChecklist = current.map((candidate) => candidate.id !== data.itemId ? candidate : data.sign
         ? { ...candidate, signedAt: now.toISOString(), signedBy: viewer.userId }
         : { ...candidate, checkedAt: data.checked ? now.toISOString() : null, checkedBy: data.checked ? viewer.userId : null, ...(candidate.policyId ? { signedAt: null, signedBy: null } : {}) });
@@ -1360,7 +1360,6 @@ export async function bulkChangeStatus(input: z.input<typeof bulkStatusSchema>):
       if (!mayMove(viewer, scope, statusDef(catalogOf(viewer.catalogs, task.projectId), task.status), toDef, via)) throw new GuardError("forbidden", "you can't change its status");
       assertCodeRedThawed(viewer, task);
       if (toDef.kind === "awaiting_approval" && data.approverId) {
-        if (scope.hasWorkflowPolicy && scope.assigneeIds.includes(data.approverId)) throw new GuardError("forbidden", "Choose an independent reviewer.");
         await requireWorker(tx, viewer.orgId, data.approverId, "The approver must be a member of this workspace.");
       }
       const rules = await subTaskRules(tx, viewer.orgId, task, toDef, data.reason, catalogOf(viewer.catalogs, task.projectId));

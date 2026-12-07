@@ -3,7 +3,7 @@
 import { useStatusCatalogs } from "@/components/status-catalog";
 import { catalogOf, statusDef } from "@/lib/statuses";
 
-import { AudioLines, BarChart3, ClipboardCheck, Clock, Columns3, FolderKanban, GitMerge, House, ListChecks, NotebookPen, Plus, Search, SquareCheckBig, Target, Users, type LucideIcon } from "lucide-react";
+import { AudioLines, BarChart3, ClipboardCheck, ClipboardList, Clock, Columns3, FolderKanban, GitMerge, House, ListChecks, NotebookPen, Plus, Search, SquareCheckBig, Target, Users, type LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { getPaletteContext, paletteSearch } from "@/actions/tasks";
@@ -30,6 +30,7 @@ const PLACES: { href: string; label: string; icon: LucideIcon; nav: NavKey }[] =
   { href: "/goals", label: "Goals", icon: Target, nav: "goals" },
   { href: "/members", label: "Members", icon: Users, nav: "members" },
   { href: "/proposals", label: "Proposals", icon: ClipboardCheck, nav: "proposals" },
+  { href: "/policies", label: "Policies", icon: ClipboardList, nav: "policies" },
   { href: "/reports", label: "Reports", icon: BarChart3, nav: "reports" },
 ];
 

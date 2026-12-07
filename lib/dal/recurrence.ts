@@ -1,9 +1,9 @@
-import { materializePolicies } from "@/lib/dal/workflow-policies";
+import { attachTaskPolicies } from "@/lib/dal/workflow-policies";
 import "server-only";
 import {and, asc, desc, eq, isNotNull, sql} from "drizzle-orm";
 import { cache } from "react";
 import { db, type Tx } from "@/db";
-import { goals, tasks } from "@/db/schema";
+import { goals, tasks, workflowPolicyAttachments } from "@/db/schema";
 import { recordActivity } from "@/lib/dal/activity";
 import { applyAssignment, assignmentOf } from "@/lib/dal/assignments";
 import { createGoalCloser } from "@/lib/dal/goal-closers";
@@ -11,6 +11,8 @@ import { liveOnly } from "@/lib/dal/tasks";
 import type { Viewer } from "@/lib/permissions";
 import { describeRecurrence, missedOccurrences, type Recurrence } from "@/lib/recurrence";
 import { taskOpenSql } from "@/lib/dal/statuses";
+import { createPolicyChecklist, type TaskPolicyItem } from "@/lib/tasks/policy-checklist";
+import { directPolicyIds } from "@/lib/tasks/workflow-policies";
 import { calendarDaysBetween, dayKey } from "@/lib/time";
 
 // Repeating tasks and goals, on the server (docs/PLAN.md, 2026-11-03 and 2026-11-04 logs). An occurrence is made
@@ -34,6 +36,7 @@ type SourceTask = {
   dueTime: string | null;
   recurrence: Recurrence | null;
   seriesId: string | null;
+  policyChecklist?: TaskPolicyItem[];
 };
 
 /** The first due day of a series: the schedule's anchor, so "every 2 weeks" keeps its rhythm whoever finishes late. */
@@ -72,12 +75,13 @@ export async function createTaskOccurrence(tx: Tx, actorId: string, source: Sour
       dueTime: source.dueTime,
       recurrence: rule,
       seriesId: source.seriesId ?? source.id,
+      policyChecklist: createPolicyChecklist((source.policyChecklist ?? []).filter((item) => !item.policyId).map((item) => item.label)),
       createdAt: now,
       updatedAt: now,
     })
     .returning({ id: tasks.id });
   await applyAssignment(tx, created.id, actorId, [], assignment, now);
-  await materializePolicies(tx, source.orgId, created.id, actorId, now);
+  await attachTaskPolicies(tx, source.orgId, created.id, directPolicyIds(source.policyChecklist ?? []), actorId, now, true);
   await recordActivity(tx, { orgId: source.orgId, taskId: created.id, actorId }, [{ kind: "created", after: { title: source.title, repeatOf: source.id }, note }], now);
   return created.id;
 }
@@ -126,8 +130,11 @@ export async function createGoalOccurrence(tx: Tx, actorId: string, goal: Source
       updatedAt: now,
     })
     .returning({ id: goals.id });
+  // Carry the goal's active automatic attachments forward to the next occurrence.
+  const inherited = await tx.select({ policyId: workflowPolicyAttachments.policyId }).from(workflowPolicyAttachments).where(and(eq(workflowPolicyAttachments.orgId, goal.orgId), eq(workflowPolicyAttachments.scopeKind, "goal"), eq(workflowPolicyAttachments.scopeId, goal.id)));
+  for (const attachment of inherited) await tx.insert(workflowPolicyAttachments).values({ orgId: goal.orgId, policyId: attachment.policyId, scopeKind: "goal", scopeId: created.id, createdBy: actorId }).onConflictDoNothing();
   const copies = await tx
-    .select({ id: tasks.id, title: tasks.title, description: tasks.description, priority: tasks.priority, dueDate: tasks.dueDate, dueTime: tasks.dueTime, createdBy: tasks.createdBy, goalCloser: tasks.goalCloser, workflowPolicyId: tasks.workflowPolicyId })
+    .select({ id: tasks.id, title: tasks.title, description: tasks.description, priority: tasks.priority, dueDate: tasks.dueDate, dueTime: tasks.dueTime, createdBy: tasks.createdBy, goalCloser: tasks.goalCloser, workflowPolicyId: tasks.workflowPolicyId, policyChecklist: tasks.policyChecklist })
     .from(tasks)
     // Work that was dropped does not come round again: rejected, cancelled, a duplicate merged into another task,
     // and anything in a custom closed status. Everything else comes round again, whatever its due date was moved to.
@@ -147,12 +154,13 @@ export async function createGoalOccurrence(tx: Tx, actorId: string, goal: Source
         dueDate: source.dueDate ? dayKey(new Date(Date.parse(`${source.dueDate}T00:00:00Z`) + shift * 86_400_000), "UTC") : source.goalCloser ? targetDate : null,
         dueTime: source.dueTime,
         goalCloser: source.goalCloser,
+        policyChecklist: createPolicyChecklist(source.policyChecklist.filter((item) => !item.policyId).map((item) => item.label)),
         createdAt: now,
         updatedAt: now,
       })
       .returning({ id: tasks.id });
     await applyAssignment(tx, task.id, actorId, [], await assignmentOf(tx, source.id), now);
-    await materializePolicies(tx, goal.orgId, task.id, actorId, now);
+    await attachTaskPolicies(tx, goal.orgId, task.id, directPolicyIds(source.policyChecklist), actorId, now, true);
     await recordActivity(tx, { orgId: goal.orgId, taskId: task.id, actorId }, [{ kind: "created", after: { title: source.title, copiedFrom: source.id }, note: `Copied into the next occurrence of the goal “${goal.title}”.` }], now);
   }
   if (!copies.some((source) => source.goalCloser)) await createGoalCloser(tx, { id: created.id, orgId: goal.orgId, projectId: goal.projectId, ownerId: goal.ownerId, targetDate }, actorId, now);
@@ -175,6 +183,7 @@ async function catchUpTasks(tx: Tx, viewer: Viewer, today: string): Promise<numb
       dueTime: tasks.dueTime,
       recurrence: tasks.recurrence,
       seriesId: tasks.seriesId,
+      policyChecklist: tasks.policyChecklist,
     })
     .from(tasks)
     .where(and(eq(tasks.orgId, viewer.orgId), isNotNull(tasks.seriesId), isNotNull(tasks.recurrence), isNotNull(tasks.dueDate), liveOnly))
