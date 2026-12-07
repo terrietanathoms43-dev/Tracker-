@@ -75,7 +75,7 @@ export function DeviceNotificationPreferences({ userId }: { userId: string }) {
         <div className="flex items-start justify-between gap-4 px-4 py-3 sm:px-5">
           <div className="min-w-0">
             <Label htmlFor="alert-sound">Notification sound</Label>
-            <p className="mt-0.5 text-[13px] text-muted-foreground">Play a short chime in the open app. When device push is enabled, your operating system controls notification sounds to avoid double alerts.</p>
+            <p className="mt-0.5 text-[13px] text-muted-foreground">Play a short chime for new notifications, including comments, while TrackWise is open. Device notification sounds are controlled separately by your operating system.</p>
             <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => void testSound()}>Test sound</Button>
           </div>
           <Switch id="alert-sound" checked={sound} onCheckedChange={(checked) => void changeSound(checked)} />
