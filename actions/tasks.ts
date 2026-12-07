@@ -50,7 +50,7 @@ import { projectScopeFor } from "@/lib/project-scope-server";
 import { describeRecurrence, nextAfterFinishing, normalizeRecurrence, sameRecurrence, type Recurrence } from "@/lib/recurrence";
 import { defaultApproverFor } from "@/lib/tasks/approver";
 import { CODE_RED_FROZEN_MESSAGE, codeRedFrozen } from "@/lib/tasks/code-red";
-import { sameIds } from "@/lib/tasks/assignees";
+import { listNames, sameIds } from "@/lib/tasks/assignees";
 import { titleFromText } from "@/lib/tasks/title-from";
 import { closerDeleteMessage, closerLabel, closerRepeatMessage, closerStaysMessage } from "@/lib/tasks/closer";
 import { commentSubtaskBlockedReason, commentSubtaskParentId, commentWaitsMessage } from "@/lib/tasks/comment-tasks";
@@ -1033,6 +1033,47 @@ export async function setCommentResolved(input: z.input<typeof resolveSchema>): 
     await dispatch(notices);
     refresh();
     return ok(undefined, data.resolved ? "Comment resolved." : "Comment reopened.");
+  });
+}
+
+const assignCommentSchema = z.object({ taskId: id, commentId: id, userIds: idList });
+
+/**
+ * Tags people on an already-posted comment without touching its text (the 2026-12-07 ticket): it writes the
+ * same `mentions` the composer's @ writes, so a tagged person is told and finds the comment in Tagged in
+ * comments while it is open. The saved list replaces the old one — unticking everyone clears the tags.
+ * Anyone who may work on the task may do it, like resolving.
+ */
+export async function assignComment(input: z.input<typeof assignCommentSchema>): Promise<ActionResult> {
+  return runAction("tasks.comment_assign", assignCommentSchema, input, async (data) => {
+    const viewer = await requireViewer();
+    const now = new Date();
+    const notices: Notice[] = [];
+    const changed = await db.transaction(async (tx) => {
+      const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
+      if (locked === null) throw new GuardError("not_found");
+      if (!canResolveComment(viewer, locked.scope)) throw new GuardError("forbidden");
+      const comment = await lockComment(tx, locked.task.id, data.commentId);
+      if (comment === null) throw new GuardError("not_found", "That comment doesn't exist, or you can't see it.");
+      const userIds = await validateAssignment(tx, viewer.orgId, data.userIds, "Everyone tagged must be a member of this workspace.");
+      const before = comment.mentions ?? [];
+      if (sameIds(before, userIds)) return false;
+      await tx.update(taskUpdates).set({ mentions: userIds.length > 0 ? userIds : null }).where(eq(taskUpdates.id, comment.id));
+      await tx.update(tasks).set({ updatedAt: now }).where(eq(tasks.id, locked.task.id));
+      // Names are stored in the audit row, so the line still reads right after a rename or a deletion.
+      const [was, now_] = await Promise.all([snapshotAssignment(tx, before), snapshotAssignment(tx, userIds)]);
+      await recordActivity(tx, { orgId: viewer.orgId, taskId: locked.task.id, actorId: viewer.userId }, [{ kind: "comment_tagged", before: { commentId: comment.id, tagged: listNames(was) }, after: { commentId: comment.id, tagged: listNames(now_) } }], now);
+      // Only the newly tagged hear about it: the people already tagged were told when the comment was posted.
+      const added = userIds.filter((userId) => !before.includes(userId) && userId !== viewer.userId);
+      if (added.length > 0)
+        notices.push({ orgId: viewer.orgId, actorId: viewer.userId, recipients: added, kind: "mentioned", title: `Tagged you in a comment on ${noticeTask(locked.task).title}`, body: comment.body.slice(0, 200), href: `${taskHref(locked.task.id)}#comment-${comment.id}` });
+      return true;
+    });
+    if (!changed) return ok(undefined);
+    log.info("tasks.comment_tagged", { orgId: viewer.orgId, taskId: data.taskId, commentId: data.commentId, by: viewer.userId });
+    await dispatch(notices);
+    refresh();
+    return ok(undefined, "Comment tags updated.");
   });
 }
 
