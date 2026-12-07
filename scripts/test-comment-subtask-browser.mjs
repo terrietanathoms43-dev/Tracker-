@@ -51,6 +51,14 @@ try {
   check(await browser.waitForSelector('[data-policy-item="'+policyItem.id+'"] [data-policy-check]',10000),"Policy requirement is displayed alongside comment child");
   await browser.goto("/tasks/"+child.id,3000);
   check(await browser.waitFor("Part of",20000),"Child page displays parent relationship");
+  const readChildRequirement = async () => (await one("select policy_checklist from tasks where id=$1",[child.id]))?.policy_checklist?.find(i=>i.policyId===policyId);
+  const childRequirement = await until(readChildRequirement,Boolean,"Comment child did not inherit scoped policy");
+  const childRequirementSelector = '[data-policy-item="'+childRequirement.id+'"]';
+  check(await browser.clickSelector(childRequirementSelector+" [data-policy-check]"),"Check inherited policy on comment child");
+  await until(readChildRequirement,r=>Boolean(r?.checkedAt),"Child policy check did not persist");
+  check(await browser.clickSelector(childRequirementSelector+" [data-policy-sign]"),"Sign inherited policy on comment child");
+  await until(readChildRequirement,r=>Boolean(r?.signedAt),"Child policy signature did not persist");
+  check((await readPolicyChild()).status==="not_started","Signing child requirement does not finish parent policy");
   check(await openUpdateForm(browser),"Open child progress form");
   check(await browser.type("#progress-"+child.id,"Verified rollback."),"Enter progress");
   check(await browser.select("#status-"+child.id,"in_progress"),"Start child");
