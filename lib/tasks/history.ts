@@ -196,6 +196,15 @@ function activityPhrase(row: HistoryRow, today: string, statuses: StatusCatalog)
       return { phrase: text(after.byTaskId) ? "resolved a comment by closing the task made from it" : "resolved a comment", change: null };
     case "comment_reopened":
       return { phrase: text(after.byTaskId) ? "opened a comment again by reopening the task made from it" : "reopened a comment", change: null };
+    // Tagging people on an already-posted comment (2026-12-07 ticket): the name lists are stored, so the line
+    // still reads right after a rename.
+    case "comment_tagged": {
+      const was = Array.isArray(before.tagged) ? before.tagged.filter((name): name is string => typeof name === "string") : [];
+      const now = Array.isArray(after.tagged) ? after.tagged.filter((name): name is string => typeof name === "string") : [];
+      if (was.length === 0) return { phrase: `tagged ${joinNames(now)} in a comment`, change: null };
+      if (now.length === 0) return { phrase: `untagged ${joinNames(was)} from a comment`, change: null };
+      return { phrase: "changed who a comment tags", change: { before: joinNames(was), after: joinNames(now) } };
+    }
     case "link_added":
       return { phrase: `added evidence: ${text(after.label) ?? text(after.url) ?? "a link"}`, change: null };
     case "link_removed":
