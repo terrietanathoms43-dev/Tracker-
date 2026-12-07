@@ -57,7 +57,7 @@ export async function requestDueChange(input: z.input<typeof requestSchema>): Pr
     const to = data.dueDate === "" ? null : data.dueDate;
     const notices: Notice[] = [];
     const outcome = await db.transaction(async (tx): Promise<{ error: string } | { kind: DueChangeKind; from: string | null; applied: boolean } | null> => {
-      const locked = await lockTask(tx, viewer.orgId, data.taskId, viewer.statuses);
+      const locked = await lockTask(tx, viewer.orgId, data.taskId);
       // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
       await assertNotEditLocked(tx, viewer, data.taskId);
       if (locked === null) throw new GuardError("not_found");
@@ -136,7 +136,7 @@ export async function decideDueChange(input: z.input<typeof decideSchema>): Prom
       const change = await lockDueChange(tx, viewer.orgId, data.changeId);
       if (change === null) throw new GuardError("not_found");
       if (change.status !== "pending") return { error: "This date change was already decided or withdrawn." };
-      const locked = await lockTask(tx, viewer.orgId, change.taskId, viewer.statuses);
+      const locked = await lockTask(tx, viewer.orgId, change.taskId);
       // While someone else has the task open, only comments go through (lib/dal/edit-locks.ts, 2026-12-05).
       await assertNotEditLocked(tx, viewer, change.taskId);
       if (locked === null) throw new GuardError("not_found");
@@ -188,7 +188,7 @@ export async function withdrawDueChange(input: z.input<typeof withdrawSchema>): 
       const change = await lockDueChange(tx, viewer.orgId, data.changeId);
       if (change === null) throw new GuardError("not_found");
       if (change.status !== "pending") return { error: "This date change was already decided or withdrawn." };
-      const locked = await lockTask(tx, viewer.orgId, change.taskId, viewer.statuses);
+      const locked = await lockTask(tx, viewer.orgId, change.taskId);
       if (locked === null) throw new GuardError("not_found");
       if (!canReadTask(viewer, locked.scope)) throw new GuardError("not_found");
       if (change.requestedBy !== viewer.userId && !canEditTask(viewer, locked.scope)) throw new GuardError("forbidden");

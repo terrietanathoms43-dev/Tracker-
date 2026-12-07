@@ -22,7 +22,7 @@ import { activePlanning, getTask, listLinks, taskPeople, tasksForGroup, tasksFor
 import { limitOf } from "@/lib/limits";
 import { canApproveTask, canEditTask, canGroupTask, canManagePlanning, canReadTask, canRejectTask, canUpdateProgress, isAdmin, isWorker } from "@/lib/permissions";
 import { describeRecurrence } from "@/lib/recurrence";
-import { statusDef } from "@/lib/statuses";
+import { catalogOf, statusDef } from "@/lib/statuses";
 import { defaultApproverFor } from "@/lib/tasks/approver";
 import { commentSubtaskBlockedReason } from "@/lib/tasks/comment-tasks";
 import { codeRedFrozen } from "@/lib/tasks/code-red";
@@ -111,10 +111,11 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
           })) ?? []
         ).map((step) => describeStepPeople(step.userIds.map((userId) => nameOf(people.find((person) => person.id === userId)))))
       : [];
+  const taskCatalog = catalogOf(viewer.catalogs, detail.project?.id);
   const removableLinks = links.filter((link) => abilities.edit || (abilities.progress && link.addedBy === viewer.userId)).map((link) => link.id);
   const updateContext: UpdateContext | null = abilities.progress
     ? {
-        statuses: viewer.statuses,
+        statuses: taskCatalog,
         task: {
           id: detail.id,
           title: detail.goalCloser ? closerLabel(detail.title, detail.goal?.title) : detail.title,
@@ -133,12 +134,12 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
               : {
                   resolved: detail.fromComment.resolved,
                   taskTitle: detail.fromComment.task?.title ?? null,
-                  taskKind: detail.fromComment.task === null ? null : statusDef(viewer.statuses, detail.fromComment.task.status).kind,
+                  taskKind: detail.fromComment.task === null ? null : statusDef(catalogOf(viewer.catalogs, detail.fromComment.task.projectId), detail.fromComment.task.status).kind,
                   otherOpen: detail.fromComment.otherOpen,
                 },
           repeats: detail.recurrence ? describeRecurrence(detail.recurrence, detail.dueDate) : null,
           parent: detail.parent,
-          openSubTasks: subTasks === null ? 0 : subTasks.filter((item) => !statusDef(viewer.statuses, item.status).closed).length,
+          openSubTasks: subTasks === null ? 0 : subTasks.filter((item) => !statusDef(catalogOf(viewer.catalogs, item.project?.id), item.status).closed).length,
           closer: detail.goalCloser ? { goalTitle: detail.goal?.title ?? null, openOthers: detail.closerWaitsFor } : null,
           codeRed: detail.codeRed,
           projectCodeRedMode: detail.projectCodeRedMode,
@@ -151,7 +152,7 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
       }
     : null;
 
-  const status = statusDef(viewer.statuses, detail.status);
+  const status = statusDef(taskCatalog, detail.status);
   const canGroup = !lockedOut && canGroupTask(viewer, scope) && detail.parent === null && !detail.goalCloser;
   return (
     // min-w-0 all the way down: no column is ever wider than the page gives it, whatever a card holds.
@@ -164,13 +165,13 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_1fr] lg:gap-x-6">
         <div className="min-w-0">
           <TaskHeader detail={detail} abilities={abilities} today={today} updateContext={updateContext} subTaskIds={subTasks === null ? null : subTasks.map((item) => item.id)} works={allowed.progress} canFlagCodeRed={canManagePlanning(viewer)} />
-          <TaskOverview detail={detail} links={links} removableLinks={removableLinks} abilities={abilities} statuses={viewer.statuses} localChain={localChain} timeZone={viewer.timezone} now={now} />
+          <TaskOverview detail={detail} links={links} removableLinks={removableLinks} abilities={abilities} statuses={taskCatalog} localChain={localChain} timeZone={viewer.timezone} now={now} />
         </div>
         <aside aria-label="Task details" className="grid min-w-0 content-start gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:pt-8" data-task-sidebar>
           <TaskSidebar
             detail={detail}
             abilities={abilities}
-            statuses={viewer.statuses}
+            statuses={taskCatalog}
             canGroup={canGroup}
             dueChange={dueChange}
             viewerId={viewer.userId}

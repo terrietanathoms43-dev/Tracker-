@@ -1,3 +1,4 @@
+import { catalogOf } from "@/lib/statuses";
 import { SearchX, SquareCheckBig } from "lucide-react";
 import Link from "next/link";
 import { EmptyState } from "@/components/empty-state";
@@ -17,7 +18,7 @@ import { approvalStagingTasks, boardTasks, listTasks, localTasks, taskFormOption
 import type { HomeTabConfig } from "@/lib/home-tabs";
 import { isLeader, type Viewer } from "@/lib/permissions";
 import type { ScopedProject } from "@/lib/project-scope-server";
-import { boardStatuses } from "@/lib/tasks/board";
+import { boardKindColumns, boardStatuses } from "@/lib/tasks/board";
 import { filtersToParams, isFiltered, tasksHref, type TaskFilters, type TaskView } from "@/lib/tasks/filters";
 import { dayKey } from "@/lib/time";
 
@@ -54,7 +55,7 @@ export async function TasksView({ viewer, filters, view, tabsConfig, scope }: { 
         <h1 className="sr-only">Tasks</h1>
         {scope ? <p className="-mt-1 mb-3 text-sm text-muted-foreground">In {scope.name}</p> : null}
         <QuickAddTask today={today} defaults={scope && scope.status === "active" ? { projectId: scope.id } : {}} />
-        <TaskToolbar filters={filters} view={view} people={options.people} goals={options.goals} today={today} statuses={viewer.statuses} />
+        <TaskToolbar filters={filters} view={view} people={options.people} goals={options.goals} today={today} statuses={filters.project === "" ? viewer.statuses : catalogOf(viewer.catalogs, filters.project)} />
         <LastFilters current={filtersOnly} view={view} />
         {staging.length + pending.length > 0 ? (
           <div className="mb-5">
@@ -104,7 +105,7 @@ export async function TasksView({ viewer, filters, view, tabsConfig, scope }: { 
             )}
           </SelectionProvider>
         ) : columns ? (
-          <TaskBoard columns={columns} today={today} statuses={(() => { const board = boardStatuses(viewer.statuses); return filters.status.length > 0 ? board.filter((status) => filters.status.includes(status.key)) : board; })()} />
+          <TaskBoard columns={columns} today={today} statuses={filters.project === "" ? boardKindColumns(viewer.statuses) : (() => { const board = boardStatuses(catalogOf(viewer.catalogs, filters.project)); return filters.status.length > 0 ? board.filter((status) => filters.status.includes(status.key)) : board; })()} />
         ) : null}
       </TabContentMotion>
     </>

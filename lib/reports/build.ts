@@ -1,6 +1,6 @@
 import "server-only";
 import { GuardError } from "@/lib/action-result";
-import { statusDef } from "@/lib/statuses";
+import { statusDefFor } from "@/lib/statuses";
 import { activeGoalProgress, type GoalProgress } from "@/lib/dal/dashboard";
 import { canSeeReports, type Viewer } from "@/lib/permissions";
 import { contributionsTable, deliveredTable, openTable, scopeTable, toCsv } from "./csv";
@@ -128,7 +128,7 @@ export async function buildReport(viewer: Viewer, range: ReportRange, today: str
     summary: {
       delivered: delivered.length,
       openDueInRange: open.filter(dueInRange).length,
-      blocked: blockedOverdue.filter((task) => statusDef(viewer.statuses, task.status).kind === "blocked").length,
+      blocked: blockedOverdue.filter((task) => statusDefFor(viewer.catalogs, task).kind === "blocked").length,
       overdue: blockedOverdue.filter((task) => task.dueDate !== null && task.dueDate < today).length,
       progressUpdates,
       // "All clear" has to mean it: every verdict short of on track counts, not just the worst two.
@@ -165,7 +165,7 @@ export async function buildActiveScope(viewer: Viewer, range: ReportRange, today
     viewer,
     rows.map((row) => row.id),
   );
-  return { scope: { project, chosen }, active: groupActiveScope(rows, range, today, viewer.statuses), items };
+  return { scope: { project, chosen }, active: groupActiveScope(rows, range, today, viewer.catalogs, project === "" || project === "none" ? "" : project), items };
 }
 
 /** One of the report's tables as a CSV file, reading only the rows that table needs. */
@@ -175,10 +175,10 @@ export async function buildCsv(viewer: Viewer, table: ReportTable, range: Report
     case "delivered":
       return toCsv(deliveredTable(await deliveredTasks(viewer, range, project)));
     case "open":
-      return toCsv(openTable(await openCommitments(viewer, range, today, project), today, viewer.statuses));
+      return toCsv(openTable(await openCommitments(viewer, range, today, project), today, viewer.catalogs));
     case "contributions":
-      return toCsv(contributionsTable(await contributionCounts(viewer, range, today, project), viewer.statuses));
+      return toCsv(contributionsTable(await contributionCounts(viewer, range, today, project), viewer.catalogs));
     case "scope":
-      return toCsv(scopeTable(groupActiveScope(await activeScopeTasks(viewer, range, project), range, today, viewer.statuses), viewer.statuses));
+      return toCsv(scopeTable(groupActiveScope(await activeScopeTasks(viewer, range, project), range, today, viewer.catalogs, project === "" || project === "none" ? "" : project), viewer.catalogs));
   }
 }

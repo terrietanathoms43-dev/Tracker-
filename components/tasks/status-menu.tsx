@@ -26,8 +26,8 @@ export function useChangeStatus(taskId: string) {
 }
 
 /** The statuses as dropdown items (inside a DropdownMenuContent or a sub-menu), the current one ticked. Rejecting and cancelling need edit rights. */
-export function StatusMenuItems({ current, onPick, allowReject = true, hasParent = false }: { current: string; onPick: (status: TaskStatusDef) => void; allowReject?: boolean; hasParent?: boolean }) {
-  const catalog = useStatusCatalog();
+export function StatusMenuItems({ current, onPick, allowReject = true, hasParent = false, projectId }: { current: string; onPick: (status: TaskStatusDef) => void; allowReject?: boolean; hasParent?: boolean; projectId?: string | null }) {
+  const catalog = useStatusCatalog(projectId);
   return (
     <>
       {menuStatuses(catalog, current)

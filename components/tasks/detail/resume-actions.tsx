@@ -94,10 +94,10 @@ function NoteDialog({
  * log: the note stands as the completion summary); Send back returns it with a note on what must change.
  * Approving is held while comments are open (the same rule as completing), and the button says why.
  */
-export function ApprovalActions({ taskId, openComments = 0, commentsWaitingOnTasks = 0, incompletePolicies = 0 }: { taskId: string; openComments?: number; commentsWaitingOnTasks?: number; incompletePolicies?: number }) {
+export function ApprovalActions({ taskId, projectId, openComments = 0, commentsWaitingOnTasks = 0, incompletePolicies = 0 }: { taskId: string; projectId?: string | null; openComments?: number; commentsWaitingOnTasks?: number; incompletePolicies?: number }) {
   const [dialog, setDialog] = useState<"approve" | "send_back" | null>(null);
   const [pending, startTransition] = useTransition();
-  const statuses = useStatusCatalog();
+  const statuses = useStatusCatalog(projectId);
   const heldByComments = openComments > 0;
   const heldByPolicies = incompletePolicies > 0;
   const held = heldByComments || heldByPolicies;
@@ -172,9 +172,9 @@ export function ApprovalActions({ taskId, openComments = 0, commentsWaitingOnTas
  * Clears a blocker: the task goes back to In progress and the history records who unblocked it. Filled: while a task
  * is blocked this is the page's main action, ahead of Update progress (2026-11-30).
  */
-export function UnblockButton({ taskId }: { taskId: string }) {
+export function UnblockButton({ taskId, projectId }: { taskId: string; projectId?: string | null }) {
   const [pending, startTransition] = useTransition();
-  const statuses = useStatusCatalog();
+  const statuses = useStatusCatalog(projectId);
   return (
     <Button
       size="sm"
