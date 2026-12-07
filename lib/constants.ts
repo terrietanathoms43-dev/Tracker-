@@ -109,6 +109,7 @@ export const TASK_ACTIVITY_KINDS = [
   "commented",
   "comment_resolved",
   "comment_reopened",
+  "comment_tagged",
   "link_added",
   "link_removed",
   "proposal_signed",
