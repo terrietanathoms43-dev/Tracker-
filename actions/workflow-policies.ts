@@ -9,7 +9,7 @@ import { GuardError, ok, runAction } from "@/lib/action-result";
 import { canEditTask, canManagePlanning, isAdmin, isWorker } from "@/lib/permissions";
 import { lockTask } from "@/lib/dal/tasks";
 import { assertNotEditLocked } from "@/lib/dal/edit-locks";
-import { attachTaskPolicies, materializePolicies, materializeScopePolicies } from "@/lib/dal/workflow-policies";
+import { materializePolicies, materializeScopePolicies } from "@/lib/dal/workflow-policies";
 import { codeRedFrozen } from "@/lib/tasks/code-red";
 import { statusDef } from "@/lib/statuses";
 import { requireViewer } from "@/lib/viewer";
@@ -52,7 +52,7 @@ export async function attachWorkflowPolicy(input: z.input<typeof attachSchema>) 
     return ok(undefined, "Policy attached to current open and future tasks.");
   });
 }
-const applySchema = z.object({ taskId: id, policyIds: z.array(id).max(30) });
+const applySchema = z.object({ taskId: id, policyIds: z.array(id).max(0) });
 export async function applyWorkflowPolicies(input: z.input<typeof applySchema>) {
   return runAction("policies.apply", applySchema, input, async (data) => {
     const viewer = await requireViewer();
@@ -66,8 +66,7 @@ export async function applyWorkflowPolicies(input: z.input<typeof applySchema>) 
       if (codeRedFrozen(locked.task, viewer)) throw new GuardError("conflict", "This task is frozen during code red.");
       const status = statusDef(viewer.statuses, locked.task.status);
       if (status.closed || status.kind === "awaiting_approval") throw new GuardError("conflict", "Reopen or send back the task before applying policies.");
-      if (data.policyIds.length) await attachTaskPolicies(tx, viewer.orgId, data.taskId, data.policyIds, viewer.userId, new Date());
-      else await materializePolicies(tx, viewer.orgId, data.taskId, viewer.userId, new Date());
+      await materializePolicies(tx, viewer.orgId, data.taskId, viewer.userId, new Date());
     });
     refresh();
     return ok(undefined, "Policies applied.");
@@ -123,6 +122,6 @@ export async function setWorkflowPolicyRetired(input: z.input<typeof retirementS
       if (data.retired) await tx.delete(workflowPolicyAttachments).where(and(eq(workflowPolicyAttachments.orgId, viewer.orgId), eq(workflowPolicyAttachments.policyId, data.policyId), ne(workflowPolicyAttachments.scopeKind, "task")));
     });
     refresh();
-    return ok(undefined, data.retired ? "Policy retired. Existing task requirements are preserved." : "Policy restored for manual use; automatic scopes can be reattached.");
+    return ok(undefined, data.retired ? "Policy retired. Existing task requirements are preserved." : "Policy restored; attach it from a workspace, project or goal.");
   });
 }
