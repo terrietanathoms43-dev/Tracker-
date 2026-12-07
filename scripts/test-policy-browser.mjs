@@ -46,7 +46,7 @@ try {
   check(await admin.type("[data-policy-create] [data-policy-name]", title), "Enter policy name");
   check(await admin.type("[data-policy-create] [data-policy-description]", "Verify deployment"), "Enter optional description");
   check(await admin.type("[data-policy-create] [data-policy-steps]", "Review staging"), "Enter required step");
-  check(await admin.click("Create policy", { exact: true }), "Submit new policy");
+  check(await admin.click("Create policy", { exact: true, within: "[data-policy-create]" }), "Submit new policy");
   const definition = await until(() => one("select * from workflow_policies where org_id=$1 and name=$2", [org.id,title]), Boolean, "Policy was not created");
   policyId = definition.id;
   check(definition.description === "Verify deployment" && definition.signoff === "signed" && definition.templates.length === 1, "Policy description, steps and verification persisted");
