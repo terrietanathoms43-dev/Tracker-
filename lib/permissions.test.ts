@@ -146,9 +146,11 @@ describe("planning, approvals, administration", () => {
 });
 
 describe("navigation", () => {
-  it("gives stakeholders three destinations and everyone else six, Reports last", () => {
+  it("shows the policy management destination only to leaders and admins", () => {
     expect(navFor({ orgRole: "stakeholder" })).toEqual(["home", "goals", "proposals", "reports"]);
     expect(navFor({ orgRole: "member" })).toEqual(["home", "my-work", "goals", "members", "proposals", "reports"]);
+    expect(navFor({ orgRole: "leader" })).toContain("policies");
+    expect(navFor({ orgRole: "admin" })).toContain("policies");
   });
 });
 
