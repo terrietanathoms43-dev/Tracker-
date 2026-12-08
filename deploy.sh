@@ -1,40 +1,47 @@
-#!/bin/bash
-#
-# Deploy on the VPS: run from a checkout's directory as the app user. GitHub Actions runs it over SSH after a
-# push to main or staging passes the quality checks (docs/RUNBOOK.md); it can also be run by hand.
-#
-# The checkout's branch decides the environment: `main` is production (pm2 app `tracker`, port 3015,
-# ecosystem.config.js) and `staging` is staging (`tracker-staging`, port 3016, ecosystem.staging.config.js).
-# Pull (fast-forward only: a server checkout never has commits of its own), install, build, then (re)start under
-# pm2. Schema changes are applied deliberately, not on every deploy: run `npm run db:push` yourself, in this
-# directory, when a release changes db/schema.ts.
-# POSIX only (`set -eu`, no `pipefail`): the VPS runs this with `sh`, which is dash there, and dash refuses
-# bash-only options. There are no pipes in this script. `-e` matters: a failed build must not restart pm2.
-set -eu
-cd "$(dirname "$0")"
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/scripts/deploy/release.sh"
 
-BRANCH="$(git rev-parse --abbrev-ref HEAD)"
-case "$BRANCH" in
-  main) ECOSYSTEM=ecosystem.config.js ;;
-  staging) ECOSYSTEM=ecosystem.staging.config.js ;;
-  *)
-    echo "deploy.sh: this checkout is on '$BRANCH'; only main (production) and staging are deployed." >&2
-    exit 1
-    ;;
-esac
-
-echo "==> Pulling latest (branch: $BRANCH)"
-git pull --ff-only origin "$BRANCH"
-
-echo "==> Installing dependencies (npm ci)"
-npm ci
-
-echo "==> Building app"
-npm run build
-
-echo "==> Starting/Restarting pm2 app from $ECOSYSTEM"
-pm2 startOrRestart "$ECOSYSTEM"
-pm2 save
-
-echo ""
-echo "Deployment of $BRANCH complete."
+prepare
+if [[ -f $shared/hold && $(cat "$shared/hold") == "$TRACKWISE_COMMIT" ]]; then
+  msg "A rollback is holding this commit. A new branch tip is required."
+  exit 0
+fi
+if [[ -f $shared/high-water ]]; then
+  read -r high_water < "$shared/high-water"
+  [[ $high_water =~ ^[a-f0-9]{40}$ ]] || die "Invalid deployment history."
+  if ! git -C "$repo" merge-base --is-ancestor "$high_water" "$TRACKWISE_COMMIT"; then
+    msg "Commit is older than or unrelated to the last successful deployment."
+    exit 0
+  fi
+fi
+begin
+cleanup || die "Could not safely clean up abandoned builds."
+shopt -s nullglob
+builds=("$releases"/*)
+[[ ${#builds[@]} -lt 5 ]] || die "Five build directories are still in use or need operator review."
+available=$(df -Pk "$releases" | awk 'NR == 2 { print $4 }')
+[[ $available =~ ^[0-9]+$ && $available -ge 3145728 ]] || die "Need at least 3 GiB free on the release filesystem."
+msg "$TRACKWISE_APP: building tested commit $TRACKWISE_COMMIT."
+candidate=$(mktemp -d "$releases/$(date -u +%Y%m%d%H%M%S)-$TRACKWISE_COMMIT-XXXXXX")
+chmod 755 -- "$candidate"
+git -C "$repo" archive "$TRACKWISE_COMMIT" | tar -x -C "$candidate"
+ln -s -- "$shared/app-env" "$candidate/.env.local"
+printf '%s\n' "$TRACKWISE_COMMIT" > "$candidate/.commit"
+(
+  cd -- "$candidate"
+  npm ci --include=dev
+  export TRACKWISE_RELEASE_ID="${candidate##*/}"
+  export NEXT_DEPLOYMENT_ID="$TRACKWISE_RELEASE_ID"
+  export NEXT_SERVER_ACTIONS_ENCRYPTION_KEY
+  read -r NEXT_SERVER_ACTIONS_ENCRYPTION_KEY < "$shared/action-key"
+  npm run build
+)
+[[ -s $candidate/.next/BUILD_ID && -d $candidate/.next/static ]] || die "The build did not produce Next.js output."
+mv -- "$candidate/.next/static" "$candidate/.static-assets"
+sources=("$candidate/.static-assets")
+if [[ -d $repo/.next/static ]]; then sources+=("$repo/.next/static"); fi
+node "$tools/assets.mjs" publish "$assets" "${sources[@]}"
+ln -s -- "$assets" "$candidate/.next/static"
+activate "$candidate" "$TRACKWISE_COMMIT"
+msg "Deployment successful: ${candidate##*/}."

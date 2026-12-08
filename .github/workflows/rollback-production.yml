@@ -1,0 +1,28 @@
+name: Roll back production
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Retained release ID. Leave blank for the previous release.
+        type: string
+        required: false
+permissions:
+  contents: read
+jobs:
+  rollback:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/trackwise-vps
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          user: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          host-key: ${{ secrets.VPS_HOST_KEY }}
+          command: ${{ inputs.release != '' && format('rollback production {0}', inputs.release) || 'rollback production' }}
