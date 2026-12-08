@@ -6,8 +6,8 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { AutoHeight } from "@/components/auto-height";
 import { StatusIcon } from "@/components/status-badge";
-import { useStatusCatalog } from "@/components/status-catalog";
-import { statusDef, type StatusCatalog, type TaskStatusDef } from "@/lib/statuses";
+import { useStatusCatalogs } from "@/components/status-catalog";
+import { catalogOf, statusDef, type StatusCatalog, type StatusCatalogs, type TaskStatusDef } from "@/lib/statuses";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { Timeline, TimelineBlock } from "@/lib/reports/data";
@@ -116,6 +116,24 @@ const kindsOf = (status: TaskStatusDef): BlockKind[] => (status.kind === "blocke
 /** Every other status a kind's colour stands for, custom ones included: the key lists them under the kind's own name. */
 const alsoDrawnAs = (statuses: StatusCatalog, kind: BlockKind, used: ReadonlySet<string>): TaskStatusDef[] =>
   statuses.filter((status) => status.key !== kind && (!status.archived || used.has(status.key)) && kindsOf(status).includes(kind));
+
+/**
+ * One catalog for a chart drawing several projects at once (the all-projects scope, per-project statuses):
+ * the workspace default plus every project's own custom statuses its key doesn't already cover. Kind names
+ * keep to the default — a row can't carry two projects' names for "In progress"; each block's own catalog
+ * still names its status in the day list and tooltips.
+ */
+const mergedCatalog = (catalogs: StatusCatalogs): StatusCatalog => {
+  const seen = new Set(catalogs.default.map((status) => status.key));
+  const merged = [...catalogs.default];
+  for (const catalog of Object.values(catalogs.byProject))
+    for (const status of catalog)
+      if (!seen.has(status.key)) {
+        seen.add(status.key);
+        merged.push(status);
+      }
+  return merged;
+};
 
 const isOverdue = (block: TimelineBlock) => block.band === "overdue";
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -323,6 +341,7 @@ export function RangeChart({
   title,
   description,
   pace = null,
+  project = "",
 }: {
   timeline: Timeline;
   today: string;
@@ -333,6 +352,8 @@ export function RangeChart({
   description?: string;
   /** The scope's pace towards its target date, drawn as a thermometer above the days. */
   pace?: Pace | null;
+  /** The navigation's project scope: the key reads that project's status catalog; "" merges every catalog. */
+  project?: string;
 }) {
   const hatchId = useId();
   const frame = useRef<HTMLDivElement>(null);
@@ -342,7 +363,11 @@ export function RangeChart({
   const [start, setStart] = useState<number | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [pinned, setPinned] = useState(false);
-  const statuses = useStatusCatalog();
+  const catalogs = useStatusCatalogs();
+  // The Block key's catalog: the scoped project's own, or every catalog merged when the chart spans projects
+  // (per-project statuses). A block's own catalog still names its status in the day list and tooltips.
+  const statuses = project ? catalogOf(catalogs, project) : mergedCatalog(catalogs);
+  const catalogOfBlock = (block: TimelineBlock): StatusCatalog => catalogOf(catalogs, block.projectId);
   const [hoverTask, setHoverTask] = useState<string | null>(null);
   const [keyOpen, setKeyOpen] = useState(true);
 
@@ -892,7 +917,7 @@ export function RangeChart({
                     onMouseLeave: () => setHoverTask(null),
                     className: "pointer-events-auto",
                   } as const;
-                  const tip = `${block.title}: ${describeBlock(block, statuses)}`;
+                  const tip = `${block.title}: ${describeBlock(block, catalogOfBlock(block))}`;
                   return (
                     <g key={key}>
                       <rect x={x} y={top} width={bar} height={height} rx={blockRadius(bar, height)} {...common}>
@@ -1028,17 +1053,17 @@ export function RangeChart({
                       data-day-task={block.id}
                     >
                       <div className="flex min-w-0 items-center gap-1.5">
-                        <StatusIcon status={statusDef(statuses, block.status)} className="size-3.5" />
+                        <StatusIcon status={statusDef(catalogOfBlock(block), block.status)} className="size-3.5" />
                         <Link href={`/tasks/${block.id}`} className="truncate font-medium text-foreground hover:underline">
                           {block.title}
                         </Link>
                         {block.project ? <span className="hidden truncate text-muted-foreground sm:inline">· {block.project}</span> : null}
                       </div>
                       <span className="flex shrink-0 flex-wrap items-center justify-end gap-1">
-                        {block.blocked ? <span className="rounded-xs bg-status-red-bg px-1.5 py-0.5 text-[10px] font-medium text-status-red-fg">{statusDef(statuses, block.status).label}</span> : null}
+                        {block.blocked ? <span className="rounded-xs bg-status-red-bg px-1.5 py-0.5 text-[10px] font-medium text-status-red-fg">{statusDef(catalogOfBlock(block), block.status).label}</span> : null}
                         {/* The task's own status, in its block's colour; a blocked task shows the phase it was in beside its blocked badge. */}
                         <span className={cn("rounded-xs px-1.5 py-0.5 text-[10px] font-medium", KIND_BADGE[block.kind])} data-day-task-status={block.status}>
-                          {block.blocked ? kindLabel(statuses, block.kind) : statusDef(statuses, block.status).label}
+                          {block.blocked ? kindLabel(catalogOfBlock(block), block.kind) : statusDef(catalogOfBlock(block), block.status).label}
                         </span>
                         {block.state === "open" ? (
                           <span

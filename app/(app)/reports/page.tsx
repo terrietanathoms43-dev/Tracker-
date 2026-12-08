@@ -134,7 +134,7 @@ export default async function ReportsPage(props: PageProps<"/reports">) {
               {tile("Delivered", myDelivered.length, "in selected range")}
             </div>
 
-            <RangeChart timeline={report.timeline} today={today} showMyWork title="Activity widget" description="One block for each task assigned to you. The activity line and the pace are the whole project's, not only yours." pace={report.pace} />
+            <RangeChart timeline={report.timeline} today={today} showMyWork title="Activity widget" description="One block for each task assigned to you. The activity line and the pace are the whole project's, not only yours." pace={report.pace} project={project} />
 
             <Panel title="My delivered" count={myDelivered.length}>
               <DeliveredList tasks={myDelivered} today={today} />
@@ -155,7 +155,7 @@ export default async function ReportsPage(props: PageProps<"/reports">) {
           <>
             <ReportTiles summary={report.summary} project={project} catalogs={viewer.catalogs} />
 
-            <RangeChart timeline={report.timeline} today={today} title="Activity widget" description="One block for each task: closed work on the day it closed, open work on its due date, overdue and undated work on today." pace={report.pace} />
+            <RangeChart timeline={report.timeline} today={today} title="Activity widget" description="One block for each task: closed work on the day it closed, open work on its due date, overdue and undated work on today." pace={report.pace} project={project} />
 
             {report.blockedDuration.currentlyBlocked > 0 ? (
               <div className="flex items-center gap-3 rounded-lg border border-status-amber-dot/30 bg-status-amber-bg p-4">
@@ -196,7 +196,7 @@ export default async function ReportsPage(props: PageProps<"/reports">) {
         {cut === "exec" ? (
           <>
             <ReportVerdict summary={report.summary} project={project} catalogs={viewer.catalogs} />
-            <RangeChart timeline={report.timeline} today={today} title="Activity widget" description="One block for each task: closed work on the day it closed, open work on its due date, overdue and undated work on today." pace={report.pace} />
+            <RangeChart timeline={report.timeline} today={today} title="Activity widget" description="One block for each task: closed work on the day it closed, open work on its due date, overdue and undated work on today." pace={report.pace} project={project} />
             <DecisionsPanel decisions={report.decisions} now={now} today={today} timeZone={viewer.timezone} />
             <HealthBoard data={report.healthBoard} today={today} />
             <div id="stalled" className="min-w-0 scroll-mt-20">
