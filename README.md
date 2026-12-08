@@ -2,6 +2,8 @@
 
 A small team's tracker for tasks and goals: who owns what, where it stopped, what happens next.
 
+Using Trackwise with Claude or another browser-capable agent? Give it the [Trackwise agent guide](skills/trackwise/SKILL.md), or open **Account menu → Connect your agent** to copy a prompt.
+
 - **Intent**: `docs/BRIEF.md` · **Decisions (locked)**: `docs/PLAN.md` · **How to build on it**: `AGENTS.md` · **Operations**: `docs/RUNBOOK.md`
 - **Stack**: Next.js 16 (App Router, React Server Components, server actions) · PostgreSQL + Drizzle ORM over `pg` · Better Auth (Google + email magic link) · Tailwind v4 + shadcn/ui · Zod · Nodemailer · pm2 on the team VPS
 - **Conventions**: the Apex skills (`apex-architecture`, `apex-ui`, `apex-ux`, `apex-planning`, `apex-recursive-walkthrough`), shared with the Clarity project.
