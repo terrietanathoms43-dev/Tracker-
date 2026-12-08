@@ -24,9 +24,16 @@ const contentSecurityPolicy = `
 
 // Cache Components + partial prefetching: the static shell prerenders and every session-dependent
 // part streams inside its own <Suspense> (see app/(app)/layout.tsx and docs/PLAN.md §0).
+const releaseId = process.env.TRACKWISE_RELEASE_ID;
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
+  // A distinct build ID also versions the static paths that aren't content-hashed.
+  ...(releaseId ? {
+    deploymentId: releaseId,
+    generateBuildId: async () => releaseId,
+    assetPrefix: "/trackwise-assets",
+  } : {}),
   async headers() {
     return [
       {
