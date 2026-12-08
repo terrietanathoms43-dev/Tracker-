@@ -101,11 +101,17 @@ restore() {
       (unset TRACKWISE_RELEASE_DIR TRACKWISE_RELEASE_ID TRACKWISE_HEALTH_DIR
        cd -- "$repo" && pm2 start "$shared/legacy/$TRACKWISE_ECOSYSTEM" --only "$TRACKWISE_APP") || return 1
     fi
-    local status
-    status=$(pm_state) || return 1
-    [[ $status == legacy ]] &&
-      curl -fsS --max-time 8 -o /dev/null "http://127.0.0.1:$TRACKWISE_PORT/" &&
-      curl -fsS --max-time 8 -o /dev/null "$TRACKWISE_PUBLIC_ORIGIN/" || return 1
+    local attempt healthy=false
+    for attempt in {1..15}; do
+      if [[ $(pm_state) == legacy ]] &&
+          curl -fsS --max-time 3 -o /dev/null "http://127.0.0.1:$TRACKWISE_PORT/" 2>/dev/null &&
+          curl -fsS --max-time 3 -o /dev/null "$TRACKWISE_PUBLIC_ORIGIN/" 2>/dev/null; then
+        healthy=true
+        break
+      fi
+      sleep 1
+    done
+    [[ $healthy == true ]] || return 1
   else
     if [[ $(pm_state) == cluster ]]; then pm2 delete "$TRACKWISE_APP" || return 1; fi
   fi
