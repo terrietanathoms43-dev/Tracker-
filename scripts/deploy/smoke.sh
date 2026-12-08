@@ -108,5 +108,12 @@ bash "$project/deploy.sh"
 [[ $(readlink "$root/current") == "$first" ]]
 export TRACKWISE_COMMIT=$second_commit
 [[ $(curl -fsS "$TRACKWISE_PUBLIC_ORIGIN/") == "$first_id" ]]
+pm2 kill
+pm2 resurrect
+for attempt in {1..15}; do
+  if [[ $(curl -fsS "$TRACKWISE_PUBLIC_ORIGIN/" 2>/dev/null) == "$first_id" ]]; then break; fi
+  sleep 1
+done
+[[ $(curl -fsS "$TRACKWISE_PUBLIC_ORIGIN/") == "$first_id" ]]
 awk '{ if ($1>max) max=$1 } END {printf "Rolling reload: %d requests, 0 failures, max %.3fs\n", NR, max}' "$scratch/timings"
-echo "Smoke passed: fork conversion, retained assets, failed build isolation, failed-readiness recovery, rollback and queued deploy hold."
+echo "Smoke passed: fork conversion, retained assets, failed build isolation, failed-readiness recovery, rollback, queued deploy hold and PM2 resurrection."
