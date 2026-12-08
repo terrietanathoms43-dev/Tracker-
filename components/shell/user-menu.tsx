@@ -1,10 +1,10 @@
 "use client";
 
 import { cn } from "cn";
-import { Building2, ChevronsUpDown, Keyboard, LogOut, Monitor, Moon, Settings, Sun } from "lucide-react";
+import { Building2, ChevronsUpDown, Keyboard, LogOut, Monitor, Moon, Plug, Settings, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import Link from "next/link";
-import { useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { signOutAction } from "@/actions/auth";
 import {
   DropdownMenu,
@@ -17,6 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { UserAvatar } from "@/components/user-avatar";
+import { ConnectAgentDialog } from "./connect-agent-dialog";
 import { openShortcutsHelp } from "./shortcuts-help";
 
 export type MenuUser = { name: string | null; email: string; image: string | null };
@@ -34,10 +35,13 @@ const THEMES = [
 export function UserMenu({ user, variant = "full", hasWorkspace = true }: { user: MenuUser; variant?: "full" | "avatar"; hasWorkspace?: boolean }) {
   const { theme, setTheme } = useTheme();
   const [signingOut, startSignOut] = useTransition();
+  const [agentOrigin, setAgentOrigin] = useState<string | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
+        ref={trigger}
         className={cn(
           "flex min-w-0 items-center gap-2.5 rounded-md text-left outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring",
           variant === "full" ? "h-12 w-full px-2" : "size-9 justify-center rounded-full",
@@ -55,7 +59,12 @@ export function UserMenu({ user, variant = "full", hasWorkspace = true }: { user
           </>
         ) : null}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align={variant === "full" ? "start" : "end"} side={variant === "full" ? "top" : "bottom"} className="w-60">
+      <DropdownMenuContent
+        align={variant === "full" ? "start" : "end"}
+        side={variant === "full" ? "top" : "bottom"}
+        className="w-60"
+        onCloseAutoFocus={(event) => { if (agentOrigin) event.preventDefault(); }}
+      >
         {variant === "avatar" ? (
           <>
             <DropdownMenuLabel className="font-normal">
@@ -78,6 +87,10 @@ export function UserMenu({ user, variant = "full", hasWorkspace = true }: { user
                 <Building2 className="size-4" aria-hidden />
                 Workspace
               </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setAgentOrigin(window.location.origin)}>
+              <Plug className="size-4" aria-hidden />
+              Connect your agent
             </DropdownMenuItem>
           </>
         ) : null}
@@ -102,6 +115,7 @@ export function UserMenu({ user, variant = "full", hasWorkspace = true }: { user
           Sign out
         </DropdownMenuItem>
       </DropdownMenuContent>
+      {agentOrigin ? <ConnectAgentDialog origin={agentOrigin} onClose={() => setAgentOrigin(null)} restoreFocus={() => trigger.current?.focus()} /> : null}
     </DropdownMenu>
   );
 }
