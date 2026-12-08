@@ -9,7 +9,7 @@ import { resolveStatuses, type StatusCatalog, type StatusCatalogs, type StatusRo
 // rows at migration; task_statuses.project_id = "" is the workspace default — what project-less tasks resolve
 // against and what a new project starts from. Resolved once per request (React cache, like requireViewer).
 
-const rowCols = { key: taskStatuses.key, label: taskStatuses.label, icon: taskStatuses.icon, tone: taskStatuses.tone, closed: taskStatuses.closed, archivedAt: taskStatuses.archivedAt, position: taskStatuses.position };
+const rowCols = { key: taskStatuses.key, label: taskStatuses.label, icon: taskStatuses.icon, tone: taskStatuses.tone, closed: taskStatuses.closed, blockMark: taskStatuses.blockMark, archivedAt: taskStatuses.archivedAt, position: taskStatuses.position };
 
 /** One catalog: the project's own (projectId), or the workspace default (""). */
 export const statusesFor = cache(async (orgId: string, projectId = "", executor: Db | Tx = db): Promise<StatusCatalog> => {
@@ -49,7 +49,7 @@ export async function statusRowsFor(orgId: string, projectId = "", executor: Db 
 /** A new project starts from the workspace catalog: copies the `''` rows onto it so day one looks unchanged. */
 export async function seedProjectStatuses(orgId: string, projectId: string, by: string, tx: Tx): Promise<void> {
   const rows = await statusRowsFor(orgId, "", tx);
-  await Promise.all(rows.map((row) => saveStatusRow(orgId, projectId, { key: row.key, label: row.label, icon: row.icon, tone: row.tone, closed: row.closed, position: row.position, archivedAt: row.archivedAt }, by, tx)));
+  await Promise.all(rows.map((row) => saveStatusRow(orgId, projectId, { key: row.key, label: row.label, icon: row.icon, tone: row.tone, closed: row.closed, blockMark: row.blockMark, position: row.position, archivedAt: row.archivedAt }, by, tx)));
 }
 
 /** Live tasks on each status key inside one catalog's scope — the archive dialog's "N tasks keep this status" warning. */
@@ -71,10 +71,10 @@ export async function deleteStatusRow(orgId: string, projectId: string, key: str
 export async function saveStatusRow(orgId: string, projectId: string, row: Omit<StatusRow, "archivedAt"> & { archivedAt?: Date | null }, by: string, tx: Tx): Promise<void> {
   await tx
     .insert(taskStatuses)
-    .values({ orgId, projectId, key: row.key, label: row.label, icon: row.icon, tone: row.tone, closed: row.closed, position: row.position, archivedAt: row.archivedAt ?? null, updatedBy: by })
+    .values({ orgId, projectId, key: row.key, label: row.label, icon: row.icon, tone: row.tone, closed: row.closed, blockMark: row.blockMark, position: row.position, archivedAt: row.archivedAt ?? null, updatedBy: by })
     .onConflictDoUpdate({
       target: [taskStatuses.orgId, taskStatuses.projectId, taskStatuses.key],
-      set: { label: row.label, icon: row.icon, tone: row.tone, closed: row.closed, position: row.position, archivedAt: row.archivedAt ?? null, updatedBy: by, updatedAt: new Date() },
+      set: { label: row.label, icon: row.icon, tone: row.tone, closed: row.closed, blockMark: row.blockMark, position: row.position, archivedAt: row.archivedAt ?? null, updatedBy: by, updatedAt: new Date() },
     });
 }
 

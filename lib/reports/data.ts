@@ -123,6 +123,8 @@ export type TimelineBlock = {
   closedDay: string | null;
   /** Assigned to the viewer (the My work view draws only these). */
   isMine: boolean;
+  /** The task's project, for its own status catalog (per-project statuses). */
+  projectId: string | null;
   project: string | null;
 };
 
@@ -498,7 +500,8 @@ export async function reportTimeline(viewer: Viewer, range: ReportRange, today: 
         id: tasks.id,
         title: taskLabelSql,
         status: tasks.status,
-          dueDate: tasks.dueDate,
+        projectId: tasks.projectId,
+        dueDate: tasks.dueDate,
         startedAt: tasks.startedAt,
         projectName: projects.name,
         isMine: mine,
@@ -578,6 +581,7 @@ export async function reportTimeline(viewer: Viewer, range: ReportRange, today: 
       daysLeft: left,
       closedDay: null,
       isMine: row.isMine,
+      projectId: row.projectId,
       project: row.projectName,
     });
   }
@@ -600,6 +604,7 @@ export async function reportTimeline(viewer: Viewer, range: ReportRange, today: 
       daysLeft: null,
       closedDay: row.closedDay,
       isMine: row.isMine,
+      projectId: row.projectId,
       project: row.projectName,
     });
   }

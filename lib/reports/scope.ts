@@ -76,7 +76,7 @@ export function groupActiveScope(tasks: ReportTask[], range: ReportRange, today:
   const rest = tasks.filter((task) => !codeRed.includes(task));
   const columns: TaskStatusDef[] =
     project === ""
-      ? [...boardKindColumns(catalogs.default), { key: "kind:closed", label: "Closed without completing", icon: "x-circle", tone: "slate" as const, kind: "closed" as const, closed: true, archived: false, builtin: false, position: 999 }]
+      ? [...boardKindColumns(catalogs.default), { key: "kind:closed", label: "Closed without completing", icon: "x-circle", tone: "slate" as const, kind: "closed" as const, closed: true, archived: false, builtin: false, mark: "none" as const, position: 999 }]
       : catalogOf(catalogs, project);
   const groupKeyOf = (task: ReportTask) => (project === "" ? `kind:${defOf(task).kind}` : task.status);
   const groups = columns
