@@ -104,6 +104,20 @@ VPS Postgres, nightly cron as the postgres user:
 
 Sync the directory off the box (rclone to object storage or Drive). Neon keeps point-in-time history on paid plans; on the free tier run the same `pg_dump` against the direct URL (or `npm run db:copy -- --from=prod --dump-only` from any machine with the client tools). Restore test once a quarter on a disposable database: `npm run db:copy -- --from=prod --to=<that database>` is exactly that test.
 
+### Optional database changes from GitHub
+
+Use **Actions → Apply database schema → Run workflow** from the default branch. Choose staging or production and enter the SQL filename, for example `2026-12-07-add-task-field.sql`. The workflow shows the target commit and exact SQL in its run summary. A reviewer receives a GitHub notification and can select **Review deployments → Approve and deploy** or **Reject**. Rejection stops before the database job starts. The run fails if the target branch moves between review and execution. Start a new run to review its new tip.
+
+1. Put the additive SQL in `db/changes/<filename>.sql` and merge it to the target branch in a schema-only PR. Keep the matching Drizzle schema and app change in the subsequent app PR. Apply the SQL in staging before merging the app PR there, then test the app.
+2. Promote the same SQL file to main and apply it to production before merging the application change. App-only releases require no schema run. The workflow accepts nullable columns without defaults, enum additions, simple tables and simple indexes. Each statement goes on one line and names its table or enum in `public`. Ask an operator to handle other changes, including constraints, renames and data backfills. Applied filenames are immutable.
+3. Every actual apply saves a private PostgreSQL dump under `/var/www/trackwise-schema/backups/<environment>` and checks that its archive listing is readable. A failed backup stops the run. Keep the dumps in private backup storage under the team's retention policy. SQL and its recorded checksum commit together. A repeat of the same change is a no-op. PM2 rollback leaves the database schema as applied.
+
+#### Set up schema approvals once
+
+Create GitHub environments `schema-staging` and `schema-production`. Require an operator as reviewer and allow only the default branch to deploy to each. Store each environment's own `SCHEMA_VPS_SSH_KEY` there. The existing VPS host, user and host key settings still apply.
+
+As the VPS app user, install `scripts/schema-apply/{gate.sh,apply.mjs,validate.mjs}` from the reviewed commit into `/var/www/trackwise-schema` with access limited to that user. Create a dedicated SSH key per target. Add its public key to the app user's authorized keys with `restrict,command="bash /var/www/trackwise-schema/gate.sh staging"` for staging or the corresponding command ending in `production`. Use PostgreSQL client tools compatible with the database and configure the direct connection in each checkout's existing environment. The gate shares the application deployment lock.
+
 ## Incidents
 
 | Symptom | First checks | Then |
