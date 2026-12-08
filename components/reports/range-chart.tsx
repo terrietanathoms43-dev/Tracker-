@@ -7,14 +7,14 @@ import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { AutoHeight } from "@/components/auto-height";
 import { StatusIcon } from "@/components/status-badge";
 import { useStatusCatalogs } from "@/components/status-catalog";
-import { catalogOf, statusDef, type StatusCatalog, type StatusCatalogs, type TaskStatusDef } from "@/lib/statuses";
+import { blockMarkPath, catalogOf, statusDef, type BlockMark, type StatusCatalog, type StatusCatalogs, type StatusTone, type TaskStatusDef } from "@/lib/statuses";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { Timeline, TimelineBlock } from "@/lib/reports/data";
 import { HEALTH_LABELS, HEALTH_ORDER, type HealthStatus } from "@/lib/reports/health";
 import type { Pace } from "@/lib/reports/pace";
 import { TIMELINE_LOOKAHEAD_DAYS } from "@/lib/reports/range";
-import { BAND_LABELS, blockKindOf, HEALTHY_FROM_DAYS, WARM_FROM_DAYS, type BlockKind, type Shade } from "@/lib/tasks/model";
+import { BAND_LABELS, HEALTHY_FROM_DAYS, WARM_FROM_DAYS, type BlockKind, type Shade } from "@/lib/tasks/model";
 import { formatDay } from "@/lib/time";
 
 // The Activity widget (docs/PLAN.md, 2026-11-01, 2026-11-03 and 2026-11-24 logs). One column per calendar day from
@@ -26,12 +26,12 @@ import { formatDay } from "@/lib/time";
 // what is on the table: what closed today, what is due today, everything overdue (carried along until it is closed)
 // and everything with no due date. Ahead of Today is the plan: open work on its due date.
 //
-// The colour says what the block is (the phase: slate not started, blue in progress, amber awaiting approval, green
-// completed or merged, purple rejected or cancelled) and the BRIGHTNESS says the timing, one rule for every colour:
-// the darker the block, the later. Open work goes from the lightest (four days or more left) through two steps to
-// the darkest (overdue, which also wears a red edge); closed work is light when it closed early, the base colour on
-// its due date, dark when late. Marks say the rest: stripes for blocked, a pale outlined block for no due date, and
-// × / › inside the three ways of closing that are not a plain completion.
+// The colour is the block's own status colour (two statuses that share a colour give same-coloured blocks) and the
+// BRIGHTNESS says the timing, one rule for every colour: the darker the block, the later. Open work goes from the
+// lightest (four days or more left) through two steps to the darkest (overdue, which also wears a red edge); closed
+// work is light when it closed early, the base colour on its due date, dark when late. Marks say the rest: stripes
+// for blocked, a pale outlined block for no due date, and each status's configured glyph inside its blocks (the
+// built-ins ship × for rejected, / for cancelled, › for merged — chosen in the status editor, 2026-12-08).
 //
 // The chart fills its card with no scrollbar: zoom shows fewer or more days (anchored on today) and ‹ › move along
 // the window. Hovering a day keeps its tasks on show until another day is hovered; clicking pins it.
@@ -69,20 +69,25 @@ const ASSUMED_WIDTH = 960;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /**
- * The base colour of each kind of block, as an OKLCH hue and chroma: the phase picks it. The lightness is not here:
+ * The base colour of a block, as an OKLCH hue and chroma: the block's *status* picks it through its tone
+ * (2026-12-07 ticket — colour is the status's own, not the phase it sorts into). The lightness is not here:
  * it is one of four steps (--block-l-1 … 4 in globals.css, light and dark), so a step is the same amount lighter or
- * darker whatever the colour.
+ * darker whatever the colour. Two statuses sharing a tone share a block colour — keeping tones distinct is the
+ * config's call.
  */
-const BASE: Record<BlockKind, { hue: number; chroma: number }> = {
-  not_started: { hue: 255, chroma: 0.03 },
-  in_progress: { hue: 255, chroma: 0.15 },
-  awaiting_approval: { hue: 75, chroma: 0.14 },
-  completed: { hue: 150, chroma: 0.15 },
-  merged: { hue: 150, chroma: 0.15 },
-  rejected: { hue: 318, chroma: 0.15 },
-  cancelled: { hue: 318, chroma: 0.15 },
+const TONE_BASE: Record<StatusTone, { hue: number; chroma: number }> = {
+  slate: { hue: 255, chroma: 0.03 },
+  stone: { hue: 72, chroma: 0.055 },
+  red: { hue: 25, chroma: 0.19 },
+  orange: { hue: 57, chroma: 0.16 },
+  amber: { hue: 72, chroma: 0.14 },
+  green: { hue: 150, chroma: 0.15 },
+  teal: { hue: 195, chroma: 0.11 },
+  blue: { hue: 250, chroma: 0.16 },
+  violet: { hue: 290, chroma: 0.16 },
+  rose: { hue: 345, chroma: 0.18 },
 };
-const fillOf = (kind: BlockKind, shade: Shade) => `oklch(var(--block-l-${shade}) ${BASE[kind].chroma} ${BASE[kind].hue})`;
+const fillOf = (tone: StatusTone, shade: Shade) => `oklch(var(--block-l-${shade}) ${TONE_BASE[tone].chroma} ${TONE_BASE[tone].hue})`;
 const inkOf = (shade: Shade) => `var(--block-ink-${shade})`;
 /** A block with no due date is pale with an edge in its own colour: there is no timing for its brightness to say. */
 const UNDATED_OPACITY = 0.28;
@@ -106,16 +111,9 @@ const KIND_BADGE: Record<BlockKind, string> = {
  */
 const kindLabel = (statuses: StatusCatalog, kind: BlockKind) => statusDef(statuses, kind).label;
 
-/**
- * The kinds a status is drawn as, by the same rule the blocks follow (lib/tasks/model.ts blockKindOf): one for most,
- * Not started or In progress for a workspace's own open status (whether the work had started). Blocked is a mark over
- * the phase, not a kind, so it draws as none here.
- */
-const kindsOf = (status: TaskStatusDef): BlockKind[] => (status.kind === "blocked" ? [] : [...new Set([blockKindOf(status, false), blockKindOf(status, true)])]);
-
-/** Every other status a kind's colour stands for, custom ones included: the key lists them under the kind's own name. */
-const alsoDrawnAs = (statuses: StatusCatalog, kind: BlockKind, used: ReadonlySet<string>): TaskStatusDef[] =>
-  statuses.filter((status) => status.key !== kind && (!status.archived || used.has(status.key)) && kindsOf(status).includes(kind));
+/** A status is worth a legend row when it can be picked or a block still carries it. */
+const visibleStatuses = (statuses: StatusCatalog, used: ReadonlySet<string>): TaskStatusDef[] =>
+  statuses.filter((status) => !status.archived || used.has(status.key));
 
 /**
  * One catalog for a chart drawing several projects at once (the all-projects scope, per-project statuses):
@@ -165,20 +163,14 @@ function describeBlock(block: TimelineBlock, statuses: StatusCatalog): string {
 }
 
 /**
- * The mark inside a block that was closed some way other than a plain completion: a cross (rejected), a slash
- * (cancelled), an arrow joining (merged). Nothing for the other kinds, or when the block is too small to hold one
- * (the tooltip and the day's list still say which it is).
+ * The mark inside a block — the status's own configured glyph (lib/statuses.ts BLOCK_MARKS). Nothing when the
+ * block is too small to hold one (the tooltip and the day's list still say which it is).
  */
-function closureMark(kind: BlockKind, x: number, y: number, width: number, height: number): string | null {
-  if (kind !== "rejected" && kind !== "cancelled" && kind !== "merged") return null;
+function statusMark(mark: BlockMark, x: number, y: number, width: number, height: number): string | null {
+  if (mark === "none") return null;
   const half = (Math.min(width, height) - 4) / 2;
   if (half < 1.5) return null;
-  const cx = x + width / 2;
-  const cy = y + height / 2;
-  const p = (dx: number, dy: number) => `${(cx + dx).toFixed(1)},${(cy + dy).toFixed(1)}`;
-  if (kind === "rejected") return `M${p(-half, -half)} L${p(half, half)} M${p(-half, half)} L${p(half, -half)}`;
-  if (kind === "cancelled") return `M${p(-half, half)} L${p(half, -half)}`;
-  return `M${p(-half * 0.7, -half)} L${p(half * 0.7, 0)} L${p(-half * 0.7, half)}`;
+  return blockMarkPath(mark, x + width / 2, y + height / 2, half);
 }
 
 /** A goal deadline pin wears the goal's health, so an at-risk or delayed deadline is red before anyone hovers. */
@@ -232,19 +224,20 @@ function CountPill({ tone, children, ...data }: { tone: "red" | "green" | "amber
   );
 }
 
-/** How a block is painted: its colour at its brightness, the red edge of overdue work, the pale fill and own-colour edge of undated work. */
-function paintOf(block: Pick<TimelineBlock, "kind" | "shade" | "band" | "undated">, hovered = false): { fill: string; fillOpacity: number; stroke: string; strokeWidth: number } {
-  const fill = fillOf(block.kind, block.shade);
+/** How a block is painted: its status's colour at its brightness, the red edge of overdue work, the pale fill and own-colour edge of undated work. */
+function paintOf(block: Pick<TimelineBlock, "shade" | "band" | "undated">, tone: StatusTone, hovered = false): { fill: string; fillOpacity: number; stroke: string; strokeWidth: number } {
+  const fill = fillOf(tone, block.shade);
   if (block.band === "overdue") return { fill, fillOpacity: 1, stroke: "var(--status-red-dot)", strokeWidth: 1.5 };
-  if (block.undated) return { fill, fillOpacity: hovered ? 0.6 : UNDATED_OPACITY, stroke: hovered ? "var(--foreground)" : fillOf(block.kind, UNDATED_EDGE), strokeWidth: hovered ? 2 : 1.25 };
+  if (block.undated) return { fill, fillOpacity: hovered ? 0.6 : UNDATED_OPACITY, stroke: hovered ? "var(--foreground)" : fillOf(tone, UNDATED_EDGE), strokeWidth: hovered ? 2 : 1.25 };
   return { fill, fillOpacity: 1, stroke: hovered ? "var(--foreground)" : "none", strokeWidth: hovered ? 2 : 1 };
 }
 /** The colour of a mark inside a block: the block's ink, or its own dark colour when the block is pale. */
-const markInk = (block: Pick<TimelineBlock, "kind" | "shade" | "undated">) => (block.undated ? fillOf(block.kind, 4) : inkOf(block.shade));
+const markInk = (block: Pick<TimelineBlock, "shade" | "undated">, tone: StatusTone) => (block.undated ? fillOf(tone, 4) : inkOf(block.shade));
 
 /** A legend swatch, drawn the way the chart draws that block. */
 function Swatch({
-  kind,
+  tone,
+  mark = "none",
   shade = 2,
   blocked = false,
   undated = false,
@@ -252,7 +245,8 @@ function Swatch({
   hatchId,
   size = 12,
 }: {
-  kind: BlockKind;
+  tone: StatusTone;
+  mark?: BlockMark;
   shade?: Shade;
   blocked?: boolean;
   undated?: boolean;
@@ -260,9 +254,9 @@ function Swatch({
   hatchId: string;
   size?: number;
 }) {
-  const mark = closureMark(kind, 0, 0, 12, 12);
-  const block = { kind, shade, band: overdue ? ("overdue" as const) : null, undated };
-  const paint = paintOf(block);
+  const glyph = statusMark(mark, 0, 0, 12, 12);
+  const block = { shade, band: overdue ? ("overdue" as const) : null, undated };
+  const paint = paintOf(block, tone);
   return (
     <svg width={size} height={size} viewBox="0 0 12 12" className="shrink-0" aria-hidden>
       <rect
@@ -274,7 +268,7 @@ function Swatch({
         style={{ fill: paint.fill, fillOpacity: paint.fillOpacity, stroke: paint.stroke, strokeWidth: paint.stroke === "none" ? 0 : paint.strokeWidth }}
       />
       {blocked ? <rect x="0.75" y="0.75" width="10.5" height="10.5" rx="3" fill={`url(#${hatchId})`} /> : null}
-      {mark !== null ? <path d={mark} fill="none" style={{ stroke: markInk(block) }} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /> : null}
+      {glyph !== null ? <path d={glyph} fill="none" style={{ stroke: markInk(block, tone) }} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /> : null}
     </svg>
   );
 }
@@ -394,9 +388,9 @@ export function RangeChart({
   const outsideAfter = showMyWork ? timeline.outside.after.mine : timeline.outside.after.all;
   const outsideBefore = showMyWork ? timeline.outside.before.mine : timeline.outside.before.all;
 
-  // How many blocks of each kind the window draws: the legend's counts, and a kind with none is dimmed there.
+  // How many blocks carry each status the window draws: the legend's counts, and a status with none is dimmed there.
   const all = days.flatMap((day) => day.blocks);
-  const countOf = (kind: BlockKind) => all.filter((block) => block.kind === kind).length;
+  const countOfStatus = (key: string) => all.filter((block) => block.status === key).length;
   const usedStatuses = new Set(all.map((block) => block.status));
   const totals = {
     blocks: all.length,
@@ -577,26 +571,16 @@ export function RangeChart({
               <div className="grid gap-5 border-t px-5 py-4 md:grid-cols-3 md:gap-0 md:divide-x">
                 <div className="grid content-start gap-2.5 md:pr-6">
                   <p className={KEY_HEADING}>{showMyWork ? "Status · your tasks" : "Status"}</p>
+                  {/* One row per status, in catalog order, in its own colour with its own mark — the same list the status editor shows (2026-12-07). */}
                   <ul className="grid gap-2" aria-label="Blocks on the chart" data-status-legend>
-                    {KINDS.map((kind) => {
-                      // The other statuses drawn in this colour (custom ones, and a custom open status under both open
-                      // phases), each with its own icon, so every status the workspace has can be found in the key.
-                      const also = alsoDrawnAs(statuses, kind, usedStatuses);
+                    {visibleStatuses(statuses, usedStatuses).map((status) => {
+                      const count = countOfStatus(status.key);
                       return (
-                        <li key={kind} className={cn("flex gap-2.5", also.length > 0 ? "items-start" : "items-center", countOf(kind) === 0 && "opacity-60")} data-legend-kind={kind} data-count={countOf(kind)}>
-                          <Swatch kind={kind} hatchId={hatchId} size={18} />
+                        <li key={status.key} className={cn("flex items-center gap-2.5", count === 0 && "opacity-60")} data-legend-status={status.key} data-count={count}>
+                          <Swatch tone={status.tone} mark={status.mark} blocked={status.kind === "blocked"} hatchId={hatchId} size={18} />
                           <span className="min-w-0">
-                            {kindLabel(statuses, kind)} <span className="text-muted-foreground tabular-nums">({countOf(kind)})</span>
-                            {also.length > 0 ? (
-                              <span className="mt-0.5 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[12px] text-muted-foreground" data-legend-also={kind}>
-                                {also.map((status) => (
-                                  <span key={status.key} className="inline-flex items-center gap-1" data-legend-status={status.key}>
-                                    <StatusIcon status={status} className="size-3" />
-                                    {status.label}
-                                  </span>
-                                ))}
-                              </span>
-                            ) : null}
+                            <StatusIcon status={status} className="mr-1 inline-block size-3.5 -translate-y-px align-middle" />
+                            {status.label} <span className="text-muted-foreground tabular-nums">({count})</span>
                           </span>
                         </li>
                       );
@@ -612,7 +596,6 @@ export function RangeChart({
                         {
                           title: "Open work",
                           note: "(darker is later)",
-                          kind: "in_progress",
                           rows: [
                             { shade: 1, label: `${HEALTHY_FROM_DAYS}+ days left` },
                             { shade: 2, label: `${WARM_FROM_DAYS}–${HEALTHY_FROM_DAYS - 1} days` },
@@ -623,23 +606,23 @@ export function RangeChart({
                         {
                           title: "Closed work",
                           note: "",
-                          kind: "completed",
                           rows: [
                             { shade: 1, label: "early" },
                             { shade: 2, label: "on its due date" },
                             { shade: 3, label: "late" },
                           ],
                         },
-                      ] as { title: string; note: string; kind: BlockKind; rows: { shade: Shade; label: string; overdue?: boolean }[] }[]
+                      ] as { title: string; note: string; rows: { shade: Shade; label: string; overdue?: boolean }[] }[]
                     ).map((group) => (
                       <div key={group.title} className="grid gap-1.5">
                         <p className="text-[12px] font-semibold tracking-wide text-muted-foreground uppercase">
                           {group.title} {group.note ? <span className="font-normal normal-case">{group.note}</span> : null}
                         </p>
+                        {/* Neutral slate: brightness means the same whatever the status's colour. */}
                         <ul className="grid gap-1.5">
                           {group.rows.map((row) => (
                             <li key={row.shade} className="flex items-center gap-2.5">
-                              <Swatch kind={group.kind} shade={row.shade} overdue={row.overdue} hatchId={hatchId} size={18} />
+                              <Swatch tone="slate" shade={row.shade} overdue={row.overdue} hatchId={hatchId} size={18} />
                               {row.label}
                             </li>
                           ))}
@@ -652,19 +635,19 @@ export function RangeChart({
                   <p className={KEY_HEADING}>Overlays &amp; indicators</p>
                   <ul className="grid gap-2" aria-label="Marks">
                     <li className={cn("flex items-center gap-2.5", totals.overdue === 0 && "opacity-60")} data-legend-mark="overdue" data-count={totals.overdue}>
-                      <Swatch kind="in_progress" shade={4} overdue hatchId={hatchId} size={18} />
+                      <Swatch tone="slate" shade={4} overdue hatchId={hatchId} size={18} />
                       <span>
                         Overdue <span className="text-muted-foreground tabular-nums">({totals.overdue})</span>
                       </span>
                     </li>
                     <li className={cn("flex items-center gap-2.5", totals.blocked === 0 && "opacity-60")} data-legend-mark="blocked" data-count={totals.blocked}>
-                      <Swatch kind="in_progress" blocked hatchId={hatchId} size={18} />
+                      <Swatch tone={statusDef(statuses, "blocked").tone} mark={statusDef(statuses, "blocked").mark} blocked hatchId={hatchId} size={18} />
                       <span>
                         {statusDef(statuses, "blocked").label} <span className="text-muted-foreground tabular-nums">({totals.blocked})</span>
                       </span>
                     </li>
                     <li className={cn("flex items-center gap-2.5", totals.undated === 0 && "opacity-60")} data-legend-mark="undated" data-count={totals.undated}>
-                      <Swatch kind="not_started" undated hatchId={hatchId} size={18} />
+                      <Swatch tone="slate" undated hatchId={hatchId} size={18} />
                       <span>
                         No due date <span className="text-muted-foreground tabular-nums">({totals.undated})</span>
                       </span>
@@ -902,8 +885,9 @@ export function RangeChart({
                   const height = Math.max(unit - GAP, 2);
                   const key = `${day.date}:${block.id}`;
                   const hovered = hoverTask === key;
-                  const paint = paintOf(block, hovered);
-                  const mark = closureMark(block.kind, x, top, bar, height);
+                  const def = statusDef(catalogOfBlock(block), block.status);
+                  const paint = paintOf(block, def.tone, hovered);
+                  const mark = statusMark(def.mark, x, top, bar, height);
                   // One task hovered (here or in the day's list): it keeps full strength and a bright edge, the rest fade back.
                   const style: CSSProperties = { ...paint, opacity: hovered || hoverTask === null ? 1 : 0.3, transition: "opacity 160ms ease-out" };
                   const common = {
@@ -928,12 +912,12 @@ export function RangeChart({
                         <path
                           d={mark}
                           fill="none"
-                          style={{ stroke: markInk(block) }}
+                          style={{ stroke: markInk(block, def.tone) }}
                           strokeWidth="1.5"
                           strokeLinecap="round"
                           strokeLinejoin="round"
                           className="pointer-events-none"
-                          data-block-mark={block.kind}
+                          data-block-mark={def.mark}
                         />
                       ) : null}
                     </g>

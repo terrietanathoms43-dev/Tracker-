@@ -34,7 +34,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { archiveLocked, closedLocked, STATUS_ICONS, STATUS_TONES, TONE_CLASSES, type StatusCatalog, type StatusTone, type TaskStatusDef } from "@/lib/statuses";
+import { archiveLocked, BLOCK_MARKS, blockMarkPath, closedLocked, STATUS_ICONS, STATUS_TONES, TONE_CLASSES, type BlockMark, type StatusCatalog, type StatusTone, type TaskStatusDef } from "@/lib/statuses";
 import { toastResult } from "@/lib/toast-result";
 import { Section } from "./section";
 
@@ -98,18 +98,29 @@ function StatusRowOverlay({ status }: { status: TaskStatusDef }) {
   );
 }
 
-type Draft = { label: string; icon: string; tone: StatusTone; closed: boolean };
+type Draft = { label: string; icon: string; tone: StatusTone; mark: BlockMark; closed: boolean };
 
-/** The edit/create dialog: label, icon and colour pickers, and the closes-the-task flag. `key`ed on the status, so each open starts fresh. */
+/** The glyph the picker's "Block mark" option draws inside a block — the same paths the Activity widget uses. */
+function MarkGlyph({ mark }: { mark: BlockMark }) {
+  const path = mark === "none" ? null : blockMarkPath(mark, 6, 6, 3);
+  return (
+    <svg width="15" height="15" viewBox="0 0 12 12" aria-hidden>
+      <rect x="1" y="1" width="10" height="10" rx="3" className="fill-muted-foreground/15" />
+      {path !== null ? <path d={path} fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /> : null}
+    </svg>
+  );
+}
+
+/** The edit/create dialog: label, icon and colour pickers, the block mark, and the closes-the-task flag. `key`ed on the status, so each open starts fresh. */
 function StatusDialog({ status, tasks, projectId, onClose, afterSave }: { status: TaskStatusDef | null; tasks: number; projectId: string; onClose: () => void; afterSave?: () => void }) {
   const creating = status === null;
-  const original: Draft = creating ? { label: "", icon: "circle", tone: "slate", closed: false } : { label: status.label, icon: status.icon, tone: status.tone, closed: status.closed };
+  const original: Draft = creating ? { label: "", icon: "circle", tone: "slate", mark: "none", closed: false } : { label: status.label, icon: status.icon, tone: status.tone, mark: status.mark, closed: status.closed };
   const [value, setValue] = useState<Draft>(original);
   const [confirming, setConfirming] = useState(false);
   const [pending, startTransition] = useTransition();
   const renames = !creating && value.label.trim() !== "" && value.label.trim() !== original.label;
   const flips = !creating && value.closed !== original.closed;
-  const dirty = creating ? value.label.trim() !== "" : renames || flips || value.icon !== original.icon || value.tone !== original.tone;
+  const dirty = creating ? value.label.trim() !== "" : renames || flips || value.icon !== original.icon || value.tone !== original.tone || value.mark !== original.mark;
   const structural = !creating && closedLocked(status);
   const where = tasks > 0 ? `the ${counted(tasks)} with it` : "every task that gets it";
   const warning = [
@@ -125,7 +136,7 @@ function StatusDialog({ status, tasks, projectId, onClose, afterSave }: { status
 
   const save = () =>
     startTransition(async () => {
-      const result = await saveTaskStatus({ projectId, key: creating ? "" : status.key, label: value.label.trim(), icon: value.icon, tone: value.tone, closed: value.closed });
+      const result = await saveTaskStatus({ projectId, key: creating ? "" : status.key, label: value.label.trim(), icon: value.icon, tone: value.tone, mark: value.mark, closed: value.closed });
       if (toastResult(result)) { afterSave?.(); open_(false); }
     });
 
@@ -162,6 +173,17 @@ function StatusDialog({ status, tasks, projectId, onClose, afterSave }: { status
                 </button>
               ))}
             </div>
+          </div>
+          <div className="grid gap-1.5">
+            <Label>Block mark</Label>
+            <div className="flex flex-wrap gap-1">
+              {BLOCK_MARKS.map((mark) => (
+                <button key={mark} type="button" aria-label={`Mark ${mark}`} title={mark === "none" ? "No mark" : mark} aria-pressed={value.mark === mark} onClick={() => setValue({ ...value, mark })} className={cn("grid size-8 place-items-center rounded-md border text-muted-foreground transition-colors hover:text-foreground", value.mark === mark && "border-ring bg-accent text-foreground ring-2 ring-ring/40")}>
+                  <MarkGlyph mark={mark} />
+                </button>
+              ))}
+            </div>
+            <p className="text-[13px] text-muted-foreground">{"The glyph inside its block on the Activity widget — merged's ›, rejected's ×, cancelled's / are the defaults."}</p>
           </div>
           <label className={cn("flex items-start gap-2.5", structural && "opacity-60")}>
             <Checkbox checked={value.closed} disabled={structural || pending} onCheckedChange={(on) => { setValue({ ...value, closed: on === true }); setConfirming(false); }} />

@@ -34,8 +34,8 @@ async function main() {
 
     // Every workspace row, once per project of the same workspace. A project's own rows for a key win.
     const { rowCount } = await client.query(
-      `insert into task_statuses (id, org_id, project_id, key, label, icon, tone, closed, position, archived_at, updated_by, created_at, updated_at)
-       select gen_random_uuid()::text, s.org_id, p.id, s.key, s.label, s.icon, s.tone, s.closed, s.position, s.archived_at, s.updated_by, now(), now()
+      `insert into task_statuses (id, org_id, project_id, key, label, icon, tone, closed, block_mark, position, archived_at, updated_by, created_at, updated_at)
+       select gen_random_uuid()::text, s.org_id, p.id, s.key, s.label, s.icon, s.tone, s.closed, s.block_mark, s.position, s.archived_at, s.updated_by, now(), now()
          from task_statuses s
          join projects p on p.org_id = s.org_id
         where s.project_id = ''

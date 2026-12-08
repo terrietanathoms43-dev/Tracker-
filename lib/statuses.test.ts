@@ -20,7 +20,7 @@ import {
   type StatusRow,
 } from "./statuses";
 
-const row = (key: string, overrides: Partial<StatusRow> = {}): StatusRow => ({ key, label: key, icon: "star", tone: "slate", closed: false, archivedAt: null, position: 50, ...overrides });
+const row = (key: string, overrides: Partial<StatusRow> = {}): StatusRow => ({ key, label: key, icon: "star", tone: "slate", closed: false, blockMark: null, archivedAt: null, position: 50, ...overrides });
 const at = new Date("2026-11-01T00:00:00Z");
 const DEFAULT_CATALOG = resolveStatuses([]);
 
