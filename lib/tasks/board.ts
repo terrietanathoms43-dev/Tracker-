@@ -39,7 +39,7 @@ export const kindColumnKey = (kind: StatusKind): string => `kind:${kind}`;
 export function boardKindColumns(defaults: StatusCatalog): TaskStatusDef[] {
   return BOARD_KIND_COLUMNS.map((kind) => {
     const bearer = defaults.find((status) => status.kind === kind);
-    return { key: kindColumnKey(kind), label: labelOfKind(defaults, kind), icon: bearer?.icon ?? "circle", tone: bearer?.tone ?? "slate", kind, closed: kind === "completed", archived: false, builtin: false, position: 999 };
+    return { key: kindColumnKey(kind), label: labelOfKind(defaults, kind), icon: bearer?.icon ?? "circle", tone: bearer?.tone ?? "slate", kind, closed: kind === "completed", archived: false, builtin: false, mark: "none", position: 999 };
   });
 }
 

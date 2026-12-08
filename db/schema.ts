@@ -234,6 +234,8 @@ export const taskStatuses = pgTable(
     /** A lib/statuses.ts StatusTone — one of the existing status-* colour families. */
     tone: text("tone").notNull(),
     closed: boolean("closed").notNull().default(false),
+    /** A lib/statuses.ts BlockMark — the glyph the status's block carries on the Activity widget. Null keeps the built-in's default / none for customs. */
+    blockMark: text("block_mark"),
     position: integer("position").notNull().default(0),
     archivedAt: tstz("archived_at"),
     updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),

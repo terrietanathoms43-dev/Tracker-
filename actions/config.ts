@@ -18,7 +18,7 @@ import { LIMIT_BOUNDS, LIMITS } from "@/lib/limits";
 import { log } from "@/lib/log";
 import { canManagePlanning, type Viewer } from "@/lib/permissions";
 import { encryptSecret } from "@/lib/secrets";
-import { archiveLocked, closedLocked, newStatusKey, STATUS_ICONS, STATUS_TONES, statusOf, type StatusCatalog } from "@/lib/statuses";
+import { archiveLocked, BLOCK_MARKS, closedLocked, newStatusKey, STATUS_ICONS, STATUS_TONES, statusOf, type StatusCatalog } from "@/lib/statuses";
 import { requireViewer } from "@/lib/viewer";
 
 // The admin panel on Settings → Workspace: the AI provider and key, the workspace's default /home tab order,
@@ -165,6 +165,8 @@ const statusSchema = z.object({
   icon: z.string().refine((icon) => icon in STATUS_ICONS, "Pick one of the icons."),
   tone: z.enum(STATUS_TONES),
   closed: z.boolean(),
+  /** The glyph inside the status's Activity-widget block (a BlockMark); defaults keep the built-in's. */
+  mark: z.enum(BLOCK_MARKS).default("none"),
 });
 
 /**
@@ -185,7 +187,7 @@ export async function saveTaskStatus(input: z.input<typeof statusSchema>): Promi
     const key = def?.key ?? newStatusKey();
     const position = def?.position ?? Math.max(0, ...catalog.map((status) => status.position + 1));
     await db.transaction(async (tx) =>
-      saveStatusRow(viewer.orgId, data.projectId, { key, label: data.label, icon: data.icon, tone: data.tone, closed: data.closed, position, archivedAt: null }, viewer.userId, tx),
+      saveStatusRow(viewer.orgId, data.projectId, { key, label: data.label, icon: data.icon, tone: data.tone, closed: data.closed, blockMark: data.mark, position, archivedAt: null }, viewer.userId, tx),
     );
     log.info("config.status_saved", { orgId: viewer.orgId, projectId: data.projectId, key, label: data.label, creating, by: viewer.userId });
     refresh();
@@ -210,7 +212,7 @@ export async function setStatusArchived(input: z.input<typeof archiveSchema>): P
     if (def === undefined) return fail("That status doesn't exist.");
     if (data.archived && archiveLocked(def)) return fail(`"${def.label}" can't be archived: ${def.kind === "completed" ? "it is how tasks and goals finish" : "every new task starts in it"}.`);
     await db.transaction(async (tx) =>
-      saveStatusRow(viewer.orgId, data.projectId, { key: def.key, label: def.label, icon: def.icon, tone: def.tone, closed: def.closed, position: def.position, archivedAt: data.archived ? new Date() : null }, viewer.userId, tx),
+      saveStatusRow(viewer.orgId, data.projectId, { key: def.key, label: def.label, icon: def.icon, tone: def.tone, closed: def.closed, blockMark: def.mark, position: def.position, archivedAt: data.archived ? new Date() : null }, viewer.userId, tx),
     );
     log.info("config.status_archive", { orgId: viewer.orgId, projectId: data.projectId, key: data.key, archived: data.archived, by: viewer.userId });
     refresh();
@@ -256,7 +258,7 @@ export async function reorderTaskStatuses(input: z.input<typeof reorderSchema>):
     for (const status of catalog) if (!ordered.includes(status)) ordered.push(status);
     await db.transaction(async (tx) => {
       for (const [position, status] of ordered.entries()) {
-        await saveStatusRow(viewer.orgId, data.projectId, { key: status.key, label: status.label, icon: status.icon, tone: status.tone, closed: status.closed, position, archivedAt: archivedAtByKey.get(status.key) ?? null }, viewer.userId, tx);
+        await saveStatusRow(viewer.orgId, data.projectId, { key: status.key, label: status.label, icon: status.icon, tone: status.tone, closed: status.closed, blockMark: status.mark, position, archivedAt: archivedAtByKey.get(status.key) ?? null }, viewer.userId, tx);
       }
     });
     log.info("config.status_reordered", { orgId: viewer.orgId, projectId: data.projectId, count: ordered.length, by: viewer.userId });
