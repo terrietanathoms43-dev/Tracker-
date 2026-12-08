@@ -1,0 +1,70 @@
+name: Apply database schema
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Database environment
+        required: true
+        type: choice
+        options: [staging, production]
+      change:
+        description: SQL filename from db/changes on the target branch
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  review:
+    name: Show the exact SQL for review
+    if: github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.preview.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.target == 'production' && 'main' || 'staging' }}
+          path: target-branch
+      - id: preview
+        shell: bash
+        env:
+          CHANGE: ${{ inputs.change }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          set -euo pipefail
+          [[ $CHANGE =~ ^[a-z0-9][a-z0-9_-]{0,79}\.sql$ ]] || { echo 'Enter a SQL filename from db/changes.' >&2; exit 1; }
+          commit=$(git -C target-branch rev-parse HEAD)
+          file="target-branch/db/changes/$CHANGE"
+          [[ -f $file && ! -L $file ]]
+          node scripts/schema-apply/validate.mjs "$file"
+          printf 'commit=%s\n' "$commit" >> "$GITHUB_OUTPUT"
+          {
+            printf '### Database change for %s\n\nCommit: %s\n\nFile: %s\n\n```sql\n' "$TARGET" "$commit" "$CHANGE"
+            cat -- "$file"
+            printf '\n```\n\nApproval takes a private backup and then applies this SQL. Reject to stop before any database work.\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  apply:
+    name: Back up and apply the approved SQL
+    needs: review
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: schema-${{ inputs.target }}
+    concurrency:
+      group: schema-${{ inputs.target }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/trackwise-vps
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          user: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.SCHEMA_VPS_SSH_KEY }}
+          host-key: ${{ secrets.VPS_HOST_KEY }}
+          command: schema ${{ inputs.target }} ${{ needs.review.outputs.commit }} ${{ inputs.change }}
