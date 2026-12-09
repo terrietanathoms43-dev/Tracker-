@@ -16,7 +16,7 @@ export const STATUS_TONES = ["slate", "stone", "red", "orange", "amber", "green"
 export type StatusTone = (typeof STATUS_TONES)[number];
 
 /** The glyph drawn inside a status's block on the Activity widget — what the "block mark" picker offers. */
-export const BLOCK_MARKS = ["none", "cross", "slash", "chevron", "check", "star", "dot", "bang"] as const;
+export const BLOCK_MARKS = ["none", "cross", "slash", "chevron", "check", "star", "dot", "bang", "plus", "question", "diamond", "ring"] as const;
 export type BlockMark = (typeof BLOCK_MARKS)[number];
 
 /**
@@ -34,6 +34,14 @@ export function blockMarkPath(mark: Exclude<BlockMark, "none">, cx: number, cy: 
     return `M${f(cx + r)},${f(cy)} a${f(r)},${f(r)} 0 1 0 ${f(-2 * r)},0 a${f(r)},${f(r)} 0 1 0 ${f(2 * r)},0`;
   }
   if (mark === "bang") return `M${p(0, -half)} L${p(0, half * 0.3)} M${p(0, half)} L${p(0, half - 0.01)}`;
+  if (mark === "plus") return `M${p(-half, 0)} L${p(half, 0)} M${p(0, -half)} L${p(0, half)}`;
+  if (mark === "question") return `M${p(-half * 0.7, -half * 0.4)} C${p(-half * 0.5, -half)} ${p(half * 0.5, -half)} ${p(half * 0.7, -half * 0.4)} C${p(half * 0.7, -half * 0.1)} ${p(half * 0.3, half * 0.05)} ${p(0, half * 0.15)} L${p(0, half * 0.45)} M${p(0, half)} L${p(0, half - 0.01)}`;
+  if (mark === "diamond") return `M${p(0, -half)} L${p(half, 0)} L${p(0, half)} L${p(-half, 0)} Z`;
+  if (mark === "ring") {
+    const r = half * 0.7;
+    const f = (n: number) => n.toFixed(1);
+    return `M${f(cx + r)},${f(cy)} a${f(r)},${f(r)} 0 1 0 ${f(-2 * r)},0 a${f(r)},${f(r)} 0 1 0 ${f(2 * r)},0`;
+  }
   if (mark === "star") {
     const inner = half * 0.42;
     const points = Array.from({ length: 10 }, (_, i) => {
