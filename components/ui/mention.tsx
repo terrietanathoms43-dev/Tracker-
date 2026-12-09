@@ -334,7 +334,7 @@ function MentionInput({
   return (
     <div
       data-slot="mention-input-wrapper"
-      className={cn("relative w-full", wrapperClassName)}
+      className={cn("relative w-full min-w-0", wrapperClassName)}
     >
       <TriggerMenuInput
         data-slot="mention-input"
@@ -366,7 +366,7 @@ function MentionInput({
             "text-foreground pointer-events-none absolute inset-0 overflow-hidden",
             fieldText,
             multiline
-              ? "py-2 break-words whitespace-pre-wrap"
+              ? "py-2 wrap-anywhere whitespace-pre-wrap"
               : "flex items-center py-1 whitespace-pre",
             props.disabled && "opacity-50",
           )}

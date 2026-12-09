@@ -7,7 +7,7 @@ import { parseMarkdown, type Block, type Inline } from "@/lib/markdown";
 // piece is a React element, never injected HTML. Spacing and sizes follow the text around it, so it reads like the
 // plain text it replaced, with the marks applied.
 
-const LINK = "text-link underline underline-offset-4 break-words hover:opacity-80";
+const LINK = "text-link underline underline-offset-4 wrap-anywhere hover:opacity-80";
 
 /** Draws a stretch of plain text (or a code span's text) in place of the default: comments use it for their @mention and +link chips. */
 export type RenderText = (text: string, key: string, inCode: boolean) => ReactNode;
@@ -20,7 +20,7 @@ function renderInline(nodes: Inline[], key = "", text?: RenderText): ReactNode[]
         return <Fragment key={k}>{text ? text(node.text, k, false) : node.text}</Fragment>;
       case "code":
         return (
-          <code key={k} className="rounded bg-muted px-1 py-0.5 font-mono text-[0.9em] break-words">
+          <code key={k} className="rounded bg-muted px-1 py-0.5 font-mono text-[0.9em] wrap-anywhere">
             {text ? text(node.text, k, true) : node.text}
           </code>
         );
@@ -118,10 +118,10 @@ function renderBlocks(blocks: Block[], key = "", text?: RenderText): ReactNode[]
   });
 }
 
-/** `text` as formatted blocks, spaced like paragraphs. */
+/** `text` as formatted blocks, spaced like paragraphs. `wrap-anywhere`, not `break-words`: anywhere also shrinks a paragraph's min-content, so an unbreakable URL cannot stretch a grid item past its track. */
 export function Markdown({ text, className, renderText }: { text: string; className?: string; renderText?: RenderText }) {
   return (
-    <div className={cn("grid min-w-0 gap-2 break-words", className)} data-markdown>
+    <div className={cn("grid min-w-0 gap-2 wrap-anywhere", className)} data-markdown>
       {renderBlocks(parseMarkdown(text), "", renderText)}
     </div>
   );
