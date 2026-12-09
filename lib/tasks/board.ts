@@ -1,4 +1,4 @@
-import type { StatusCatalog, TaskStatusDef } from "@/lib/statuses";
+import { labelOfKind, statusDefFor, type StatusCatalog, type StatusCatalogs, type StatusKind, type TaskStatusDef } from "@/lib/statuses";
 import { clusterGroups } from "./groups";
 import type { TaskListItem } from "./types";
 
@@ -24,5 +24,32 @@ export function toBoardColumns(items: TaskListItem[], statuses: TaskStatusDef[])
     if (item.status in columns) columns[item.status].push(item);
   }
   for (const status of statuses) columns[status.key] = clusterGroups(columns[status.key]);
+  return columns;
+}
+
+/**
+ * The All-projects board's column set (2026-12-05): one column per status kind, since each project's own statuses
+ * differ — a task keeps its own label and colour inside its kind's column, and a drop lands on the status that
+ * holds the kind in that task's own project. Labels, icons and tones come from the workspace default's kind bearers.
+ */
+export const BOARD_KIND_COLUMNS: StatusKind[] = ["open", "in_progress", "blocked", "awaiting_approval", "completed"];
+
+export const kindColumnKey = (kind: StatusKind): string => `kind:${kind}`;
+
+export function boardKindColumns(defaults: StatusCatalog): TaskStatusDef[] {
+  return BOARD_KIND_COLUMNS.map((kind) => {
+    const bearer = defaults.find((status) => status.kind === kind);
+    return { key: kindColumnKey(kind), label: labelOfKind(defaults, kind), icon: bearer?.icon ?? "circle", tone: bearer?.tone ?? "slate", kind, closed: kind === "completed", archived: false, builtin: false, mark: "none", position: 999 };
+  });
+}
+
+/** The kind-column version of toBoardColumns: a task goes to the kind its own project's catalog gives its status. */
+export function toBoardKindColumns(items: TaskListItem[], defs: TaskStatusDef[], catalogs: StatusCatalogs): BoardColumns {
+  const columns: BoardColumns = Object.fromEntries(defs.map((def) => [def.key, []]));
+  for (const item of items) {
+    const key = kindColumnKey(statusDefFor(catalogs, { projectId: item.project?.id, status: item.status }).kind);
+    if (key in columns) columns[key].push(item);
+  }
+  for (const def of defs) columns[def.key] = clusterGroups(columns[def.key]);
   return columns;
 }

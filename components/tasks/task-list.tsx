@@ -5,10 +5,10 @@ import { loadMoreTasks } from "@/actions/tasks";
 import { cn } from "cn";
 import { ChevronDown } from "lucide-react";
 import { DividedStack } from "@/components/home/divided-stack";
-import { useStatusCatalog } from "@/components/status-catalog";
+import { useStatusCatalogs } from "@/components/status-catalog";
 import { Button } from "@/components/ui/button";
 import { TASK_PRIORITY_LABELS } from "@/lib/constants";
-import { statusDef } from "@/lib/statuses";
+import { catalogOf, statusDef } from "@/lib/statuses";
 import { groupRows, type ListEntry } from "@/lib/tasks/groups";
 import { nestSubTasks } from "@/lib/tasks/sub-tasks";
 import type { TaskListItem, TaskPage } from "@/lib/tasks/types";
@@ -144,7 +144,7 @@ export function TaskList({
   /** The viewer's timezone, for the day sections (updated, newest). */
   timeZone?: string;
 }) {
-  const statuses = useStatusCatalog();
+  const catalogs = useStatusCatalogs();
   // Extra pages are keyed to the first page, so new filters (a new first page) start the list over.
   const [more, setMore] = useState<{ key: TaskPage; items: TaskListItem[]; cursor: string | null } | null>(null);
   const [pending, startTransition] = useTransition();
@@ -169,7 +169,7 @@ export function TaskList({
     let previous: Section | null = null;
     for (const entry of entries) {
       const lead = entry.type === "row" ? entry.row : entry.rows[0];
-      const section: Section = lead.nested && previous !== null ? previous : sectionFor(sections, lead.task, today, timeZone, statusDef(statuses, lead.task.status).closed);
+      const section: Section = lead.nested && previous !== null ? previous : sectionFor(sections, lead.task, today, timeZone, statusDef(catalogOf(catalogs, lead.task.project?.id), lead.task.status).closed);
       sectionOf.push(section);
       const tasksHere = entry.type === "row" ? (entry.row.nested ? 0 : 1) : entry.rows.filter((row) => !row.nested).length;
       counts.set(section.key, (counts.get(section.key) ?? 0) + tasksHere);

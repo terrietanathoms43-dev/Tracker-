@@ -224,6 +224,8 @@ export const taskStatuses = pgTable(
     orgId: text("org_id")
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
+    /** The catalog this row belongs to: a project, or "" for the workspace default (project-less tasks, new projects' seed). */
+    projectId: text("project_id").notNull().default(""),
     /** "not_started" | … | a built-in TaskStatus key, or "custom_<8 hex>" for org-made statuses. */
     key: text("key").notNull(),
     label: text("label").notNull(),
@@ -232,13 +234,15 @@ export const taskStatuses = pgTable(
     /** A lib/statuses.ts StatusTone — one of the existing status-* colour families. */
     tone: text("tone").notNull(),
     closed: boolean("closed").notNull().default(false),
+    /** A lib/statuses.ts BlockMark — the glyph the status's block carries on the Activity widget. Null keeps the built-in's default / none for customs. */
+    blockMark: text("block_mark"),
     position: integer("position").notNull().default(0),
     archivedAt: tstz("archived_at"),
     updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex("task_statuses_org_key_idx").on(t.orgId, t.key)],
+  (t) => [uniqueIndex("task_statuses_org_key_idx").on(t.orgId, t.projectId, t.key)],
 );
 
 export const invitations = pgTable(

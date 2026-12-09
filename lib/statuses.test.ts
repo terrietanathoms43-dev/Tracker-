@@ -20,7 +20,7 @@ import {
   type StatusRow,
 } from "./statuses";
 
-const row = (key: string, overrides: Partial<StatusRow> = {}): StatusRow => ({ key, label: key, icon: "star", tone: "slate", closed: false, archivedAt: null, position: 50, ...overrides });
+const row = (key: string, overrides: Partial<StatusRow> = {}): StatusRow => ({ key, label: key, icon: "star", tone: "slate", closed: false, blockMark: null, archivedAt: null, position: 50, ...overrides });
 const at = new Date("2026-11-01T00:00:00Z");
 const DEFAULT_CATALOG = resolveStatuses([]);
 
@@ -102,7 +102,7 @@ describe("the words a status is named by", () => {
     expect(phraseHistory(history("completed", { status: "completed" }), "UTC", at, DEFAULT_CATALOG).phrase).toBe("completed it");
     expect(phraseHistory(history("completed", { status: "completed" }), "UTC", at, catalog).phrase).toBe("marked it Done deal");
     expect(phraseHistory(history("completed", {}), "UTC", at, catalog).phrase).toBe("marked it Done deal");
-    const feed: FeedRow = { id: "a1", kind: "completed", note: null, before: null, after: { status: "completed" }, createdAt: at, taskId: "t1", taskTitle: "Ship it", actor: { id: "u1", name: "Avery", email: null, image: null } };
+    const feed: FeedRow = { id: "a1", kind: "completed", note: null, before: null, after: { status: "completed" }, createdAt: at, taskId: "t1", taskTitle: "Ship it", projectId: null, actor: { id: "u1", name: "Avery", email: null, image: null } };
     expect(phraseFeed(feed, "2026-11-01", DEFAULT_CATALOG).summary).toBe("Avery completed Ship it");
     expect(phraseFeed(feed, "2026-11-01", catalog).summary).toBe("Avery marked Done deal: Ship it");
   });

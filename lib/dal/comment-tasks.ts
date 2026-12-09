@@ -1,6 +1,6 @@
 import "server-only";
 import { materializePolicies, syncPolicyChildren } from "@/lib/dal/workflow-policies";
-import { and, eq, ne, notInArray } from "drizzle-orm";
+import {and, eq, ne} from "drizzle-orm";
 import type { Tx } from "@/db";
 import { taskUpdates, tasks } from "@/db/schema";
 import type { ProposalStatus } from "@/lib/constants";
@@ -9,7 +9,8 @@ import { applyGoalRules } from "@/lib/dal/goal-achievement";
 import { liveOnly, lockTask } from "@/lib/dal/tasks";
 import type { Notice } from "@/lib/notify";
 import { isLive, type Viewer } from "@/lib/permissions";
-import { backToWorkTarget, closedStatusKeys, isClosedStatusKey, statusDef, statusLabel, type StatusCatalog } from "@/lib/statuses";
+import { taskOpenSql } from "@/lib/dal/statuses";
+import { backToWorkTarget, catalogOf, isClosedFor, statusDef, statusDefFor, statusLabel } from "@/lib/statuses";
 import { closerLabel } from "@/lib/tasks/closer";
 import { reopenedBecause, reopenedByTaskNote, resolvedByTaskNote } from "@/lib/tasks/comment-tasks";
 import { planTransition } from "@/lib/tasks/transitions";
@@ -38,10 +39,10 @@ export async function findSourceComment(tx: Tx, orgId: string, commentId: string
  * The comment a task names as its source and the task it is on, both locked for the rest of the transaction (that
  * task first). Null when it is not a comment of this workspace any more.
  */
-export async function lockSourceComment(tx: Tx, orgId: string, commentId: string, catalog: StatusCatalog) {
+export async function lockSourceComment(tx: Tx, orgId: string, commentId: string) {
   const found = await findSourceComment(tx, orgId, commentId);
   if (found === null) return null;
-  const commented = await lockTask(tx, orgId, found.taskId, catalog);
+  const commented = await lockTask(tx, orgId, found.taskId);
   if (commented === null) return null;
   const [comment] = await tx
     .select({ id: taskUpdates.id, taskId: taskUpdates.taskId, authorId: taskUpdates.authorId, body: taskUpdates.body, resolvedAt: taskUpdates.resolvedAt })
@@ -52,16 +53,16 @@ export async function lockSourceComment(tx: Tx, orgId: string, commentId: string
 }
 
 /** The live tasks made from a comment that are still open (`exceptTaskId`: the one being closed right now). */
-export async function openTasksFromComment(tx: Tx, orgId: string, commentId: string, catalog: StatusCatalog, exceptTaskId: string | null = null): Promise<{ id: string; title: string }[]> {
+export async function openTasksFromComment(tx: Tx, orgId: string, commentId: string, exceptTaskId: string | null = null): Promise<{ id: string; title: string }[]> {
   return tx
     .select({ id: tasks.id, title: tasks.title })
     .from(tasks)
-    .where(and(eq(tasks.orgId, orgId), eq(tasks.sourceCommentId, commentId), liveOnly, notInArray(tasks.status, closedStatusKeys(catalog)), exceptTaskId === null ? undefined : ne(tasks.id, exceptTaskId)))
+    .where(and(eq(tasks.orgId, orgId), eq(tasks.sourceCommentId, commentId), liveOnly, taskOpenSql(), exceptTaskId === null ? undefined : ne(tasks.id, exceptTaskId)))
     .orderBy(tasks.createdAt);
 }
 
 /** A task whose status change may touch the comment it was made from. */
-export type LinkedTask = { id: string; title: string; status: string; sourceCommentId: string | null; proposalStatus: ProposalStatus | null };
+export type LinkedTask = { id: string; title: string; status: string; projectId: string | null; sourceCommentId: string | null; proposalStatus: ProposalStatus | null };
 
 export type LinkedOutcome = {
   notices: Notice[];
@@ -84,11 +85,11 @@ const MAX_DEPTH = 12;
  */
 async function reopenCompleted(tx: Tx, viewer: Viewer, taskId: string, why: string, now: Date, depth: number): Promise<LinkedOutcome> {
   const out = nothing();
-  const locked = await lockTask(tx, viewer.orgId, taskId, viewer.statuses);
-  if (locked === null || statusDef(viewer.statuses, locked.task.status).kind !== "completed") return out;
+  const locked = await lockTask(tx, viewer.orgId, taskId);
+  if (locked === null || statusDefFor(viewer.catalogs, locked.task).kind !== "completed") return out;
   const { task, assignment } = locked;
-  const target = backToWorkTarget(viewer.statuses);
-  const plan = planTransition(task, target, {}, now, viewer.statuses);
+  const target = backToWorkTarget(catalogOf(viewer.catalogs, task.projectId));
+  const plan = planTransition(task, target, {}, now, catalogOf(viewer.catalogs, task.projectId));
   if (!plan.ok || plan.activities.length === 0) return out;
   const goal = await applyGoalRules(tx, viewer, task, target, now);
   await tx.update(tasks).set({ ...plan.patch, updatedAt: now }).where(eq(tasks.id, task.id));
@@ -121,21 +122,21 @@ async function reopenCompleted(tx: Tx, viewer: Viewer, taskId: string, why: stri
  */
 export async function syncLinkedWork(tx: Tx, viewer: Viewer, task: LinkedTask, to: string, now: Date, depth = 0): Promise<LinkedOutcome> {
   const out = nothing();
-  const closing = isClosedStatusKey(viewer.statuses, to) && !isClosedStatusKey(viewer.statuses, task.status);
-  const opening = !isClosedStatusKey(viewer.statuses, to) && isClosedStatusKey(viewer.statuses, task.status);
+  const closing = statusDef(catalogOf(viewer.catalogs, task.projectId), to).closed && !isClosedFor(viewer.catalogs, task);
+  const opening = !statusDef(catalogOf(viewer.catalogs, task.projectId), to).closed && isClosedFor(viewer.catalogs, task);
   if ((!closing && !opening) || task.sourceCommentId === null || !isLive(task) || depth > MAX_DEPTH) return out;
-  const linked = await lockSourceComment(tx, viewer.orgId, task.sourceCommentId, viewer.statuses);
+  const linked = await lockSourceComment(tx, viewer.orgId, task.sourceCommentId);
   if (linked === null) return out;
   const { comment, commented } = linked;
   if (commented.task.id === task.id) return out;
   const href = `/tasks/${commented.task.id}`;
 
   if (closing && comment.resolvedAt === null) {
-    if ((await openTasksFromComment(tx, viewer.orgId, comment.id, viewer.statuses, task.id)).length > 0) {
+    if ((await openTasksFromComment(tx, viewer.orgId, comment.id, task.id)).length > 0) {
       out.comment = "waiting";
       return out;
     }
-    const note = resolvedByTaskNote(task.title, statusLabel(viewer.statuses, to));
+    const note = resolvedByTaskNote(task.title, statusLabel(catalogOf(viewer.catalogs, task.projectId), to));
     await tx.update(taskUpdates).set({ resolvedAt: now, resolvedBy: viewer.userId }).where(eq(taskUpdates.id, comment.id));
     await tx.update(tasks).set({ updatedAt: now }).where(eq(tasks.id, commented.task.id));
     await recordActivity(tx, { orgId: viewer.orgId, taskId: commented.task.id, actorId: viewer.userId }, [{ kind: "comment_resolved", after: { commentId: comment.id, byTaskId: task.id }, note }], now);
@@ -156,7 +157,7 @@ export async function syncLinkedWork(tx: Tx, viewer: Viewer, task: LinkedTask, t
       out.comment = "reopened";
     }
     // An open comment holds the task it is on: completed, it goes back to In progress.
-    if (statusDef(viewer.statuses, commented.task.status).kind === "completed") {
+    if (statusDefFor(viewer.catalogs, commented.task).kind === "completed") {
       const above = await reopenCompleted(tx, viewer, commented.task.id, reopenedBecause(task.title), now, depth);
       out.notices.push(...above.notices);
       out.reopened.push(...above.reopened);

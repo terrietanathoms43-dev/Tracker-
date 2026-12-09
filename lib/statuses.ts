@@ -15,6 +15,45 @@ export type StatusKind = "open" | "in_progress" | "blocked" | "awaiting_approval
 export const STATUS_TONES = ["slate", "stone", "red", "orange", "amber", "green", "teal", "blue", "violet", "rose"] as const;
 export type StatusTone = (typeof STATUS_TONES)[number];
 
+/** The glyph drawn inside a status's block on the Activity widget — what the "block mark" picker offers. */
+export const BLOCK_MARKS = ["none", "cross", "slash", "chevron", "check", "star", "dot", "bang", "plus", "question", "diamond", "ring"] as const;
+export type BlockMark = (typeof BLOCK_MARKS)[number];
+
+/**
+ * The SVG path a BlockMark draws, centred at (cx, cy) and sized to fit ±half — the single source for both the
+ * Activity widget's blocks and the editor's picker preview. "none" draws nothing: callers skip it.
+ */
+export function blockMarkPath(mark: Exclude<BlockMark, "none">, cx: number, cy: number, half: number): string {
+  const p = (dx: number, dy: number) => `${(cx + dx).toFixed(1)},${(cy + dy).toFixed(1)}`;
+  if (mark === "cross") return `M${p(-half, -half)} L${p(half, half)} M${p(-half, half)} L${p(half, -half)}`;
+  if (mark === "slash") return `M${p(-half, half)} L${p(half, -half)}`;
+  if (mark === "check") return `M${p(-half, 0)} L${p(-half * 0.15, half * 0.8)} L${p(half, -half * 0.8)}`;
+  if (mark === "dot") {
+    const r = half * 0.45;
+    const f = (n: number) => n.toFixed(1);
+    return `M${f(cx + r)},${f(cy)} a${f(r)},${f(r)} 0 1 0 ${f(-2 * r)},0 a${f(r)},${f(r)} 0 1 0 ${f(2 * r)},0`;
+  }
+  if (mark === "bang") return `M${p(0, -half)} L${p(0, half * 0.3)} M${p(0, half)} L${p(0, half - 0.01)}`;
+  if (mark === "plus") return `M${p(-half, 0)} L${p(half, 0)} M${p(0, -half)} L${p(0, half)}`;
+  if (mark === "question") return `M${p(-half * 0.7, -half * 0.4)} C${p(-half * 0.5, -half)} ${p(half * 0.5, -half)} ${p(half * 0.7, -half * 0.4)} C${p(half * 0.7, -half * 0.1)} ${p(half * 0.3, half * 0.05)} ${p(0, half * 0.15)} L${p(0, half * 0.45)} M${p(0, half)} L${p(0, half - 0.01)}`;
+  if (mark === "diamond") return `M${p(0, -half)} L${p(half, 0)} L${p(0, half)} L${p(-half, 0)} Z`;
+  if (mark === "ring") {
+    const r = half * 0.7;
+    const f = (n: number) => n.toFixed(1);
+    return `M${f(cx + r)},${f(cy)} a${f(r)},${f(r)} 0 1 0 ${f(-2 * r)},0 a${f(r)},${f(r)} 0 1 0 ${f(2 * r)},0`;
+  }
+  if (mark === "star") {
+    const inner = half * 0.42;
+    const points = Array.from({ length: 10 }, (_, i) => {
+      const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+      const radius = i % 2 === 0 ? half : inner;
+      return p(Math.cos(angle) * radius, Math.sin(angle) * radius);
+    });
+    return `M${points.join(" L")} Z`;
+  }
+  return `M${p(-half * 0.7, -half)} L${p(half * 0.7, 0)} L${p(-half * 0.7, half)}`;
+}
+
 /** The icons the picker offers. The stored value is the key; the component is looked up here. */
 export const STATUS_ICONS: Record<string, LucideIcon> = {
   circle: Circle,
@@ -56,11 +95,32 @@ export type TaskStatusDef = {
   /** Archived statuses stay on existing tasks but can no longer be picked. */
   archived: boolean;
   builtin: boolean;
+  /** The mark drawn inside this status's block on the Activity widget (2026-12-07 ticket: config picks it — merged's ›, rejected's ×, cancelled's / are the defaults). */
+  mark: BlockMark;
   position: number;
 };
 
 /** The resolved list for a workspace, sorted in picker/board order. */
 export type StatusCatalog = TaskStatusDef[];
+
+/**
+ * Every status catalog in a workspace (2026-12-05: statuses are per project). `default` is the workspace
+ * catalog — what project-less tasks resolve against and what a new project starts from — keyed under `""`
+ * in task_statuses.project_id; `byProject` holds each project's own copy. A task reads its catalog with
+ * `catalogOf(catalogs, task.projectId)`.
+ */
+export type StatusCatalogs = { default: StatusCatalog; byProject: Record<string, StatusCatalog> };
+
+/** The catalog a task's status key resolves in: its project's own, or the workspace default for project-less work. */
+export const catalogOf = (catalogs: StatusCatalogs, projectId: string | null | undefined): StatusCatalog =>
+  (projectId !== null && projectId !== undefined && projectId !== "" ? catalogs.byProject[projectId] : undefined) ?? catalogs.default;
+
+/** A def for a task's stored key, in its own project's catalog. */
+export const statusDefFor = (catalogs: StatusCatalogs, task: { projectId?: string | null; status: string }): TaskStatusDef =>
+  statusDef(catalogOf(catalogs, task.projectId), task.status);
+
+/** Whether the task's status closes it, in its own project's catalog. */
+export const isClosedFor = (catalogs: StatusCatalogs, task: { projectId?: string | null; status: string }): boolean => statusDefFor(catalogs, task).closed;
 
 /** Built-in keys and their behaviour — the kind is fixed and never configurable. */
 const BUILTIN_KINDS: Record<TaskStatus, StatusKind> = {
@@ -98,6 +158,18 @@ const BUILTIN_TONES: Record<TaskStatus, StatusTone> = {
 
 const BUILTIN_CLOSED = new Set<string>(["completed", "rejected", "deferred", "cancelled", "merged"]);
 
+/** The block mark each built-in draws until the admin picks otherwise. */
+const BUILTIN_MARKS: Record<TaskStatus, BlockMark> = {
+  not_started: "none",
+  in_progress: "none",
+  awaiting_approval: "none",
+  blocked: "none",
+  rejected: "cross",
+  cancelled: "slash",
+  merged: "chevron",
+  completed: "none",
+};
+
 /**
  * Built-ins whose open/closed is part of what they are: active work is always open (a closed Not started would
  * start every new task closed), finishing is always closed. Deferred, Rejected and Cancelled are the admin's call.
@@ -117,6 +189,7 @@ export const DEFAULT_STATUSES: TaskStatusDef[] = TASK_STATUSES.map((key, positio
   closed: BUILTIN_CLOSED.has(key),
   archived: false,
   builtin: true,
+  mark: BUILTIN_MARKS[key],
   position,
 }));
 
@@ -128,11 +201,14 @@ export type StatusRow = {
   tone: string;
   closed: boolean;
   archivedAt: Date | null;
+  /** A BLOCK_MARKS value, or null to keep the built-in's default / none for a custom status. */
+  blockMark: string | null;
   position: number;
 };
 
 const isTone = (tone: string): tone is StatusTone => (STATUS_TONES as readonly string[]).includes(tone);
 const isIcon = (icon: string) => icon in STATUS_ICONS;
+const isBlockMark = (mark: string | null): mark is BlockMark => mark !== null && (BLOCK_MARKS as readonly string[]).includes(mark);
 
 /** The key a new custom status gets: `custom_` plus randomness, so it can never collide with a built-in. */
 export const newStatusKey = () => `custom_${crypto.randomUUID().slice(0, 8)}`;
@@ -164,6 +240,7 @@ export function resolveStatuses(rows: StatusRow[]): StatusCatalog {
       kind: def.kind === "closed" && !closed ? "open" : def.kind,
       closed,
       archived: !ARCHIVE_LOCKED.has(def.key) && row.archivedAt !== null,
+      mark: isBlockMark(row.blockMark) ? row.blockMark : def.mark,
       position: row.position,
     };
   });
@@ -178,6 +255,7 @@ export function resolveStatuses(rows: StatusRow[]): StatusCatalog {
       closed: row.closed,
       archived: row.archivedAt !== null,
       builtin: false,
+      mark: isBlockMark(row.blockMark) ? row.blockMark : "none",
       position: row.position,
     });
   }
@@ -188,7 +266,7 @@ export const statusOf = (catalog: StatusCatalog, key: string): TaskStatusDef | u
 
 /** A def for any stored key — the catalog's own, or a plain placeholder for a key that resolves to nothing. */
 export const statusDef = (catalog: StatusCatalog, key: string): TaskStatusDef =>
-  statusOf(catalog, key) ?? { key, label: key, icon: "circle", tone: "slate", kind: "open", closed: false, archived: false, builtin: false, position: 999 };
+  statusOf(catalog, key) ?? { key, label: key, icon: "circle", tone: "slate", kind: "open", closed: false, archived: false, builtin: false, mark: "none", position: 999 };
 
 /** Statuses that may still be picked (not archived), in order — what every status control offers. */
 export const activeStatuses = (catalog: StatusCatalog): TaskStatusDef[] => catalog.filter((status) => !status.archived);
