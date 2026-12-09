@@ -71,9 +71,10 @@ export function CommentForm({ taskId, links }: { taskId: string; links: LinkOpti
     });
   }
 
+  // minmax(0,1fr): an auto column would grow to the field-sizing textarea's unbreakable content (a long URL) and overflow the card.
   return (
     <form
-      className="grid gap-2"
+      className="grid grid-cols-[minmax(0,1fr)] gap-2"
       onSubmit={(event) => {
         event.preventDefault();
         submit();
