@@ -17,7 +17,7 @@ import { ReportTiles } from "@/components/reports/report-tiles";
 import { ReportVerdict } from "@/components/reports/report-verdict";
 import { BlockedList, DeliveredList, OpenList, StalledList } from "@/components/reports/task-facts";
 import { canSeeReports, isStakeholder } from "@/lib/permissions";
-import { closedStatusNames, statusDef } from "@/lib/statuses";
+import {closedStatusNames, statusDefFor} from "@/lib/statuses";
 import { scopedProject } from "@/lib/project-scope-server";
 import { catchUpRecurrences } from "@/lib/dal/recurrence";
 import { buildActiveScope, buildReport } from "@/lib/reports/build";
@@ -82,7 +82,7 @@ export default async function ReportsPage(props: PageProps<"/reports">) {
       <>
         {top}
         <div className="grid gap-6">
-          <ActiveScopeView active={active} items={items} today={today} project={project} statuses={viewer.statuses} readOnly={stakeholder} />
+          <ActiveScopeView active={active} items={items} today={today} project={project} catalogs={viewer.catalogs} readOnly={stakeholder} />
           <p className="text-[13px] text-muted-foreground">
             Generated {formatAbsolute(now, viewer.timezone)} from {org.name}&apos;s task records{scope ? `, narrowed to ${scope.name}` : ""}. Open work is as of today, whatever
             the date; closed work is what was {closedStatusNames(viewer.statuses)} on or after the Since day. Pick a project in the navigation to narrow the scope.
@@ -105,7 +105,7 @@ export default async function ReportsPage(props: PageProps<"/reports">) {
 
   const myDelivered = report.delivered.filter(isMine);
   const myOpen = report.open.filter(isMine);
-  const myBlocked = report.blockedOverdue.filter((t) => isMine(t) && statusDef(viewer.statuses, t.status).kind === "blocked");
+  const myBlocked = report.blockedOverdue.filter((t) => isMine(t) && statusDefFor(viewer.catalogs, { projectId: t.project?.id, status: t.status }).kind === "blocked");
   // "Am I on schedule?": what is already late, and what falls due in the next week.
   const myOverdue = myOpen.filter((t) => t.dueDate !== null && t.dueDate < today);
   const weekEnd = addDays(today, 7);
@@ -140,11 +140,11 @@ export default async function ReportsPage(props: PageProps<"/reports">) {
               <DeliveredList tasks={myDelivered} today={today} />
             </Panel>
             <Panel title="My open commitments" count={myOpen.length}>
-              <OpenList statuses={viewer.statuses} tasks={myOpen} today={today} />
+              <OpenList catalogs={viewer.catalogs} tasks={myOpen} today={today} />
             </Panel>
             {myBlocked.length > 0 ? (
               <Panel title="My blocked tasks" count={myBlocked.length}>
-                <BlockedList statuses={viewer.statuses} tasks={myBlocked} today={today} />
+                <BlockedList catalogs={viewer.catalogs} tasks={myBlocked} today={today} />
               </Panel>
             ) : null}
           </>
@@ -153,7 +153,7 @@ export default async function ReportsPage(props: PageProps<"/reports">) {
         {/* LEADER CUT: the tiles, the chart, then who's outstanding, workload, blocked duration */}
         {cut === "leader" ? (
           <>
-            <ReportTiles summary={report.summary} project={project} statuses={viewer.statuses} />
+            <ReportTiles summary={report.summary} project={project} catalogs={viewer.catalogs} />
 
             <RangeChart timeline={report.timeline} today={today} title="Activity widget" description="One block for each task: closed work on the day it closed, open work on its due date, overdue and undated work on today." pace={report.pace} />
 
@@ -168,11 +168,11 @@ export default async function ReportsPage(props: PageProps<"/reports">) {
             ) : null}
 
             <Panel title="Blocked and overdue" count={report.blockedOverdue.length}>
-              <BlockedList statuses={viewer.statuses} tasks={report.blockedOverdue} today={today} />
+              <BlockedList catalogs={viewer.catalogs} tasks={report.blockedOverdue} today={today} />
             </Panel>
             <div id="stalled" className="min-w-0 scroll-mt-20">
               <Panel title="Stalled" count={report.stalled.length}>
-                <StalledList statuses={viewer.statuses} tasks={report.stalled} today={today} />
+                <StalledList catalogs={viewer.catalogs} tasks={report.stalled} today={today} />
               </Panel>
             </div>
             <div id="people" className="min-w-0 scroll-mt-20">
@@ -181,7 +181,7 @@ export default async function ReportsPage(props: PageProps<"/reports">) {
               </Panel>
             </div>
             <Panel title="Open commitments" count={report.open.length} aside={<CsvLink {...csv} table="open" label="Open commitments" />}>
-              <OpenList statuses={viewer.statuses} tasks={report.open} today={today} />
+              <OpenList catalogs={viewer.catalogs} tasks={report.open} today={today} />
             </Panel>
             <Panel title="Delivered" count={report.delivered.length} aside={<CsvLink {...csv} table="delivered" label="Delivered" />}>
               <DeliveredList tasks={report.delivered} today={today} />
@@ -195,13 +195,13 @@ export default async function ReportsPage(props: PageProps<"/reports">) {
         {/* EXEC CUT: the verdict, the chart, then what is waiting on a decision and the health board */}
         {cut === "exec" ? (
           <>
-            <ReportVerdict summary={report.summary} project={project} statuses={viewer.statuses} />
+            <ReportVerdict summary={report.summary} project={project} catalogs={viewer.catalogs} />
             <RangeChart timeline={report.timeline} today={today} title="Activity widget" description="One block for each task: closed work on the day it closed, open work on its due date, overdue and undated work on today." pace={report.pace} />
             <DecisionsPanel decisions={report.decisions} now={now} today={today} timeZone={viewer.timezone} />
             <HealthBoard data={report.healthBoard} today={today} />
             <div id="stalled" className="min-w-0 scroll-mt-20">
               <Panel title="Stalled" count={report.stalled.length}>
-                <StalledList statuses={viewer.statuses} tasks={report.stalled} today={today} />
+                <StalledList catalogs={viewer.catalogs} tasks={report.stalled} today={today} />
               </Panel>
             </div>
             {stakeholder ? null : (

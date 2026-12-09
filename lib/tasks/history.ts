@@ -308,6 +308,7 @@ export type FeedRow = {
   createdAt: Date;
   taskId: string;
   taskTitle: string;
+  projectId: string | null;
   actor: { id: string; name: string | null; email: string | null; image: string | null };
 };
 

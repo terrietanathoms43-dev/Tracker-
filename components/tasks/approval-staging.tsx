@@ -7,7 +7,7 @@ import { Check, ChevronDown, ClipboardCheck, ExternalLink, MessageSquareWarning,
 import { decideProposal } from "@/actions/proposals";
 import { changeStatus } from "@/actions/tasks";
 import { Field } from "@/components/field";
-import { useStatusCatalog } from "@/components/status-catalog";
+import { useStatusCatalogs } from "@/components/status-catalog";
 import { PriorityGlyph } from "@/components/priority-glyph";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -15,7 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { ProposalListItem } from "@/lib/dal/approvals";
 import type { ApprovalStagingTask } from "@/lib/dal/tasks";
 import { LIMITS } from "@/lib/limits";
-import { backToWorkTarget, keyOfKind } from "@/lib/statuses";
+import { backToWorkTarget, catalogOf, keyOfKind } from "@/lib/statuses";
 import { describeAssignees } from "@/lib/tasks/assignees";
 import { nameOf } from "@/lib/tasks/people";
 import { incompletePolicyCount, incompletePoliciesMessage } from "@/lib/tasks/policy-checklist";
@@ -86,7 +86,7 @@ export function ApprovalStaging({ tasks, proposals = [], hideWhenEmpty = false }
   const [note, setNote] = useState("");
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [folded, setFolded] = useState(false);
-  const statuses = useStatusCatalog();
+  const catalogs = useStatusCatalogs();
   const [, startTransition] = useTransition();
 
   useEffect(() => {
@@ -108,7 +108,7 @@ export function ApprovalStaging({ tasks, proposals = [], hideWhenEmpty = false }
     const taskId = approving.id;
     setPendingId(taskId);
     startTransition(async () => {
-      const ok = toastResult(await changeStatus({ taskId, status: keyOfKind(statuses, "completed") ?? "completed", via: "approve", note: note.trim() }));
+      const ok = toastResult(await changeStatus({ taskId, status: keyOfKind(catalogOf(catalogs, approving.project?.id), "completed") ?? "completed", via: "approve", note: note.trim() }));
       if (ok) {
         setApproving(null);
         setNote("");
@@ -122,7 +122,7 @@ export function ApprovalStaging({ tasks, proposals = [], hideWhenEmpty = false }
     const taskId = sendingBack.id;
     setPendingId(taskId);
     startTransition(async () => {
-      const ok = toastResult(await changeStatus({ taskId, status: backToWorkTarget(statuses), via: "send_back", note: note.trim() }));
+      const ok = toastResult(await changeStatus({ taskId, status: backToWorkTarget(catalogOf(catalogs, sendingBack.project?.id)), via: "send_back", note: note.trim() }));
       if (ok) {
         setSendingBack(null);
         setNote("");
