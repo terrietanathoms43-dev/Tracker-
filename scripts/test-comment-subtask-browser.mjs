@@ -42,7 +42,7 @@ try {
   await browser.goto("/projects/"+project.id,3000);
   check(await browser.clickSelector("[data-policy-manage]"),"Open policy picker on project");
   check(await browser.clickSelector('[data-policy-choice="'+policyId+'"]'),"Select integration policy");
-  check(await browser.click("Attach policy",{exact:true,within:"[data-slot=dialog-content]"}),"Apply policy to same parent");
+  check(await browser.click("Attach",{exact:true,within:"[data-slot=dialog-content]"}),"Apply policy to same parent");
   const policyItem=await until(readPolicyItem,Boolean,"Policy snapshot missing on comment parent");
   const policyChild=await until(readPolicyChild,Boolean,"Policy child missing");
   check(policyChild.id!==child.id && policyChild.source_comment_id===null && policyChild.status==="not_started","Comment and policy children remain distinct");
