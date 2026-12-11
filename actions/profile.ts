@@ -12,8 +12,8 @@ import { log } from "@/lib/log";
 import { isValidTimeZone } from "@/lib/time";
 import { requireUser } from "@/lib/viewer";
 
-// The signed-in person's own settings: name, timezone and which events also arrive by email. These belong to
-// the user, not to a workspace, so they follow them into every workspace they're in.
+// The signed-in person's own settings: name, timezone and which events reach them in the app and by email.
+// These belong to the user, not to a workspace, so they follow them into every workspace they're in.
 
 const profileSchema = z.object({
   name: requiredText(1, LIMITS.memberName, "Enter your name.", "Keep it under 80 characters."),
@@ -45,6 +45,16 @@ const preferencesSchema = z
     emailBlocked: z.boolean(),
     emailProposal: z.boolean(),
     emailComment: z.boolean(),
+    emailStatus: z.boolean(),
+    emailProgress: z.boolean(),
+    inAppAssignment: z.boolean(),
+    inAppApproval: z.boolean(),
+    inAppHandover: z.boolean(),
+    inAppBlocked: z.boolean(),
+    inAppProposal: z.boolean(),
+    inAppComment: z.boolean(),
+    inAppStatus: z.boolean(),
+    inAppProgress: z.boolean(),
   })
   .partial()
   .refine((data) => Object.keys(data).length > 0, "Nothing to save.");
@@ -62,6 +72,6 @@ export async function updatePreferences(input: z.input<typeof preferencesSchema>
       .onConflictDoUpdate({ target: notificationPreferences.userId, set: changes });
     log.info("profile.preferences_updated", { userId: user.id, changes });
     refresh();
-    return ok(undefined, "Email preference saved.");
+    return ok(undefined, "Notification preference saved.");
   });
 }
