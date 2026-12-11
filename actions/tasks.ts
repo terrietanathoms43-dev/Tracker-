@@ -1285,6 +1285,7 @@ export async function getUpdateContext(input: { taskId: string }): Promise<Actio
         closer: task.closer,
         codeRed: task.codeRed,
         projectCodeRedMode: task.projectCodeRedMode,
+        requireStarted: task.requireStarted,
       },
       people,
       defaultApprover: defaultApproverFor(people, task.approverId, task.assigneeIds),

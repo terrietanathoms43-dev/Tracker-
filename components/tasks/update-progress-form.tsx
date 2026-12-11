@@ -79,7 +79,7 @@ export function UpdateProgressForm({
   const heldByGoal = completing && task.closer !== null && task.closer.openOthers > 0;
   const missingPolicies = incompletePolicyCount(task.policyChecklist);
   const heldByPolicies = (effective.kind === "awaiting_approval" || completing) && missingPolicies > 0;
-  const heldByStart = (effective.kind === "awaiting_approval" || completing) && task.startedAt === null;
+  const heldByStart = (effective.kind === "awaiting_approval" || completing) && task.requireStarted === true && task.startedAt === null;
   const held = heldByComments || heldBySubTasks || heldByGoal || heldByPolicies || heldByStart;
   const summaryMissing = completing && !held && summary.trim() === "";
   // Made from a comment (2026-11-11 log): what closing or reopening it does to that comment, said before the save.

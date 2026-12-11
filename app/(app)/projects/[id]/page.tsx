@@ -67,7 +67,7 @@ export default async function ProjectPage(props: PageProps<"/projects/[id]">) {
         title={project.name}
         actions={
           <>
-            <ProjectSettingsDialog projectId={project.id} projectName={project.name} initial={{ statuses: projectCatalog, usage: projectUsage, approval: settings, people, canEdit: manage }} />
+            <ProjectSettingsDialog projectId={project.id} projectName={project.name} initial={{ statuses: projectCatalog, usage: projectUsage, approval: settings, people, requireStarted: project.requireStarted, canEdit: manage }} />
             {manage ? (
               <>
                 {capture && active ? (

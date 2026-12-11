@@ -142,6 +142,7 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
           closer: detail.goalCloser ? { goalTitle: detail.goal?.title ?? null, openOthers: detail.closerWaitsFor } : null,
           codeRed: detail.codeRed,
           projectCodeRedMode: detail.projectCodeRedMode,
+          requireStarted: detail.requireStarted,
         },
         people,
         defaultApprover: defaultApproverFor(people, detail.approver?.id ?? null, scope.assigneeIds),
