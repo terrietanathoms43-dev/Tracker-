@@ -131,6 +131,9 @@ export type ProjectSettings = {
   /** The project's sign-off chain (the workspace default catalog has none). Null when the viewer may not read planning. */
   approval: ApprovalSettings | null;
   people: Awaited<ReturnType<typeof ownerOptions>>;
+  /** The project's Task rules (2026-12-11): must a task be In progress before completing or going for approval?
+   *  Null at the workspace scope — project-less tasks follow the off default. */
+  requireStarted: boolean | null;
   /** Admins and leaders edit; everyone else reads. */
   canEdit: boolean;
 };
@@ -144,7 +147,8 @@ export type ProjectSettings = {
 export async function projectSettings(input: z.input<typeof projectSettingsSchema>): Promise<ActionResult<ProjectSettings>> {
   return runAction("config.project_settings", projectSettingsSchema, input, async (data) => {
     const viewer = await requireViewer();
-    if (data.projectId !== "" && (await findProject(db, viewer.orgId, data.projectId)) === null) throw new GuardError("not_found", "That project doesn't exist.");
+    const project = data.projectId === "" ? null : await findProject(db, viewer.orgId, data.projectId);
+    if (data.projectId !== "" && project === null) throw new GuardError("not_found", "That project doesn't exist.");
     const manage = canManagePlanning(viewer);
     const [statuses, usage, approval, people] = await Promise.all([
       statusesFor(viewer.orgId, data.projectId),
@@ -152,7 +156,7 @@ export async function projectSettings(input: z.input<typeof projectSettingsSchem
       data.projectId === "" ? Promise.resolve(null) : approvalSettings(viewer, { projectId: data.projectId }),
       manage ? ownerOptions(viewer) : Promise.resolve([]),
     ]);
-    return ok({ statuses, usage, approval, people, canEdit: manage });
+    return ok({ statuses, usage, approval, people, requireStarted: project?.requireStarted ?? null, canEdit: manage });
   });
 }
 

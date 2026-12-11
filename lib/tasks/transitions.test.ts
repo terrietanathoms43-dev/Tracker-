@@ -71,6 +71,16 @@ describe("status transitions (PLAN §5)", () => {
     expect(kinds(again)).toEqual(["status_changed"]);
   });
 
+  it("a project may require in progress before completing or asking for approval; by default it does not", () => {
+    const fresh = { status: "not_started", startedAt: null };
+    // The opt-in rule (projects.require_started): both doors still ask for a start when it is on.
+    expect(planTransition(task({ ...fresh, requireStarted: true }), "completed", { summary: "Done" }, now, STATUSES)).toEqual({ ok: false, error: "Move this task to In progress before completing it." });
+    expect(planTransition(task({ ...fresh, requireStarted: true }), "awaiting_approval", { approverId: "morgan" }, now, STATUSES)).toEqual({ ok: false, error: "Move this task to In progress before sending it for approval." });
+    // Off or absent (a project-less task), either move is allowed straight from Not started.
+    expect(planTransition(task({ ...fresh, requireStarted: false }), "completed", { summary: "Done" }, now, STATUSES)).toMatchObject({ ok: true, patch: { status: "completed" } });
+    expect(planTransition(task(fresh), "awaiting_approval", { approverId: "morgan" }, now, STATUSES)).toMatchObject({ ok: true, patch: { approverId: "morgan" } });
+  });
+
   it("refuses to complete, or approve, a task while a comment is open", () => {
     expect(planTransition(task({ openComments: 2 }), "completed", { summary: "Done" }, now, STATUSES)).toEqual({ ok: false, error: "Resolve the 2 open comments before completing this task." });
     expect(planTransition(task({ status: "awaiting_approval", approverId: "morgan", openComments: 1 }), "completed", { note: "Fine" }, now, STATUSES, "approve")).toEqual({ ok: false, error: "Resolve the 1 open comment before completing this task." });
