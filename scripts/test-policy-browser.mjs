@@ -55,7 +55,7 @@ try {
   await admin.goto("/projects/" + project.id, 3000);
   check(await admin.clickSelector("[data-policy-manage]"), "Open project attachment picker");
   check(await admin.clickSelector('[data-policy-choice="' + policyId + '"]'), "Select created policy");
-  check(await admin.click("Attach policy", { exact: true, within: "[data-slot=dialog-content]" }), "Apply selected policy");
+  check(await admin.click("Attach", { exact: true, within: "[data-slot=dialog-content]" }), "Apply selected policy");
   const applied = await until(readTask, (r) => r?.policy_checklist?.some((i) => i.policyId === policyId), "Policy checklist was not materialized");
   await admin.goto("/tasks/" + taskId, 3000);
   const item = applied.policy_checklist.find((i) => i.policyId === policyId);
@@ -76,11 +76,11 @@ try {
   check(await admin.click("Save definition", { exact: true, within: "[data-policy-edit]" }), "Save edited policy");
   await until(() => one("select templates from workflow_policies where id=$1",[policyId]), (r) => r?.templates?.[0]?.label === "Updated step", "Edit did not persist");
   check((await readTask()).policy_checklist.find((i) => i.id === item.id).label === "Review staging", "Existing signed snapshot is preserved");
-  check(await admin.click("Retire policy", { exact: true, within: card }), "Retire policy");
+  check(await admin.click("Retire", { exact: true, within: card }), "Retire policy");
   check(await admin.click("Confirm retirement", { exact: true, within: card }), "Confirm retirement");
   await until(() => one("select retired_at from workflow_policies where id=$1",[policyId]), (r) => Boolean(r?.retired_at), "Retirement did not persist");
   check(await admin.clickSelector("[data-show-retired]"), "Show retired policies");
-  check(await admin.click("Restore policy", { exact: true, within: card }), "Restore policy");
+  check(await admin.click("Restore", { exact: true, within: card }), "Restore policy");
   await until(() => one("select retired_at from workflow_policies where id=$1",[policyId]), (r) => r?.retired_at === null, "Restoration did not persist");
 
   const member = await openBrowser({role:"member", width:390,height:844});
