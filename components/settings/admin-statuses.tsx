@@ -142,7 +142,7 @@ function StatusDialog({ status, tasks, projectId, onClose, afterSave }: { status
 
   return (
     <Dialog open onOpenChange={open_}>
-      <DialogContent>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{creating ? "Add a status" : `Edit “${status.label}”`}</DialogTitle>
           <DialogDescription>
