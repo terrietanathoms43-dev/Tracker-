@@ -800,6 +800,19 @@ export const notificationPreferences = pgTable("notification_preferences", {
   /** A proposal waits for my sign-off, or mine was decided. */
   emailProposal: boolean("email_proposal").notNull().default(true),
   emailComment: boolean("email_comment").notNull().default(false),
+  /** A task I'm on or created changed status. */
+  emailStatus: boolean("email_status").notNull().default(true),
+  /** Someone posted progress on a task I'm on or created. */
+  emailProgress: boolean("email_progress").notNull().default(false),
+  /** The in-app side of each group (2026-12-11): off means no bell row, push or chime for it. */
+  inAppAssignment: boolean("in_app_assignment").notNull().default(true),
+  inAppApproval: boolean("in_app_approval").notNull().default(true),
+  inAppHandover: boolean("in_app_handover").notNull().default(true),
+  inAppBlocked: boolean("in_app_blocked").notNull().default(true),
+  inAppProposal: boolean("in_app_proposal").notNull().default(true),
+  inAppComment: boolean("in_app_comment").notNull().default(true),
+  inAppStatus: boolean("in_app_status").notNull().default(true),
+  inAppProgress: boolean("in_app_progress").notNull().default(true),
 });
 
 /** A device subscription belongs to a signed-in session, so revocation cascades on sign-out. */

@@ -144,11 +144,15 @@ function mayMove(viewer: Viewer, scope: TaskScope, from: TaskStatusDef, to: Task
   return canUpdateProgress(viewer, scope);
 }
 
-/** Who hears about a status change: the approver asked, the people on work decided on, the leaders of blocked work. */
+/**
+ * Who hears about a status change: the approver asked, the people on work decided on, the leaders of blocked
+ * work — and, under the "Status changes" preference (2026-12-11), everyone on the task plus its creator for
+ * every transition, skipping whoever a more specific notice in the same action already reached.
+ */
 async function noticesFor(
   tx: Tx,
   viewer: Viewer,
-  task: { id: string; title: string; projectId: string | null },
+  task: { id: string; title: string; projectId: string | null; createdBy: string | null },
   assignees: string[],
   activities: ActivityDraft[],
   approverId: string | null,
@@ -156,17 +160,44 @@ async function noticesFor(
 ): Promise<Notice[]> {
   const base = { orgId: viewer.orgId, actorId: viewer.userId, href: taskHref(task.id) };
   const out: Notice[] = [];
+  const told = new Set<string>();
+  const involved = [...new Set(task.createdBy === null ? assignees : [...assignees, task.createdBy])];
   for (const activity of activities) {
     const reason = typeof activity.note === "string" ? activity.note : null;
     const entered = statusLabel(catalogOf(viewer.catalogs, task.projectId), typeof activity.after?.status === "string" ? activity.after.status : activity.kind);
-    if (activity.kind === "approval_requested" && approverId) out.push({ ...base, recipients: [approverId], kind: "approval_requested", title: `Approval needed: ${task.title}` });
-    if (activity.kind === "approved" && assignees.length > 0) out.push({ ...base, recipients: assignees, kind: "approval_decided", title: `Approved: ${task.title}`, body: note });
-    if (activity.kind === "sent_back" && assignees.length > 0) out.push({ ...base, recipients: assignees, kind: "approval_decided", title: `Sent back: ${task.title}`, body: note });
+    if (activity.kind === "approval_requested" && approverId) {
+      out.push({ ...base, recipients: [approverId], kind: "approval_requested", title: `Approval needed: ${task.title}` });
+      told.add(approverId);
+    }
+    if (activity.kind === "approved" && assignees.length > 0) {
+      out.push({ ...base, recipients: assignees, kind: "approval_decided", title: `Approved: ${task.title}`, body: note });
+      assignees.forEach((each) => told.add(each));
+    }
+    if (activity.kind === "sent_back" && assignees.length > 0) {
+      out.push({ ...base, recipients: assignees, kind: "approval_decided", title: `Sent back: ${task.title}`, body: note });
+      assignees.forEach((each) => told.add(each));
+    }
     // A rejection is a decision on someone's work (apex-ux flow D): it travels as an approval decision.
-    if (activity.kind === "rejected" && assignees.length > 0) out.push({ ...base, recipients: assignees, kind: "approval_decided", title: `${entered}: ${task.title}`, body: reason });
+    if (activity.kind === "rejected" && assignees.length > 0) {
+      out.push({ ...base, recipients: assignees, kind: "approval_decided", title: `${entered}: ${task.title}`, body: reason });
+      assignees.forEach((each) => told.add(each));
+    }
     if (activity.kind === "blocked") {
       const leaders = await leaderIds(tx, viewer.orgId);
-      if (leaders.length > 0) out.push({ ...base, recipients: leaders, kind: "blocked", title: `${entered}: ${task.title}`, body: reason });
+      if (leaders.length > 0) {
+        out.push({ ...base, recipients: leaders, kind: "blocked", title: `${entered}: ${task.title}`, body: reason });
+        leaders.forEach((each) => told.add(each));
+      }
+    }
+    // Every transition tells the task's people and creator too — once each per action, only when nothing
+    // above already reached them (an approver who is also assigned, a leader on the task, ...).
+    const moves = typeof activity.after?.status === "string" && activity.before?.status !== activity.after.status;
+    if (moves) {
+      const people = involved.filter((each) => !told.has(each));
+      if (people.length > 0) {
+        out.push({ ...base, recipients: people, kind: "status_changed", title: `${entered}: ${task.title}`, body: reason ?? note });
+        people.forEach((each) => told.add(each));
+      }
     }
   }
   return out;
@@ -861,7 +892,13 @@ export async function updateProgress(input: z.input<typeof progressSchema>): Pro
           href: taskHref(task.id),
         });
       }
-      notices.push(...(await noticesFor(tx, viewer, noticeTask(task), after, drafts, data.approverId || task.approverId, null)));
+      notices.push(...(await noticesFor(tx, viewer, noticeTask(task), after, drafts, data.approverId || task.approverId, data.progress.slice(0, 200))));
+      // A plain update (no move) is a progress post; when the status moved, the status_changed notice above
+      // already carries the news and one submit stays one notice (2026-12-11).
+      if (target === null) {
+        const people = [...new Set(task.createdBy === null ? after : [...after, task.createdBy])];
+        if (people.length > 0) notices.push({ orgId: viewer.orgId, actorId: viewer.userId, recipients: people, kind: "progress", title: `Update on ${noticeTask(task).title}`, body: data.progress.slice(0, 200), href: taskHref(task.id) });
+      }
       drafts.push(...(await insertLinks(tx, task.id, viewer.userId, data.evidence, now)));
 
       await tx.insert(taskUpdates).values({

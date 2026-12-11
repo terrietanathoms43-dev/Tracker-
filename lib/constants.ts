@@ -204,8 +204,52 @@ export const NOTIFICATION_KINDS = [
   /** A due-date change waits for an admin (2026-11-24 log), and what the admin decided, told to whoever asked. */
   "due_change_requested",
   "due_change_decided",
+  /** A task's status moved (2026-12-11): told to the people on it and its creator, when no more specific notice already reached them. */
+  "status_changed",
+  /** A progress post that left the status alone (2026-12-11), told to the people on the task and its creator. */
+  "progress",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
+
+// Every notification event belongs to a group, and each group has an in-app and an email switch
+// (2026-12-11): `inApp*` gates the bell row (and with it device push and the chime), `email*` the email.
+export const PREFERENCE_GROUPS = ["assignment", "handover", "approval", "blocked", "proposal", "comment", "status", "progress"] as const;
+export type PreferenceGroup = (typeof PREFERENCE_GROUPS)[number];
+
+export type Preferences = Record<`inApp${Capitalize<PreferenceGroup>}` | `email${Capitalize<PreferenceGroup>}`, boolean>;
+
+export const DEFAULT_PREFERENCES: Preferences = {
+  emailAssignment: true,
+  emailApproval: true,
+  emailHandover: true,
+  emailBlocked: true,
+  emailProposal: true,
+  emailComment: false,
+  emailStatus: true,
+  emailProgress: false,
+  inAppAssignment: true,
+  inAppApproval: true,
+  inAppHandover: true,
+  inAppBlocked: true,
+  inAppProposal: true,
+  inAppComment: true,
+  inAppStatus: true,
+  inAppProgress: true,
+};
+
+const GROUP_KEYS: Record<PreferenceGroup, { inApp: keyof Preferences; email: keyof Preferences }> = {
+  assignment: { inApp: "inAppAssignment", email: "emailAssignment" },
+  handover: { inApp: "inAppHandover", email: "emailHandover" },
+  approval: { inApp: "inAppApproval", email: "emailApproval" },
+  blocked: { inApp: "inAppBlocked", email: "emailBlocked" },
+  proposal: { inApp: "inAppProposal", email: "emailProposal" },
+  comment: { inApp: "inAppComment", email: "emailComment" },
+  status: { inApp: "inAppStatus", email: "emailStatus" },
+  progress: { inApp: "inAppProgress", email: "emailProgress" },
+};
+
+/** The switch for a group and channel. */
+export const preferenceKey = (group: PreferenceGroup, channel: "inApp" | "email"): keyof Preferences => GROUP_KEYS[group][channel];
 
 // --- app-wide values -----------------------------------------------------------
 
