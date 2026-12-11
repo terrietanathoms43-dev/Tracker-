@@ -1,7 +1,7 @@
 "use client";
 
 import { Settings } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { projectSettings, type ProjectSettings } from "@/actions/config";
 import { ApprovalSettingsDialog } from "@/components/approvals/approval-settings-dialog";
 import { StatusesCard } from "@/components/settings/admin-statuses";
@@ -20,22 +20,26 @@ type Loaded = ProjectSettings | null;
 function useLoaded(projectId: string, open: boolean): { data: Loaded; loading: boolean; reload: () => void } {
   const [data, setData] = useState<Loaded>(null);
   const [loading, startTransition] = useTransition();
-  const [loadedFor, setLoadedFor] = useState<string | null>(null);
-  if (open && loadedFor !== projectId) {
-    setLoadedFor(projectId);
-    setData(null);
-    startTransition(async () => {
-      const result = await projectSettings({ projectId });
-      if (result.ok) setData(result.data);
-      else toastResult(result);
-    });
-  }
-  const reload = () =>
-    startTransition(async () => {
-      const result = await projectSettings({ projectId });
-      if (result.ok) setData(result.data);
-    });
-  return { data, loading: loading && data === null, reload };
+  const load = useCallback(
+    (reset: boolean) =>
+      startTransition(async () => {
+        if (reset) setData(null);
+        const result = await projectSettings({ projectId });
+        if (result.ok) setData(result.data);
+        else toastResult(result);
+      }),
+    [projectId],
+  );
+  // The first open for a project — and a project change while open — fetches in an effect: a transition may
+  // not start during render (2026-12-10). A ref guards it: which project the dialog last fetched is bookkeeping,
+  // not something to render.
+  const loadedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!open || loadedFor.current === projectId) return;
+    loadedFor.current = projectId;
+    load(true);
+  }, [open, projectId, load]);
+  return { data, loading: loading && data === null, reload: () => load(false) };
 }
 
 export function ProjectSettingsDialog({
