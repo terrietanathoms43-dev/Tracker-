@@ -207,6 +207,8 @@ export type TaskDetail = {
   codeRed: boolean;
   /** Its project's code-red mode while the alert is on, else null. */
   projectCodeRedMode: "strict" | "flexible" | null;
+  /** Its project's opt-in rule (2026-12-11): must a task be In progress before completing or going for approval? Null when the task has no project — the rule is relaxed. */
+  requireStarted: boolean | null;
   policyChecklist: TaskPolicyItem[];
   /** Comments nobody has marked resolved yet; while there are any, the task can't be completed. */
   openComments: number;
@@ -249,6 +251,8 @@ export type UpdateContext = {
     codeRed: boolean;
     /** Its project's code-red mode while the alert is on, else null. */
     projectCodeRedMode: "strict" | "flexible" | null;
+    /** Its project's opt-in rule (2026-12-11): completing or going for approval needs In progress first when on. */
+    requireStarted: boolean | null;
   };
   people: PersonOption[];
   defaultApprover: string | null;
