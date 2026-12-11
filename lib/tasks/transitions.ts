@@ -31,6 +31,9 @@ export type TaskState = {
    * goal; what holds it is the goal's open work (lib/dal/goal-achievement.ts) and its own open comments.
    */
   goalCloser?: boolean;
+  /** The project's opt-in rule (2026-12-11, `projects.require_started`): must the task be In progress before it
+   *  can be completed or sent for approval? Absent or false means the legacy rule is relaxed. */
+  requireStarted?: boolean | null;
 };
 
 export type TransitionInput = {
@@ -139,11 +142,11 @@ export function planTransition(task: TaskState, to: string, input: TransitionInp
   if (from === to && toStatus.kind !== "awaiting_approval") return { ok: true, patch: {}, activities: [] };
   const closer = task.goalCloser === true;
   if (toStatus.kind === "awaiting_approval" && !closer) {
-    if (task.startedAt === null) return { ok: false, error: "Move this task to In progress before sending it for approval." };
+    if (task.requireStarted === true && task.startedAt === null) return { ok: false, error: "Move this task to In progress before sending it for approval." };
     const remaining = incompletePolicyCount(task.policyChecklist ?? []);
     if (remaining > 0) return { ok: false, error: incompletePoliciesMessage(remaining) };
   }
-  if (toStatus.kind === "completed" && task.startedAt === null && !closer) {
+  if (toStatus.kind === "completed" && !closer && task.requireStarted === true && task.startedAt === null) {
     return { ok: false, error: "Move this task to In progress before completing it." };
   }
   if (toStatus.kind === "completed" && !closer) {
