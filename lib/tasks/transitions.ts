@@ -25,6 +25,9 @@ export type TaskState = {
   parentTaskId: string | null;
   /** Required task-specific policy checks, completed by the assignee before approval. */
   policyChecklist?: TaskPolicyItem[];
+  /** The project's opt-in rule (2026-12-11, `projects.require_started`): must the task be In progress before it
+   *  can be completed or sent for approval? Absent or false means the legacy rule is relaxed. */
+  requireStarted?: boolean | null;
 };
 
 export type TransitionInput = {
@@ -132,11 +135,11 @@ export function planTransition(task: TaskState, to: string, input: TransitionInp
   if (via !== "status" && fromStatus?.kind !== "awaiting_approval") return { ok: false, error: "This task isn't waiting for approval." };
   if (from === to && toStatus.kind !== "awaiting_approval") return { ok: true, patch: {}, activities: [] };
   if (toStatus.kind === "awaiting_approval") {
-    if (task.startedAt === null) return { ok: false, error: "Move this task to In progress before sending it for approval." };
+    if (task.requireStarted === true && task.startedAt === null) return { ok: false, error: "Move this task to In progress before sending it for approval." };
     const remaining = incompletePolicyCount(task.policyChecklist ?? []);
     if (remaining > 0) return { ok: false, error: incompletePoliciesMessage(remaining) };
   }
-  if (toStatus.kind === "completed" && task.startedAt === null) {
+  if (toStatus.kind === "completed" && task.requireStarted === true && task.startedAt === null) {
     return { ok: false, error: "Move this task to In progress before completing it." };
   }
   if (toStatus.kind === "completed") {

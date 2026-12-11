@@ -3,10 +3,13 @@
 import { Settings } from "lucide-react";
 import { useState, useTransition } from "react";
 import { projectSettings, type ProjectSettings } from "@/actions/config";
+import { setProjectRequireStarted } from "@/actions/projects";
 import { ApprovalSettingsDialog } from "@/components/approvals/approval-settings-dialog";
 import { StatusesCard } from "@/components/settings/admin-statuses";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { toastResult } from "@/lib/toast-result";
 
 // The project's own settings (docs/PLAN.md, status catalogs per project): the gear sits on the sidebar's
@@ -16,6 +19,38 @@ import { toastResult } from "@/lib/toast-result";
 // edit; everyone else reads the same screens.
 
 type Loaded = ProjectSettings | null;
+
+/** The project's Task rules (2026-12-11): the one switch that turns the legacy must-be-in-progress guard back on. */
+function RequireStartedSwitch({ projectId, initial, readOnly }: { projectId: string; initial: boolean; readOnly: boolean }) {
+  const [on, setOn] = useState(initial);
+  const [saving, startTransition] = useTransition();
+  return (
+    <div className="flex items-start justify-between gap-4 px-4 py-3 sm:px-5">
+      <div className="min-w-0">
+        <Label htmlFor="require-started" className="text-sm font-medium">
+          Require In progress before completing
+        </Label>
+        <p id="require-started-hint" className="mt-0.5 text-[13px] text-muted-foreground">
+          When on, a task must be moved to In progress before it can be completed or sent for approval. When off, either move is allowed straight from Not started.
+        </p>
+      </div>
+      <Switch
+        id="require-started"
+        className="mt-0.5"
+        checked={on}
+        disabled={readOnly || saving}
+        aria-describedby="require-started-hint"
+        onCheckedChange={(checked) => {
+          setOn(checked);
+          startTransition(async () => {
+            const result = await setProjectRequireStarted({ projectId, requireStarted: checked });
+            if (!toastResult(result)) setOn(!checked);
+          });
+        }}
+      />
+    </div>
+  );
+}
 
 function useLoaded(projectId: string, open: boolean): { data: Loaded; loading: boolean; reload: () => void } {
   const [data, setData] = useState<Loaded>(null);
@@ -70,6 +105,14 @@ export function ProjectSettingsDialog({
           ) : (
             <div className="grid gap-6">
               <StatusesCard statuses={shown.statuses} usage={shown.usage} projectId={projectId} readOnly={!shown.canEdit} afterSave={reload} />
+              {projectId !== "" && shown.requireStarted !== null ? (
+                <section aria-label="Task rules" className="rounded-lg border bg-card">
+                  <div className="px-4 pt-3.5 sm:px-5">
+                    <h2 className="text-base font-semibold">Task rules</h2>
+                  </div>
+                  <RequireStartedSwitch projectId={projectId} initial={shown.requireStarted} readOnly={!shown.canEdit} />
+                </section>
+              ) : null}
               {projectId !== "" && shown.approval !== null ? (
                 <section aria-label="Sign-off" className="rounded-lg border bg-card">
                   <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
