@@ -75,7 +75,12 @@ export async function getViewerContext(): Promise<ViewerContext | null> {
 /** Send a signed-out visitor to /login naming where they were headed (proxy.ts stamps x-trackwise-path on every page request); the login page sends them back afterwards. */
 async function loginRedirect(): Promise<never> {
   const path = (await headers()).get("x-trackwise-path");
-  redirect(path === null ? "/login" : `/login?callbackUrl=${encodeURIComponent(path)}`);
+  // Nothing or a route pattern (/tasks/[id]) is nowhere a visitor can land — no callbackUrl then.
+  if (path === null || path === "" || path.includes("[")) redirect("/login");
+  // An action fired from the login page itself (one rides along after sign-out) redirects back to
+  // that very URL — verbatim, so its callbackUrl survives instead of nesting or resetting.
+  if (path === "/login" || path.startsWith("/login?")) redirect(path);
+  redirect(`/login?callbackUrl=${encodeURIComponent(path)}`);
 }
 
 /**
