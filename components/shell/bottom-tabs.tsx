@@ -63,7 +63,7 @@ export function BottomTabs({ items, hasWorkspace = true }: { items: NavKey[]; ha
             <button
               type="button"
               disabled={signingOut}
-              onClick={() => startSignOut(() => signOutAction())}
+              onClick={() => startSignOut(() => signOutAction(window.location.pathname + window.location.search))}
               className="flex h-11 items-center gap-3 rounded-md px-3 text-left text-base font-medium hover:bg-accent disabled:opacity-50"
             >
               <LogOut className="size-4 text-muted-foreground" aria-hidden />
