@@ -63,9 +63,12 @@ export async function signInWithGoogle(form: FormData): Promise<void> {
   redirect(url);
 }
 
-export async function signOutAction(): Promise<void> {
+export async function signOutAction(path?: string): Promise<void> {
   // The active-workspace cookie names a workspace; on a shared machine it should not outlive the session.
   (await cookies()).delete(ORG_COOKIE);
   await auth.api.signOut({ headers: await headers() });
-  redirect("/login");
+  // The caller hands over the page being left so signing back in lands there again (the action's own
+  // request URL is the route's pattern, /tasks/[id] — useless for this, so it comes from the client).
+  const back = path !== undefined && !path.includes("[") ? safePath(path, "") : "";
+  redirect(back === "" ? "/login" : `/login?callbackUrl=${encodeURIComponent(back)}`);
 }
