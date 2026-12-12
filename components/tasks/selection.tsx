@@ -4,7 +4,7 @@ import { CheckCheck, CheckSquare, FolderInput, GitMerge, Group, ListChecks, Tras
 import { useRouter } from "next/navigation";
 import { createContext, use, useCallback, useLayoutEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
-import { bulkAssign, bulkChangeStatus, bulkDelete, bulkMove } from "@/actions/tasks";
+import { bulkAssign, bulkChangeStatus, bulkDelete, bulkMove, bulkSendLocal } from "@/actions/tasks";
 import { Field } from "@/components/field";
 import { GoalPicker } from "@/components/goals/goal-picker";
 import { NativeSelect } from "@/components/native-select";
@@ -40,7 +40,8 @@ type Selection = {
   clear: () => void;
   selectAll: () => void;
   /** Rows on the page right now, so "Select all" knows how many. */
-  register: (taskId: string) => () => void;
+  register: (taskId: string, local?: boolean) => () => void;
+  locals: ReadonlySet<string>;
   shown: number;
   canDelete: boolean;
   /** The task ticked last: the desktop bar sits beside its row. */
@@ -64,6 +65,7 @@ type BulkOutcome = { done: number; failed: { id: string; title: string; error: s
 export function SelectionProvider({ enabled = true, canDelete = false, bar = true, children }: { enabled?: boolean; canDelete?: boolean; bar?: boolean; children: ReactNode }) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const mounted = useRef(new Set<string>());
+  const [locals, setLocals] = useState<ReadonlySet<string>>(() => new Set());
   const [shown, setShown] = useState(0);
   const [anchor, setAnchor] = useState<string | null>(null);
   const toggle = useCallback((taskId: string) => {
@@ -77,11 +79,13 @@ export function SelectionProvider({ enabled = true, canDelete = false, bar = tru
   }, []);
   const clear = useCallback(() => setSelected(new Set()), []);
   const selectAll = useCallback(() => setSelected(new Set(mounted.current)), []);
-  const register = useCallback((taskId: string) => {
+  const register = useCallback((taskId: string, local = false) => {
+    if (local) setLocals((current) => new Set([...current, taskId]));
     mounted.current.add(taskId);
     setShown(mounted.current.size);
     return () => {
       mounted.current.delete(taskId);
+      if (local) setLocals((current) => { const next = new Set(current); next.delete(taskId); return next; });
       setShown(mounted.current.size);
       // A row that left the page (completed and hidden, deleted) leaves the selection too.
       setSelected((current) => {
@@ -92,7 +96,7 @@ export function SelectionProvider({ enabled = true, canDelete = false, bar = tru
       });
     };
   }, []);
-  const value = useMemo<Selection>(() => ({ selected, toggle, clear, selectAll, register, shown, canDelete, anchor }), [selected, toggle, clear, selectAll, register, shown, canDelete, anchor]);
+  const value = useMemo<Selection>(() => ({ selected, toggle, clear, selectAll, register, shown, canDelete, anchor, locals }), [selected, toggle, clear, selectAll, register, shown, canDelete, anchor, locals]);
   if (!enabled) return <>{children}</>;
   return (
     <SelectionContext value={value}>
@@ -165,7 +169,7 @@ function SelectionBar({ selection }: { selection: Selection }) {
   const count = ids.length;
 
   /** Runs a bulk action, tells the person what happened, refreshes, and keeps only what failed ticked. */
-  function run(action: () => Promise<ActionResult<BulkOutcome>>) {
+  function run(action: () => Promise<ActionResult<BulkOutcome>>, affected = ids) {
     startTransition(async () => {
       const result = await action();
       if (!result.ok) {
@@ -177,7 +181,7 @@ function SelectionBar({ selection }: { selection: Selection }) {
       else toast.success(result.message ?? "Done.");
       setDialog(null);
       router.refresh();
-      for (const taskId of ids) if (!failed.has(taskId)) selection.toggle(taskId);
+      for (const taskId of affected) if (!failed.has(taskId)) selection.toggle(taskId);
     });
   }
 
@@ -207,6 +211,7 @@ function SelectionBar({ selection }: { selection: Selection }) {
           </Button>
         ) : null}
         <span className="mx-1 hidden h-px bg-border md:my-0.5 md:block" aria-hidden />
+        {ids.some((id) => selection.locals.has(id)) ? <Button variant="outline" size="sm" disabled={pending} data-local-send onClick={() => { const localIds = ids.filter((id) => selection.locals.has(id)); run(() => bulkSendLocal({ taskIds: localIds }), localIds); }}>Send / publish local tasks</Button> : null}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="outline" size="sm" disabled={pending} data-bulk-status>

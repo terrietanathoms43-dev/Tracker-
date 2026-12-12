@@ -75,7 +75,7 @@ try {
   const [row] = await query("select id from tasks where title = $1", [TITLE]);
   await sam.goto("/home?view=list", 4000);
   await sam.waitFor("Tasks");
-  step("it is in the list's Local section", (await sam.waitForSelector("[data-local-section]", 15_000)) && (await sam.evaluate(`(document.querySelector('[data-local-section]')?.innerText ?? '').includes(${JSON.stringify(TITLE)})`)) === true);
+  step("it is a local row in the shared list", (await sam.waitForSelector("[data-local-task]", 15_000)) && (await sam.evaluate(`[...document.querySelectorAll('[data-local-task]')].some(row => row.innerText.includes(${JSON.stringify(TITLE)}))`)) === true);
   await sam.clickSelector(`[data-select-task="${row.id}"]`);
   await sam.clickSelector("[data-local-send]", { wait: 3000 });
   step("sent for sign-off from the Local section", await sam.waitFor("1 task sent for sign-off", 10_000));
