@@ -6,6 +6,7 @@ import type { Viewer } from "@/lib/permissions";
 import { DEFAULT_FILTERS } from "@/lib/tasks/filters";
 import { OTHER_ORG, TEST_ORG, TEST_PERSONAS } from "@/lib/test-mode";
 import { dayKey } from "@/lib/time";
+import { taskListQuerySchema } from "@/lib/tasks/list-model";
 
 // Cross-workspace isolation, proven against the real database with the two seeded workspaces: nothing of Trackwise
 // Demo is visible from Other Co (by id or in any list), and the other way round; the work lists hold the main board
@@ -28,6 +29,8 @@ describe.skipIf(!enabled)("workspace isolation (database)", () => {
   };
 
   let dal: Dal;
+  let groupedTaskList: typeof import("./task-list").groupedTaskList;
+  let taskListSection: typeof import("./task-list").taskListSection;
   let demo: { orgId: string; taskIds: string[]; liveTaskIds: string[]; pendingIds: string[]; declinedIds: string[]; localIds: string[]; linkedTaskId: string; projectId: string; goalId: string; subGoalId: string; parentGoalId: string };
   let other: { orgId: string; taskIds: string[]; allIds: string[]; projectId: string; goalId: string };
   let avery: Viewer;
@@ -43,6 +46,7 @@ describe.skipIf(!enabled)("workspace isolation (database)", () => {
 
   beforeAll(async () => {
     // Imported after dotenv has run: db/index.ts reads DATABASE_URL when it is first loaded.
+    ({ groupedTaskList, taskListSection } = await import("./task-list"));
     const [tasksDal, historyDal, notificationsDal, orgsDal, membersDal, goalsDal, approvalsDal] = await Promise.all([
       import("./tasks"),
       import("./history"),
@@ -193,6 +197,25 @@ describe.skipIf(!enabled)("workspace isolation (database)", () => {
     expect(await dal.unreadCount(forged)).toBe(0);
     const jordan = viewer(jordanId, demo.orgId, "member", TEST_ORG.timezone);
     expect((await dal.listNotifications(jordan)).length).toBeGreaterThan(0);
+  });
+
+  it("pages the shared list within its workspace, keeps locals private, and excludes them from scope reports", async () => {
+    const request = (viewer: Viewer) => taskListQuerySchema.parse({ source: "list", orgId: viewer.orgId, today: today(viewer) });
+    const samPage = await groupedTaskList(sam, request(sam));
+    const adminPage = await groupedTaskList(avery, request(avery));
+    const otherPage = await groupedTaskList(riley, request(riley));
+    expect(adminPage.sections.every((section) => section.shown <= 20)).toBe(true);
+    expect(adminPage.sections.flatMap((section) => section.items).some((task) => demo.localIds.includes(task.id))).toBe(false);
+    expect(samPage.sections.flatMap((section) => section.items).filter((task) => demo.localIds.includes(task.id))).toHaveLength(demo.localIds.length);
+    expect(otherPage.sections.flatMap((section) => section.items).some((task) => demo.taskIds.includes(task.id))).toBe(false);
+    const scope = await groupedTaskList(sam, { ...request(sam), source: "scope", since: "2000-01-01" });
+    expect(scope.sections.flatMap((section) => section.items).some((task) => demo.localIds.includes(task.id))).toBe(false);
+    const section = adminPage.sections.find((section) => section.total > 20);
+    if (section) {
+      const next = await taskListSection(avery, request(avery), section.key, 20);
+      expect(next.items.some((task) => section.items.some((first) => first.id === task.id))).toBe(false);
+    }
+    await expect(groupedTaskList(riley, request(avery))).rejects.toMatchObject({ code: "forbidden" });
   });
 
   it("a stakeholder's proposals list holds only their own, and they never approve anything", async () => {

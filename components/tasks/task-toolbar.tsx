@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "cn";
-import { CalendarRange, Check, ChevronsDownUp, ChevronsUpDown, Columns3, ListFilter, Search, SlidersHorizontal, X } from "lucide-react";
+import { CalendarRange, Check, Columns3, ListFilter, Search, SlidersHorizontal, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { NativeSelect } from "@/components/native-select";
@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Switch } from "@/components/ui/switch";
 import { TASK_PRIORITIES, TASK_PRIORITY_LABELS, TASK_SORT_COOKIE, type TaskPriority } from "@/lib/constants";
 import { LIMITS } from "@/lib/limits";
 import { statusLabel, type StatusCatalog } from "@/lib/statuses";
@@ -34,7 +33,6 @@ import {
 } from "@/lib/tasks/filters";
 import { nameOf } from "@/lib/tasks/people";
 import type { GoalOption, Person } from "@/lib/tasks/types";
-import { foldAll } from "./fold-all";
 
 // The task list's search, filters and sort, all kept in the URL. A filter that is on looks on: its control takes
 // the brand tint, and a row of chips under the toolbar says what is narrowing the list, each chip removable. The
@@ -230,7 +228,7 @@ export function TaskToolbar({ filters, view, people, goals, today, statuses: cat
             className={cn("pl-8", filters.q && "border-primary bg-sidebar-accent")}
           />
         </div>
-        {sortSelect("hidden w-44 sm:block", "Sort")}
+        {sortSelect("hidden w-44 sm:block", "Group by")}
         <Button variant={active > 0 ? "default" : "outline"} className="md:hidden" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
           <SlidersHorizontal aria-hidden />
           Filters{active > 0 ? ` · ${active}` : ""}
@@ -311,27 +309,7 @@ export function TaskToolbar({ filters, view, people, goals, today, statuses: cat
             </NativeSelect>
           ) : null}
           <DateRangeFilter filters={filters} today={today} onApply={(next) => apply(next)} className={cn(half, "sm:w-auto")} />
-          {sortSelect(cn(half, "sm:hidden"), "Sort order")}
-          {view === "list" ? (
-            <div className="flex h-9 items-center gap-2 px-1">
-              <Switch id="show-closed" checked={filters.closed} onCheckedChange={(closed) => apply({ closed })} />
-              <Label htmlFor="show-closed" className={cn("text-[13px] font-normal", filters.closed ? "font-medium text-foreground" : "text-muted-foreground")}>
-                Show closed
-              </Label>
-            </div>
-          ) : null}
-          {view === "list" ? (
-            <div className="flex items-center gap-1" role="group" aria-label="Fold the list" data-fold-all>
-              <Button type="button" variant="ghost" size="sm" className="h-8 text-[13px] text-muted-foreground" onClick={() => foldAll(true)}>
-                <ChevronsDownUp aria-hidden />
-                Collapse all
-              </Button>
-              <Button type="button" variant="ghost" size="sm" className="h-8 text-[13px] text-muted-foreground" onClick={() => foldAll(false)}>
-                <ChevronsUpDown aria-hidden />
-                Expand all
-              </Button>
-            </div>
-          ) : null}
+          {sortSelect(cn(half, "sm:hidden"), "Group by")}
         </div>
       </div>
 

@@ -48,7 +48,8 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
  * One dense row (apex-ui list row): status · title · next action · reason · due · priority · assignees, with a
  * hover "⋯" menu on desktop and a long-press sheet on touch. `readOnly` drops the actions (a stakeholder reading).
  * A screen that has more to say about a row (the Active scope report, 2026-11-07 log) adds a `badge` beside the
- * title, a `note` line under it, something `trailing` after the due date, and `attributes` on the row itself.
+ * title, wrapping `context` beside it, a `note` line under it, something `trailing` after the due date, and
+ * `attributes` on the row itself.
  * A sub-task drawn under its parent (2026-11-08 log) is `nested`: indented with a corner mark; one drawn away from
  * its parent carries a "Part of" link instead, and a parent a count of its sub-tasks. A goal's "Everything
  * completed" task (2026-11-09 log) carries a chip naming the goal it marks achieved, right beside its title.
@@ -63,10 +64,11 @@ export function TaskRow({
   readOnly = false,
   nested = false,
   inGroup = false,
-  badge,
-  note,
-  trailing,
-  attributes,
+  badge = task.listMeta?.badge ? <span className="inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-md border px-1.5 text-[11px]">{task.listMeta.badge}</span> : undefined,
+  context = task.listMeta?.context,
+  note = task.listMeta?.note,
+  trailing = task.listMeta?.trailing ? <span className="hidden text-[13px] text-muted-foreground sm:inline">{task.listMeta.trailing}</span> : undefined,
+  attributes = task.listMeta?.attributes,
   subTasksFold,
   folded = false,
 }: {
@@ -77,6 +79,7 @@ export function TaskRow({
   nested?: boolean;
   inGroup?: boolean;
   badge?: ReactNode;
+  context?: ReactNode;
   note?: ReactNode;
   trailing?: ReactNode;
   attributes?: Record<string, string>;
@@ -104,8 +107,8 @@ export function TaskRow({
   const selectable = selection !== null && !actionsOff;
   const selected = selectable && selection.selected.has(task.id);
   const register = selectable ? selection.register : null;
-  useEffect(() => register?.(task.id), [register, task.id]);
   const local = task.proposal === "local";
+  useEffect(() => register?.(task.id, local), [register, task.id, local]);
   // "Overdue" is already said by the red due label, so that chip would say it twice.
   const reason = showReason && task.reason !== "Overdue" ? task.reason : undefined;
   const detailsId = `task-${task.id}-details`;
@@ -125,6 +128,7 @@ export function TaskRow({
         selected && "bg-sidebar-accent/50", task.proposal === "pending" && "bg-status-amber-bg/40", task.proposal === "declined" && "bg-status-red-bg/30", local && "bg-muted/40", !folded && dimmed && "opacity-55")}
       {...handlers}
       data-task-row={task.id}
+      data-local-task={local || undefined}
       data-expanded={open || undefined}
       data-selected={selected || undefined}
       data-proposal={task.proposal ?? undefined}
@@ -171,16 +175,17 @@ export function TaskRow({
         ) : (
           <StatusIcon status={statusDef(statuses, task.status)} />
         )}
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5 md:flex-row md:items-baseline md:gap-3">
+        <div className={cn("flex min-w-0 flex-1", context ? "flex-wrap items-baseline gap-x-3 gap-y-0.5" : "flex-col gap-0.5 md:flex-row md:items-baseline md:gap-3")}>
           <Link
             href={`/tasks/${task.id}`}
             prefetch={false}
             data-task-link
             onClick={swallowClick}
-            className={cn("truncate text-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring md:max-w-[55%] md:shrink-0", closedWithoutCompleting && "text-muted-foreground line-through")}
+            className={cn("truncate text-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring md:max-w-[55%] md:shrink-0", context && "max-w-full", closedWithoutCompleting && "text-muted-foreground line-through")}
           >
             {task.title}
           </Link>
+          {context ? <span className="min-w-0 max-w-full text-[13px] text-muted-foreground [overflow-wrap:anywhere]" data-task-context>{context}</span> : null}
           {task.codeRed ? (
             <span className="inline-flex h-5 shrink-0 items-center gap-1 rounded-md bg-status-red-bg px-1.5 text-[11px] font-medium text-status-red-fg" title="Flagged as the critical work while its project is under code red" data-code-red-chip>
               <Siren className="size-3" aria-hidden />

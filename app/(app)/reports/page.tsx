@@ -1,3 +1,6 @@
+import { groupedTaskList } from "@/lib/dal/task-list";
+import { parseFilters } from "@/lib/tasks/filters";
+import type { TaskListQuery } from "@/lib/tasks/list-model";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
@@ -20,7 +23,7 @@ import { canSeeReports, isStakeholder } from "@/lib/permissions";
 import {closedStatusNames, statusDefFor} from "@/lib/statuses";
 import { scopedProject } from "@/lib/project-scope-server";
 import { catchUpRecurrences } from "@/lib/dal/recurrence";
-import { buildActiveScope, buildReport } from "@/lib/reports/build";
+import { buildReport } from "@/lib/reports/build";
 import { defaultReportCut, parseReportCut, reportCutsFor } from "@/lib/reports/params";
 import { datesForReport, decodeReportDates, reportDateBucket, reportDateCookie, resolveReportDates } from "@/lib/reports/date-memory";
 import { addDays, dayKey, formatAbsolute, formatDay, weekdayName } from "@/lib/time";
@@ -77,12 +80,16 @@ export default async function ReportsPage(props: PageProps<"/reports">) {
 
   // ACTIVE SCOPE: what this cycle was to work on; its own rows, none of the other views' sections, no chart.
   if (cut === "scope") {
-    const { active, items } = await buildActiveScope(viewer, range, today, project);
+    const listQuery: TaskListQuery = { source: "scope", orgId: viewer.orgId, project, goal: "", filters: {}, sort: parseFilters(searchParams).sort, today, since: range.from };
+    const data = await groupedTaskList(viewer, listQuery);
+    const returnParams = new URLSearchParams({ cut: "scope", sort: listQuery.sort, from: range.from, to: range.to });
+    if (cadence) { returnParams.delete("from"); returnParams.delete("to"); returnParams.set("cadence", cadence); }
+    if (selection.kind === "custom") returnParams.set("custom", "1");
     return (
       <>
         {top}
         <div className="grid gap-6">
-          <ActiveScopeView active={active} items={items} today={today} project={project} catalogs={viewer.catalogs} readOnly={stakeholder} />
+          <ActiveScopeView data={data} query={listQuery} viewer={viewer} range={range} returnTo={`/reports?${returnParams}`} />
           <p className="text-[13px] text-muted-foreground">
             Generated {formatAbsolute(now, viewer.timezone)} from {org.name}&apos;s task records{scope ? `, narrowed to ${scope.name}` : ""}. Open work is as of today, whatever
             the date; closed work is what was {closedStatusNames(viewer.statuses)} on or after the Since day. Pick a project in the navigation to narrow the scope.
