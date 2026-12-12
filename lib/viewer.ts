@@ -72,13 +72,19 @@ export async function getViewerContext(): Promise<ViewerContext | null> {
   return resolved.status === "ok" ? { viewer: resolved.viewer, user: resolved.user, org: resolved.org, orgs: resolved.orgs } : null;
 }
 
+/** Send a signed-out visitor to /login naming where they were headed (proxy.ts stamps x-trackwise-path on every page request); the login page sends them back afterwards. */
+async function loginRedirect(): Promise<never> {
+  const path = (await headers()).get("x-trackwise-path");
+  redirect(path === null ? "/login" : `/login?callbackUrl=${encodeURIComponent(path)}`);
+}
+
 /**
  * Signed-in user with a workspace, or a redirect to /login or, without a workspace, to /home (which shows how to
  * get one: create it, or accept an invitation).
  */
 export async function requireViewerContext(): Promise<ViewerContext> {
   const resolved = await resolve();
-  if (resolved.status === "signed-out") redirect("/login");
+  if (resolved.status === "signed-out") return loginRedirect();
   if (resolved.status === "no-org") redirect("/home");
   return { viewer: resolved.viewer, user: resolved.user, org: resolved.org, orgs: resolved.orgs };
 }
@@ -90,6 +96,6 @@ export async function requireViewer(): Promise<Viewer> {
 /** Signed in, workspace or not (onboarding, invitations). */
 export async function requireUser(): Promise<SessionUser> {
   const user = await getSessionUser();
-  if (user === null) redirect("/login");
+  if (user === null) return loginRedirect();
   return user;
 }
