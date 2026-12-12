@@ -34,10 +34,24 @@ const task = (id: string, over: Partial<ReportTask>): ReportTask => ({ ...base, 
 const done = (id: string, day: string, over: Partial<ReportTask> = {}): ReportTask => task(id, { status: "completed", completedDay: day, closedDay: day, ...over });
 
 describe("groupActiveScope", () => {
+  it("keeps custom open statuses distinct across projects and includes merged sub-tasks on All projects", () => {
+    const review = { ...DEFAULT_STATUSES[0], key: "custom_review", label: "Ready for Review", builtin: false, position: 10 };
+    const catalogs = { default: DEFAULT_STATUSES, byProject: { a: [...DEFAULT_STATUSES, review], b: [...DEFAULT_STATUSES, { ...review, key: "custom_other" }] } };
+    const scope = groupActiveScope([
+      task("a", { project: { id: "a", name: "A" }, status: "custom_review" }),
+      task("b", { project: { id: "b", name: "B" }, status: "custom_other" }),
+      task("merged", { status: "merged", closedDay: "2026-11-01" }),
+    ], range, today, catalogs);
+    expect(scope.groups.find((group) => group.label === "Ready for Review")?.tasks.map((row) => row.id)).toEqual(["a", "b"]);
+    expect(scope.groups.flatMap((group) => group.tasks)).toHaveLength(3);
+    expect(scope.total).toBe(3);
+    expect(scope.completed).toBe(1);
+  });
   it("groups by status, problems first, closed-without-completing next and completed last, leaving empty groups out", () => {
     const scope = groupActiveScope(
       [
         done("done", "2026-11-02"),
+        task("merged", { status: "merged", closedDay: "2026-11-01" }),
         task("new", { status: "not_started" }),
         task("dropped", { status: "rejected", rejectionReason: "Out of scope", closedDay: "2026-11-01" }),
         task("stuck", { status: "blocked" }),
@@ -48,8 +62,8 @@ describe("groupActiveScope", () => {
       today, STATUSES_CATALOGS,
       "proj",
     );
-    expect(scope.groups.map((group) => group.status)).toEqual(["blocked", "in_progress", "not_started", "rejected", "cancelled", "completed"]);
-    expect(scope.groups.map((group) => group.label)).toEqual(["Blocked", "In progress", "Not started", "Rejected", "Cancelled", "Completed"]);
+    expect(scope.groups.map((group) => group.status)).toEqual(["blocked", "in_progress", "not_started", "rejected", "cancelled", "merged", "completed"]);
+    expect(scope.groups.map((group) => group.label)).toEqual(["Blocked", "In progress", "Not started", "Rejected", "Cancelled", "Merged", "Completed"]);
     expect(DEFAULT_STATUSES).toHaveLength(8);
   });
 

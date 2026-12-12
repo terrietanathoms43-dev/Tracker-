@@ -10,10 +10,11 @@ import type { GoalOption, Person } from "./types";
 // is the one thing that is not in the address: it comes from the navigation's project picker (lib/project-scope.ts)
 // and the page sets it on the filters before they reach the DAL.
 
-export const TASK_SORTS = ["smart", "due", "priority", "updated", "created"] as const;
+export const TASK_SORTS = ["status", "smart", "due", "priority", "updated", "created"] as const;
 export type TaskSort = (typeof TASK_SORTS)[number];
 
 export const SORT_LABELS: Record<TaskSort, string> = {
+  status: "Status",
   smart: "Smart order",
   due: "Due date",
   priority: "Priority",
@@ -60,7 +61,7 @@ export type TaskFilters = {
   dateField: DateField | "";
   from: string;
   to: string;
-  /** Show completed and rejected tasks (hidden by default). */
+  /** Include closed tasks (shown by default in the shared list). */
   closed: boolean;
   sort: TaskSort;
 };
@@ -76,8 +77,8 @@ export const DEFAULT_FILTERS: TaskFilters = {
   dateField: "",
   from: "",
   to: "",
-  closed: false,
-  sort: "smart",
+  closed: true,
+  sort: "status",
 };
 
 type Raw = Record<string, string | string[] | undefined>;
@@ -120,8 +121,8 @@ export function parseFilters(raw: Raw, project = "", savedSort = ""): TaskFilter
     dateField: dateField !== "" && (from !== "" || to !== "") ? dateField : "",
     from: dateField !== "" ? from : "",
     to: dateField !== "" ? to : "",
-    closed: one(raw, "closed") === "1",
-    sort: pick(one(raw, "sort"), TASK_SORTS) || pick(savedSort, TASK_SORTS) || "smart",
+    closed: one(raw, "closed") !== "0",
+    sort: pick(one(raw, "sort"), TASK_SORTS) || pick(savedSort, TASK_SORTS) || "status",
   };
 }
 
@@ -144,8 +145,8 @@ export function filtersToParams(filters: TaskFilters): URLSearchParams {
     if (filters.from) params.set("from", filters.from);
     if (filters.to) params.set("to", filters.to);
   }
-  if (filters.closed) params.set("closed", "1");
-  if (filters.sort !== "smart") params.set("sort", filters.sort);
+  if (!filters.closed) params.set("closed", "0");
+  if (filters.sort !== "status") params.set("sort", filters.sort);
   return params;
 }
 
@@ -156,7 +157,7 @@ export function filtersToParams(filters: TaskFilters): URLSearchParams {
  */
 export function tasksHref(filters: Partial<TaskFilters>, view: TaskView = "list", explicitSort = false): string {
   const params = filtersToParams({ ...DEFAULT_FILTERS, ...filters });
-  if (explicitSort) params.set("sort", filters.sort ?? "smart");
+  if (explicitSort) params.set("sort", filters.sort ?? "status");
   if (view === "board") params.set("view", "board");
   else params.set("view", "list");
   return `/home?${params}`;
@@ -164,7 +165,7 @@ export function tasksHref(filters: Partial<TaskFilters>, view: TaskView = "list"
 
 /** Whether anything in the address narrows the list (the sort order and the project scope do not). */
 export function isFiltered(filters: TaskFilters): boolean {
-  return filtersToParams({ ...filters, sort: "smart" }).toString() !== "";
+  return filtersToParams({ ...filters, sort: "status" }).toString() !== "";
 }
 
 /**
@@ -218,6 +219,5 @@ export function activeFilterChips(filters: TaskFilters, names: FilterNames, toda
   if (range) chips.push({ key: "dates", label: range, clear: { dateField: "", from: "", to: "" } });
   if (filters.goal === "none") chips.push({ key: "goal", label: "No goal", clear: { goal: "" } });
   else if (filters.goal) chips.push({ key: "goal", label: `Goal: ${labelOf(names.goals, filters.goal, "a goal")}`, clear: { goal: "" } });
-  if (filters.closed) chips.push({ key: "closed", label: "Showing closed", clear: { closed: false } });
   return chips;
 }

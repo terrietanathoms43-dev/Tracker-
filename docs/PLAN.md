@@ -1,5 +1,11 @@
 # Trackwise — Build Plan (decisions are locked)
 
+> **Decision log (2026-12-11, unified task lists):** The List tab, My Work, project tasks, goal tasks and Active scope share the compound `TaskList` (`Root`, `Toolbar`, `Groups`, `Section`, `Rows`). The project page's headings and bordered rows are the common appearance. Every nonempty section has a collapse chevron; closed statuses are included by default and a person's local tasks appear inline with their badge and shared selection actions. Short previews reuse the same rows and section shell; the Board remains a board.
+>
+> Pages choose eligibility and filters; server loaders in `lib/dal/task-list.ts` own workspace checks and SQL. The rendering component receives section metadata, rows, and a bound batch loader, never database policy. Active scope keeps all open live work plus work closed since the selected start day, without an upper date bound. Ordering selects grouping: status, due-date buckets, priority, or Today / Yesterday / Older for created and updated dates. Across projects, matching status labels with the same closed-ness share a section; custom labels remain distinct. Active scope retains problem-first status order and report annotations.
+>
+> Fetch 20 top-level tasks per section, then another 20 on request. If more remain, View all opens `/task-list` with 100 top-level tasks per numbered page. Eligible sub-tasks travel with their parent and do not consume another page slot; headings count all tasks, paging labels count top-level tasks. SQL counts and ranks matching records; only the selected batches are hydrated and sent to the browser. Stable task IDs break ordering ties. Each request rechecks the viewer and workspace; pagination reflects current data rather than a frozen snapshot. Back returns to the originating filtered view; session storage holds collapse/load preferences only. No schema migration is required. Saved group-status aggregation (handoff item 2) is separate work.
+
 > **Status (2026-10-17):** full rebuild of Trackwise from the Supabase prototype onto the Apex stack. The old code is in git history at `eac1fa7` and is not referenced by anything here. Steps A–D below are the scope of the rebuild; walkthroughs `01`–`05` and the vitest suites are the regression net.
 >
 > Deviations from this plan are recorded here, dated, with the reason.

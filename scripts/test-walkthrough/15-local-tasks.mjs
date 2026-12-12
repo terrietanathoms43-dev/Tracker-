@@ -18,7 +18,7 @@ const browsers = {};
 const org = "select id from organizations where slug = 'trackwise-demo'";
 
 /** Whether the page's Local section holds some text. */
-const inLocalSection = (browser, text) => browser.evaluate(`(document.querySelector('[data-local-section]')?.innerText ?? '').includes(${JSON.stringify(text)})`);
+const inLocalSection = (browser, text) => browser.evaluate(`[...document.querySelectorAll('[data-local-task]')].some(row => row.innerText.includes(${JSON.stringify(text)}))`);
 
 /** The Local section's send button, as it reads. */
 const sendButton = (browser) => browser.evaluate(`document.querySelector('[data-local-send]')?.textContent.trim() ?? null`);
@@ -52,21 +52,21 @@ try {
   const [noChain] = await query("select count(*)::int as n from task_approvals where task_id = $1", [created?.id ?? ""]);
   step("it is local in the database, with no chain yet", created?.proposal_status === "local" && noChain.n === 0, JSON.stringify(created));
   await sleep(1500);
-  step("the project page (the main board) doesn't list it", !(await sam.has(TITLE)));
+  step("the project page includes the maker's local row", await inLocalSection(sam, TITLE));
 
   // --- 2. it is in Sam's Local sections: List, Board, My Work, Overview ------------------------------------------------------
   await sam.goto("/home?view=list", 4000);
   await sam.waitFor("Tasks");
-  step("the List tab has a Local section with it", (await sam.waitForSelector("[data-local-section]", 15_000)) && (await inLocalSection(sam, TITLE)));
+  step("the List tab includes it as a local row", (await sam.waitForSelector("[data-local-task]", 15_000)) && (await inLocalSection(sam, TITLE)));
   step("the seeded local tasks are there too", await inLocalSection(sam, "Draft the clinic FAQ page"));
-  step("with nothing ticked the button offers to send all of them", (await sendButton(sam))?.startsWith("Send all") === true, await sendButton(sam));
+  step("sending from the shared list requires selecting a local row", (await sendButton(sam)) === null);
   await sam.shot("15-list-local-section");
   await sam.goto("/home?view=board", 4000);
   await sam.waitFor("Tasks");
   step("the Board tab shows it in the Local section, not as a card", (await sam.waitForSelector("[data-local-section]", 15_000)) && (await inLocalSection(sam, TITLE)) && (await sam.evaluate(`document.querySelectorAll('[data-task-row]').length`)) === (await sam.evaluate(`document.querySelectorAll('[data-local-section] [data-task-row]').length`)));
   await sam.goto("/my-work", 4000);
   await sam.waitFor("My Work");
-  step("My Work opens with the Local section", (await sam.waitForSelector("[data-local-section]", 15_000)) && (await inLocalSection(sam, TITLE)));
+  step("My Work includes the local row", (await sam.waitForSelector("[data-local-task]", 15_000)) && (await inLocalSection(sam, TITLE)));
   await sam.goto("/home?view=home", 4000);
   step("the Overview tab has it too", (await sam.waitForSelector("[data-local-section]", 15_000)) && (await inLocalSection(sam, TITLE)));
 
@@ -91,13 +91,13 @@ try {
   // --- 5. sent for sign-off from the Local section's own bar --------------------------------------------------------------------
   await sam.goto("/home?view=list", 4000);
   await sam.waitFor("Tasks");
-  await sam.waitForSelector("[data-local-section]", 15_000);
+  await sam.waitForSelector("[data-local-task]", 15_000);
   await sam.clickSelector(`[data-select-task="${created.id}"]`);
-  step("ticking a local row offers Deselect and a send button for one", (await sam.waitForSelector("[data-local-deselect]", 5000)) && (await sendButton(sam)) === "Send 1 for sign-off", await sendButton(sam));
-  await sam.clickSelector("[data-local-select-all]");
-  step("Select all ticks every local row", (await sam.evaluate(`document.querySelectorAll('[data-local-section] [data-selected]').length`)) === 3);
-  await sam.clickSelector("[data-local-deselect]");
-  step("Deselect clears them", (await sam.evaluate(`document.querySelectorAll('[data-local-section] [data-selected]').length`)) === 0);
+  step("ticking a local row offers the shared send action", await sam.waitForSelector("[data-selection-bar] [data-local-send]", 5000), await sendButton(sam));
+  await sam.clickSelector("[data-select-all]");
+  step("Select all includes every loaded local row", (await sam.evaluate(`document.querySelectorAll('[data-local-task][data-selected]').length`)) === 3);
+  await sam.click("Clear selection", { exact: true });
+  step("Clear selection clears the rows", (await sam.evaluate(`document.querySelectorAll('[data-local-task][data-selected]').length`)) === 0);
   await sam.clickSelector(`[data-select-task="${created.id}"]`);
   await sam.clickSelector("[data-local-send]", { wait: 3000 });
   step("the bar sends it for sign-off", await sam.waitFor("1 task sent for sign-off", 10_000));
@@ -134,8 +134,8 @@ try {
   step("the project no longer asks for sign-off", flag?.requires_approval === false, JSON.stringify(flag));
   await sam.goto("/my-work", 4000);
   await sam.waitFor("My Work");
-  await sam.waitForSelector("[data-local-section]", 15_000);
-  step("Sam's Local section now offers Publish instead", (await sam.evaluate(`document.querySelector('[data-local-send]')?.getAttribute('data-local-send')`)) === "publish", await sendButton(sam));
+  await sam.waitForSelector("[data-local-task]", 15_000);
+  step("Sam's local tasks remain in the shared list", await inLocalSection(sam, TITLE2));
   await sam.shot("15-local-publish");
   const [second] = await query("select id from tasks where title = $1", [TITLE2]);
   await sam.clickSelector(`[data-select-task="${second.id}"]`);
