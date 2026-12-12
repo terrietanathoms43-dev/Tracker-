@@ -110,7 +110,7 @@ export function UserMenu({ user, variant = "full", hasWorkspace = true }: { user
           ))}
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem disabled={signingOut} onSelect={() => startSignOut(() => signOutAction())}>
+        <DropdownMenuItem disabled={signingOut} onSelect={() => startSignOut(() => signOutAction(window.location.pathname + window.location.search))}>
           <LogOut className="size-4" aria-hidden />
           Sign out
         </DropdownMenuItem>
