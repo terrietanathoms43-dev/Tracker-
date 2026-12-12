@@ -377,7 +377,7 @@ function dateFilterConditions(viewer: Viewer, filters: Pick<TaskFilters, "dateFi
 const textMatch = (term: string): SQL => or(ilike(tasks.title, term), ilike(tasks.description, term), and(eq(tasks.goalCloser, true), ilike(goals.title, term)))!;
 
 /** The conditions every filter shares between the list and the board (status is handled by each); `scope` is which tasks at all (the main board unless told otherwise). */
-function filterConditions(viewer: Viewer, filters: TaskFilters, today: string, scope: SQL = visibleWork(viewer)): SQL[] {
+export function filterConditions(viewer: Viewer, filters: TaskFilters, today: string, scope: SQL = visibleWork(viewer)): SQL[] {
   const where: SQL[] = [visibility(viewer), scope];
   if (filters.q) {
     where.push(textMatch(`%${escapeLike(filters.q)}%`));

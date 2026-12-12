@@ -75,6 +75,8 @@ export type TaskListItem = {
   createdAt?: string;
   /** Attention lists only: why it is there ("Overdue", "Your approval", …). */
   reason?: string;
+  /** Optional annotations supplied by the page's loader. */
+  listMeta?: { badge?: string; context?: string; note?: string; trailing?: string; attributes?: Record<string, string> };
 };
 
 /**
