@@ -416,7 +416,7 @@ export function TaskActionSheet({ task, open: sheetOpen, onOpenChange, readOnly 
         <SheetContent side="bottom" className="rounded-t-xl pb-[calc(env(safe-area-inset-bottom)+1rem)]">
           <SheetHeader>
             <SheetTitle className="truncate pr-6">{task.title}</SheetTitle>
-            <SheetDescription>{task.proposal === "local" ? "Local task: only you can see it" : statusDef(statuses, task.status).label}</SheetDescription>
+            <SheetDescription>{task.proposal === "local" ? "Local task: only you can change it" : statusDef(statuses, task.status).label}</SheetDescription>
           </SheetHeader>
           <div className="grid gap-1 px-4">
             {!readOnly && task.proposal === "local" ? (

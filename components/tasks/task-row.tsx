@@ -169,7 +169,7 @@ export function TaskRow({
         ) : task.proposal === "declined" ? (
           <XCircle className="size-4 shrink-0 text-status-red-fg" aria-label="Declined" role="img" />
         ) : local ? (
-          <Lock className="size-4 shrink-0 text-muted-foreground" aria-label="Local: only you can see it" role="img" />
+          <Lock className="size-4 shrink-0 text-muted-foreground" aria-label="Local: not on the main board" role="img" />
         ) : canOpenCompletion ? (
           <button
             type="button"
