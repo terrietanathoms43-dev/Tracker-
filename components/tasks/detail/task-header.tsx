@@ -232,7 +232,7 @@ export function TaskHeader({
           {local ? (
             <span className="inline-flex h-6 items-center gap-1.5 rounded-md bg-muted px-2 text-[13px] font-medium whitespace-nowrap text-muted-foreground" data-local-chip>
               <Lock className="size-3.5" aria-hidden />
-              {PROPOSAL_STATUS_LABELS.local} · only you can see it
+              {PROPOSAL_STATUS_LABELS.local} · {abilities.edit ? "only you can change it" : "shared by link"}
             </span>
           ) : proposal ? (
             <span className="inline-flex h-6 items-center gap-1.5 rounded-md bg-status-amber-bg px-2 text-[13px] font-medium whitespace-nowrap text-status-amber-fg">

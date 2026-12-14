@@ -13,6 +13,7 @@ import { canDecideStep, currentStep } from "@/lib/approvals/policy";
 import { submitLocalTask } from "@/lib/approvals/submit";
 import { lockTaskApprovals } from "@/lib/dal/approvals";
 import { recordActivity } from "@/lib/dal/activity";
+import { reconcileGroup } from "@/lib/dal/task-groups";
 import { lockTask } from "@/lib/dal/tasks";
 import { assertNotEditLocked } from "@/lib/dal/edit-locks";
 import { LIMITS } from "@/lib/limits";
@@ -79,6 +80,7 @@ export async function decideProposal(input: z.input<typeof decideSchema>): Promi
       const next = currentStep(remaining);
       if (next === null) {
         await tx.update(tasks).set({ proposalStatus: "approved", updatedAt: now }).where(eq(tasks.id, task.id));
+        await reconcileGroup(tx, viewer, task.groupId, now);
         await materializePolicies(tx, viewer.orgId, task.id, viewer.userId, now);
         drafts.push({ kind: "proposal_approved", after: { steps: steps.length } });
         notices.push({ ...base, recipients: [task.createdBy], kind: "proposal_decided", title: `Approved: ${task.title}`, body: data.note || "It is a live task now." });
@@ -144,6 +146,7 @@ export async function resubmitProposal(input: z.input<typeof resubmitSchema>): P
       if (chain === null) {
         // The rule that made it a proposal is gone: it is live now.
         await tx.update(tasks).set({ proposalStatus: "approved", updatedAt: now }).where(eq(tasks.id, task.id));
+        await reconcileGroup(tx, viewer, task.groupId, now);
         await materializePolicies(tx, viewer.orgId, task.id, viewer.userId, now);
         await recordActivity(tx, { orgId: viewer.orgId, taskId: task.id, actorId: viewer.userId }, [{ kind: "proposal_approved", note: "No sign-off is required here any more." }], new Date(now.getTime() + 1));
         return null;

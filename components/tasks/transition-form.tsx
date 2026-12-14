@@ -52,7 +52,7 @@ export function TransitionForm({ context, status, onDone }: { context: UpdateCon
    const heldByGoal = kind === "completed" && task.closer !== null && task.closer.openOthers > 0;
    const missingPolicies = incompletePolicyCount(task.policyChecklist);
    const heldByPolicies = (kind === "awaiting_approval" || kind === "completed") && missingPolicies > 0;
-   const heldByStart = (kind === "awaiting_approval" || kind === "completed") && task.startedAt === null;
+   const heldByStart = (kind === "awaiting_approval" || kind === "completed") && task.requireStarted === true && task.startedAt === null;
    const held = heldByComments || heldBySubTasks || heldByGoal || heldByPolicies || heldByStart;
    const merging = kind === "merged";
    const closing = kind === "closed";
