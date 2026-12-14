@@ -48,7 +48,8 @@ function StatusStrip({
 }) {
   const status = statusDef(statuses, detail.status);
   if (detail.proposalStatus === "local") {
-    return <LocalStrip taskId={detail.id} needsSignOff={detail.needsSignOff} chain={localChain} />;
+    // On a local task the edit right is the maker's alone, so it doubles as "your own local task".
+    return <LocalStrip taskId={detail.id} needsSignOff={detail.needsSignOff} chain={localChain} mine={abilities.edit} />;
   }
   if (detail.proposalStatus === "pending" || detail.proposalStatus === "declined") {
     return <ProposalStrip taskId={detail.id} status={detail.proposalStatus} steps={detail.approvals} canDecide={abilities.decideProposal} canResubmit={abilities.edit} version={detail.updatedAt} />;
@@ -263,8 +264,12 @@ export function TaskSidebar({
               <p className="text-[13px] text-muted-foreground">
                 {local
                   ? detail.needsSignOff
-                    ? "Work starts once it is sent for sign-off and signed."
-                    : "Work starts once it is published."
+                    ? edit
+                      ? "Work starts once it is sent for sign-off and signed."
+                      : "Work starts once its maker sends it for sign-off and it is signed."
+                    : edit
+                      ? "Work starts once it is published."
+                      : "Work starts once its maker publishes it."
                   : proposal
                     ? "Work starts once the proposal is signed off."
                     : closed
