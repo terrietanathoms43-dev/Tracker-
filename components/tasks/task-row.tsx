@@ -24,6 +24,7 @@ import { DueLabel } from "./due-label";
 import { ReasonChip } from "./reason-chip";
 import { useTaskSelection } from "./selection";
 import { SendLocalButton } from "./send-local";
+import { useGroupSave } from "./group-save";
 import { GroupChip } from "./task-group";
 import { TaskActionSheet, TaskMenu } from "./task-menu";
 import { useLongPress } from "./use-long-press";
@@ -106,9 +107,12 @@ export function TaskRow({
   const selection = useTaskSelection();
   const selectable = selection !== null && !actionsOff;
   const selected = selectable && selection.selected.has(task.id);
+  const groupSave = useGroupSave();
+  const removing = groupSave?.change?.kind === "remove" && groupSave.change.members.some((m) => m.taskId === task.id);
+  const removal = groupSave?.feedback?.removed.includes(task.id) ? groupSave.feedback : null;
   const register = selectable ? selection.register : null;
   const local = task.proposal === "local";
-  useEffect(() => register?.(task.id, local), [register, task.id, local]);
+  useEffect(() => register?.(task.id, local, task.group?.id, task.contextOnly), [register, task.id, local, task.group?.id, task.contextOnly]);
   // "Overdue" is already said by the red due label, so that chip would say it twice.
   const reason = showReason && task.reason !== "Overdue" ? task.reason : undefined;
   const detailsId = `task-${task.id}-details`;
@@ -128,10 +132,14 @@ export function TaskRow({
         // Opening is a little slower than folding (450ms against 300ms), so the rows coming back can be followed.
         "group relative grid transition-[grid-template-rows,opacity] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
         folded ? "grid-rows-[0fr] border-b-0! opacity-0 duration-300" : "grid-rows-[1fr] duration-[450ms]",
-        selected && "bg-sidebar-accent/50", task.proposal === "pending" && "bg-status-amber-bg/40", task.proposal === "declined" && "bg-status-red-bg/30", local && "bg-muted/40", urgent && "shadow-[inset_3px_0_0_var(--priority-urgent)]", !folded && dimmed && "opacity-55")}
+        selected && "bg-sidebar-accent/50", task.proposal === "pending" && "bg-status-amber-bg/40", task.proposal === "declined" && "bg-status-red-bg/30", local && "bg-muted/40", urgent && "shadow-[inset_3px_0_0_var(--priority-urgent)]", !folded && dimmed && "opacity-55",
+        !folded && task.contextOnly && !dimmed && !selected && !open && "opacity-65 hover:opacity-100 focus-within:opacity-100")}
       {...handlers}
       data-task-row={task.id}
       data-urgent={urgent || undefined}
+      data-group-save={removing ? "pending" : removal?.failed.includes(task.id) ? "failed" : removal?.phase}
+      data-group-refused={groupSave?.feedback?.failed.includes(task.id) || undefined}
+      data-context-only={task.contextOnly || undefined}
       data-local-task={local || undefined}
       data-expanded={open || undefined}
       data-selected={selected || undefined}
@@ -151,7 +159,7 @@ export function TaskRow({
         }}
       >
         {selectable ? (
-          <span data-no-expand className={cn("-ml-1 flex items-center", selected || selection.selected.size > 0 ? "opacity-100" : "opacity-60 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100")}>
+          <span data-no-expand className={cn("-ml-1 flex items-center", selected || selection.selected.size > 0 || selection.groups.length > 0 ? "opacity-100" : "opacity-60 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100")}>
             <Checkbox checked={selected} onCheckedChange={() => selection.toggle(task.id)} aria-label={`Select ${label}`} data-select-task={task.id} />
           </span>
         ) : null}

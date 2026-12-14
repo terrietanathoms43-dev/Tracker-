@@ -22,9 +22,9 @@ export type TaskListQuery = z.infer<typeof taskListQuerySchema>;
 export type ListSectionPage = {
   key: string;
   label: string;
-  /** Top-level tasks, the units used for paging. */
+  /** Each standalone task or whole group takes one page slot. */
   total: number;
-  /** Includes nested children; used in the section heading. */
+  /** Matching tasks including nested children, excluding context-only rows. */
   taskCount: number;
   items: TaskListItem[];
   offset: number;

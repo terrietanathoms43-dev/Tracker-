@@ -1,3 +1,4 @@
+import { reconcileGroup } from "@/lib/dal/task-groups";
 import { materializePolicies } from "@/lib/dal/workflow-policies";
 import "server-only";
 import { eq } from "drizzle-orm";
@@ -29,6 +30,7 @@ export async function submitLocalTask(tx: Tx, viewer: Viewer, locked: Locked, no
   await tx.delete(taskApprovals).where(eq(taskApprovals.taskId, task.id));
   if (chain === null) {
     await tx.update(tasks).set({ proposalStatus: null, updatedAt: now }).where(eq(tasks.id, task.id));
+    await reconcileGroup(tx, viewer, task.groupId, now);
     await materializePolicies(tx, viewer.orgId, task.id, viewer.userId, now);
     await recordActivity(tx, { orgId: viewer.orgId, taskId: task.id, actorId: viewer.userId }, [{ kind: "published", note: "No sign-off applies here, so it is a live task now." }], now);
     return { live: true, notices: assignedNotice(viewer, task, assignment, true) };

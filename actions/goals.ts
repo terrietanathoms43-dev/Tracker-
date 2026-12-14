@@ -13,6 +13,7 @@ import { saveApprovalSettings } from "@/lib/dal/approvals";
 import { recordActivity } from "@/lib/dal/activity";
 import { findGoal, goalsById, linkEdgesForCycleCheck, lockGoal, ownerError, subGoalDeadlines } from "@/lib/dal/goals";
 import { assertNoOpenTasks, goalAchievedNotice } from "@/lib/dal/goal-achievement";
+import { reconcileGroup } from "@/lib/dal/task-groups";
 import { syncLinkedWork } from "@/lib/dal/comment-tasks";
 import { completeGoalCloser, createGoalCloser, deleteGoalClosers, reopenGoalCloser, type ChangedCloser } from "@/lib/dal/goal-closers";
 import { taskOpenSql } from "@/lib/dal/statuses";
@@ -210,7 +211,12 @@ export async function updateGoal(input: z.input<typeof updateSchema>): Promise<A
       if (placed.projectId !== goal.projectId) {
         // The goal moved: its sub-goals and every task under the family follow it.
         await tx.update(goals).set({ projectId: placed.projectId, updatedAt: new Date() }).where(eq(goals.parentGoalId, goal.id));
-        await tx.update(tasks).set({ projectId: placed.projectId, updatedAt: new Date() }).where(sql`${tasks.goalId} in (select g.id from goals g where g.id = ${goal.id} or g.parent_goal_id = ${goal.id})`);
+        const now = new Date();
+        const moved = await tx.update(tasks).set({ projectId: placed.projectId, updatedAt: now })
+          .where(and(eq(tasks.orgId, viewer.orgId), sql`${tasks.goalId} in (select g.id from goals g where g.id = ${goal.id} or g.parent_goal_id = ${goal.id})`))
+          .returning({ groupId: tasks.groupId });
+        const groups = new Set(moved.flatMap((row) => row.groupId ? [row.groupId] : []));
+        for (const groupId of [...groups].sort()) await reconcileGroup(tx, viewer, groupId, now);
       }
       return ok(undefined);
     });
