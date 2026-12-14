@@ -49,6 +49,8 @@ import {
 import { projectScopeFor } from "@/lib/project-scope-server";
 import { describeRecurrence, nextAfterFinishing, normalizeRecurrence, sameRecurrence, type Recurrence } from "@/lib/recurrence";
 import { defaultApproverFor } from "@/lib/tasks/approver";
+import { imagesNote } from "@/lib/attachments/note";
+import { claimAttachments } from "@/lib/dal/attachments";
 import { CODE_RED_FROZEN_MESSAGE, codeRedFrozen } from "@/lib/tasks/code-red";
 import { listNames, sameIds } from "@/lib/tasks/assignees";
 import { titleFromText } from "@/lib/tasks/title-from";
@@ -976,7 +978,10 @@ export async function setPolicyChecklistItem(input: z.input<typeof policyCheckSc
 
 // --- comments and evidence ----------------------------------------------------------------------------------------
 
-const commentSchema = z.object({ taskId: id, body: requiredText(1, LIMITS.comment, "Write a comment first."), mentionIds: idList, linkIds: idList });
+// A comment may be images alone (2026-12-14): the text is required only when nothing is attached.
+const commentSchema = z
+  .object({ taskId: id, body: optionalText(LIMITS.comment), mentionIds: idList, linkIds: idList, attachmentIds: z.array(id).max(LIMITS.attachmentsPerComment, `A comment can carry ${LIMITS.attachmentsPerComment} images at most.`).default([]) })
+  .refine((data) => data.body.trim() !== "" || data.attachmentIds.length > 0, { message: "Write a comment first.", path: ["body"] });
 
 /**
  * A comment joins the task's timeline (open until someone resolves it); the people on the task and its creator hear
@@ -1006,12 +1011,16 @@ export async function addComment(input: z.input<typeof commentSchema>): Promise<
         .insert(taskUpdates)
         .values({ taskId: task.id, authorId: viewer.userId, kind: "comment", body: data.body, mentions: mentions.length > 0 ? mentions : null, link_mentions: linkMentions.length > 0 ? linkMentions : null, createdAt: now })
         .returning({ id: taskUpdates.id });
+      const imageIds = [...new Set(data.attachmentIds)];
+      await claimAttachments(tx, viewer, task.id, comment.id, imageIds);
       await tx.update(tasks).set({ updatedAt: now }).where(eq(tasks.id, task.id));
-      await recordActivity(tx, { orgId: viewer.orgId, taskId: task.id, actorId: viewer.userId }, [{ kind: "commented", after: { excerpt: data.body.slice(0, 200) } }], now);
+      // Notices and the audit excerpt stay text: an image-only comment reads "(1 image)".
+      const excerpt = [data.body.slice(0, 200), imagesNote(imageIds.length)].filter(Boolean).join(" ");
+      await recordActivity(tx, { orgId: viewer.orgId, taskId: task.id, actorId: viewer.userId }, [{ kind: "commented", after: { excerpt } }], now);
       const out: Notice[] = [];
-      if (mentions.length > 0) out.push({ orgId: viewer.orgId, actorId: viewer.userId, recipients: mentions, kind: "mentioned", title: `Mentioned you on ${noticeTask(task).title}`, body: data.body.slice(0, 200), href: `${taskHref(task.id)}#comment-${comment.id}` });
+      if (mentions.length > 0) out.push({ orgId: viewer.orgId, actorId: viewer.userId, recipients: mentions, kind: "mentioned", title: `Mentioned you on ${noticeTask(task).title}`, body: excerpt, href: `${taskHref(task.id)}#comment-${comment.id}` });
       const recipients = [...new Set([...assignment, task.createdBy])].filter((userId) => userId !== viewer.userId && !mentions.includes(userId));
-      out.push({ orgId: viewer.orgId, actorId: viewer.userId, recipients, kind: "commented", title: `New comment on ${noticeTask(task).title}`, body: data.body.slice(0, 200), href: `${taskHref(task.id)}#comment-${comment.id}` });
+      out.push({ orgId: viewer.orgId, actorId: viewer.userId, recipients, kind: "commented", title: `New comment on ${noticeTask(task).title}`, body: excerpt, href: `${taskHref(task.id)}#comment-${comment.id}` });
       return out;
     });
     log.info("tasks.commented", { orgId: viewer.orgId, taskId: data.taskId, by: viewer.userId });
