@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   checks:
-    name: Typecheck, lint, unit tests, build
+    name: TrackWise merge quality
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -17,7 +17,22 @@ jobs:
       BETTER_AUTH_SECRET: ci-only-secret-not-used-in-production
       BETTER_AUTH_URL: http://localhost:3015
     steps:
+      - name: Reject forced updates to main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.forced
+        run: |
+          echo "::error::A forced update to main is prohibited. Contact a repository administrator."
+          exit 1
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the proposed merge for unresolved conflict markers
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Check the synthetic PR merge against its base, ignoring whitespace-only warnings.
+          git -c core.whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab diff --check "$BASE_SHA" HEAD
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
