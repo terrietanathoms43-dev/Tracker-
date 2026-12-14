@@ -114,6 +114,9 @@ export function TaskRow({
   const detailsId = `task-${task.id}-details`;
   const where = [task.project?.name, task.goal?.title].filter(Boolean).join(" › ");
   const closedWithoutCompleting = endedWithoutCompletion(statusDef(statuses, task.status));
+  // Urgent open work stands out in every list (2026-12-14, the priority task): a red edge on the row and a named chip,
+  // so it is seen before the overdue reds around it. Closed urgent work goes back to the plain glyph.
+  const urgent = task.priority === "urgent" && !statusDef(statuses, task.status).closed;
   // What a screen reader hears for the row's controls: a goal's closer with its goal, never the bare title.
   const label = taskLabel(task);
 
@@ -125,9 +128,10 @@ export function TaskRow({
         // Opening is a little slower than folding (450ms against 300ms), so the rows coming back can be followed.
         "group relative grid transition-[grid-template-rows,opacity] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
         folded ? "grid-rows-[0fr] border-b-0! opacity-0 duration-300" : "grid-rows-[1fr] duration-[450ms]",
-        selected && "bg-sidebar-accent/50", task.proposal === "pending" && "bg-status-amber-bg/40", task.proposal === "declined" && "bg-status-red-bg/30", local && "bg-muted/40", !folded && dimmed && "opacity-55")}
+        selected && "bg-sidebar-accent/50", task.proposal === "pending" && "bg-status-amber-bg/40", task.proposal === "declined" && "bg-status-red-bg/30", local && "bg-muted/40", urgent && "shadow-[inset_3px_0_0_var(--priority-urgent)]", !folded && dimmed && "opacity-55")}
       {...handlers}
       data-task-row={task.id}
+      data-urgent={urgent || undefined}
       data-local-task={local || undefined}
       data-expanded={open || undefined}
       data-selected={selected || undefined}
@@ -257,7 +261,15 @@ export function TaskRow({
         {task.repeats ? <Repeat className="hidden size-3.5 shrink-0 text-muted-foreground sm:block" aria-label={task.repeats} role="img" /> : null}
         <DueLabel due={task.dueDate} today={today} status={statusDef(statuses, task.status)} className="relative shrink-0" />
         {trailing}
-        <PriorityGlyph priority={task.priority} className="relative" />
+        {urgent ? (
+          <span className="relative inline-flex shrink-0 items-center gap-0.5 rounded-md bg-status-red-bg px-1 py-0.5 text-[11px] font-semibold text-priority-urgent sm:px-1.5" data-urgent-chip>
+            <PriorityGlyph priority="urgent" className="size-3.5" />
+            {/* A phone keeps the title's room: the red pill and the row's red edge say it there. */}
+            <span className="hidden sm:inline" aria-hidden>Urgent</span>
+          </span>
+        ) : (
+          <PriorityGlyph priority={task.priority} className="relative" />
+        )}
         <AssigneeStack assignees={task.assignees} className="relative" />
         {actionsOff ? null : <TaskMenu task={task} className="hidden opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 md:grid" />}
         <button

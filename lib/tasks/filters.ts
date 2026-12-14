@@ -10,7 +10,7 @@ import type { GoalOption, Person } from "./types";
 // is the one thing that is not in the address: it comes from the navigation's project picker (lib/project-scope.ts)
 // and the page sets it on the filters before they reach the DAL.
 
-export const TASK_SORTS = ["status", "smart", "due", "priority", "updated", "created"] as const;
+export const TASK_SORTS = ["status", "smart", "due", "priority", "updated", "viewed", "created"] as const;
 export type TaskSort = (typeof TASK_SORTS)[number];
 
 export const SORT_LABELS: Record<TaskSort, string> = {
@@ -19,6 +19,7 @@ export const SORT_LABELS: Record<TaskSort, string> = {
   due: "Due date",
   priority: "Priority",
   updated: "Recently updated",
+  viewed: "Recently viewed",
   created: "Newest",
 };
 

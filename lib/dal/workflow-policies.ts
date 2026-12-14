@@ -25,7 +25,8 @@ export async function workflowPoliciesForPlacement(placement: PolicyPlacement, e
 /** Keep snapshots and actual subtask creation atomic, serialized by the parent row lock. */
 export async function materializePolicies(tx: Tx, orgId: string, taskId: string, actorId: string, now: Date) {
   const [parent] = await tx.select().from(tasks).where(and(eq(tasks.orgId, orgId), eq(tasks.id, taskId))).for("update");
-  if (!parent || parent.workflowPolicyId !== null) return;
+  // A goal's "Everything completed" task carries no policy checks: its work is the goal's other tasks.
+  if (!parent || parent.workflowPolicyId !== null || parent.goalCloser) return;
   const goalIds = parent.goalId ? [parent.goalId] : [];
   if (parent.goalId) {
     const [goal] = await tx.select({ parent: goals.parentGoalId }).from(goals).where(and(eq(goals.orgId, orgId), eq(goals.id, parent.goalId)));

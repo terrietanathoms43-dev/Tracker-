@@ -23,7 +23,7 @@ import { findProject } from "@/lib/dal/projects";
 import { applyGoalRules, describeGoalOutcome, goalAchievedNotice, reopenGoalForNewWork, type GoalOutcome } from "@/lib/dal/goal-achievement";
 import { seriesAnchor, seriesHasLaterOccurrence } from "@/lib/dal/recurrence";
 import { leaveGroup } from "@/lib/dal/task-groups";
-import { getTaskBasics, listTasks, lockTask, openSubTasks, recentTasks, searchTasks, subTaskIds, taskFormOptions, taskPeople } from "@/lib/dal/tasks";
+import { getTaskBasics, listTasks, lockTask, openSubTasks, recentTasks, searchTasks, subTaskIds, viewedTasks, taskFormOptions, taskPeople } from "@/lib/dal/tasks";
 import { assertNotEditLocked } from "@/lib/dal/edit-locks";
 import { captureEngineFor } from "@/lib/capture/availability";
 import { log } from "@/lib/log";
@@ -1235,6 +1235,14 @@ export async function paletteSearch(input: z.input<typeof searchSchema>): Promis
   return runAction("tasks.search", searchSchema, input, async ({ q }) => {
     const viewer = await requireViewer();
     return ok(q.trim() === "" ? await recentTasks(viewer) : await searchTasks(viewer, q));
+  });
+}
+
+/** The palette's Recent list: the tasks this person opened last, on any device (2026-12-14). */
+export async function paletteViewed(): Promise<ActionResult<TaskListItem[]>> {
+  return runAction("tasks.viewed", z.object({}), {}, async () => {
+    const viewer = await requireViewer();
+    return ok(await viewedTasks(viewer));
   });
 }
 
