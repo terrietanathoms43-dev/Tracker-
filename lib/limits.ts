@@ -10,6 +10,12 @@ export const LIMITS = {
   nextAction: 1_000,
   progressNote: 4_000,
   comment: 4_000,
+  /** An image pasted into a comment, after the browser compresses it (2026-12-14: Raheem's 400 KB rule). */
+  attachmentBytes: 400 * 1024,
+  /** Images one comment may carry. */
+  attachmentsPerComment: 6,
+  /** The longest side the browser scales a pasted image down to before compressing it. */
+  attachmentEdge: 2_560,
   blockedReason: 500,
   /** Why a task's due date is changing (2026-11-24 log), and the note an admin declines the change with. */
   dueChangeReason: 500,

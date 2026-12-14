@@ -2,6 +2,7 @@ import { relations } from "drizzle-orm";
 import {
   bigint,
   boolean,
+  customType,
   date,
   doublePrecision,
   index,
@@ -702,6 +703,39 @@ export const taskLinks = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("task_links_task_idx").on(t.taskId)],
+);
+
+/** Raw bytes (Postgres bytea), read and written as Node Buffers. */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
+
+/**
+ * Images pasted or attached to a comment (2026-12-14, `app/api/attachments`). The browser compresses each one to
+ * LIMITS.attachmentBytes before upload, and the bytes live here, so backups and the staging copy carry them and no
+ * file service is needed. `update_id` is null between the upload and the post; an image never posted is deleted
+ * after a day (`lib/dal/attachments.ts`). Served only to people who can read the task.
+ */
+export const taskAttachments = pgTable(
+  "task_attachments",
+  {
+    id: id(),
+    orgId: text("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    taskId: text("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    updateId: text("update_id").references(() => taskUpdates.id, { onDelete: "cascade" }),
+    uploadedBy: text("uploaded_by")
+      .notNull()
+      .references(() => users.id),
+    contentType: text("content_type").notNull(),
+    byteSize: integer("byte_size").notNull(),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    data: bytea("data").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("task_attachments_task_idx").on(t.taskId, t.updateId)],
 );
 
 /** Append-only audit trail: who changed what, when. Never updated or deleted. */

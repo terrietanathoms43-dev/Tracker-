@@ -30,7 +30,7 @@ export async function listHistory(viewer: Viewer, taskId: string, cursor: string
   const aboutComments = sql`(h.type = 'comment' or coalesce(h.kind, '') in ('comment_resolved', 'comment_reopened'))`;
   const only = show === "comments" ? sql`and ${aboutComments}` : show === "updates" ? sql`and not ${aboutComments}` : sql``;
   const result = await db.execute<HistoryRow>(sql`
-    select h.type, h.id, h.created_at, h.kind, h.body, h.next_action, h.blocker, h.before, h.after, h.note, h.resolved_at, h.linked, h.mentions, h.link_mentions,
+    select h.type, h.id, h.created_at, h.kind, h.body, h.next_action, h.blocker, h.before, h.after, h.note, h.resolved_at, h.linked, h.mentions, h.link_mentions, h.images,
            actor.id as actor_id, actor.name as actor_name, actor.email as actor_email, actor.image as actor_image,
            before_user.name as before_assignee, after_user.name as after_assignee, approver.name as approver_name,
            resolver.name as resolved_by_name
@@ -51,11 +51,16 @@ export async function listHistory(viewer: Viewer, taskId: string, cursor: string
                select json_agg(json_build_object('id', ml.id, 'label', ml.label, 'url', ml.url))
                from task_links ml
                where ml.id = any(u.link_mentions)
-             ) end as link_mentions
+             ) end as link_mentions,
+             case when u.kind = 'comment' then (
+               select json_agg(json_build_object('id', ia.id, 'width', ia.width, 'height', ia.height) order by ia.created_at, ia.id)
+               from task_attachments ia
+               where ia.update_id = u.id and ia.org_id = t.org_id
+             ) end as images
       from task_updates u join tasks t on t.id = u.task_id
       where u.task_id = ${taskId} and t.org_id = ${viewer.orgId}
       union all
-      select 'activity', a.id, a.created_at, a.actor_id, a.kind::text, null, null, null, a.before, a.after, a.note, null::timestamptz, null::text, null::json, null::json, null::json
+      select 'activity', a.id, a.created_at, a.actor_id, a.kind::text, null, null, null, a.before, a.after, a.note, null::timestamptz, null::text, null::json, null::json, null::json, null::json
       from task_activity a
       where a.task_id = ${taskId} and a.org_id = ${viewer.orgId}
         and (a.kind not in ('progress_updated', 'commented', 'comment_resolved', 'comment_reopened')
