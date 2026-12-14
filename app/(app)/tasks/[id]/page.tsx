@@ -7,6 +7,7 @@ import { TaskDrafts } from "@/components/tasks/detail/task-drafts";
 import { TaskHeader } from "@/components/tasks/detail/task-header";
 import { TaskHistory } from "@/components/tasks/detail/task-history";
 import { EditLock } from "@/components/tasks/detail/edit-lock";
+import { ProjectSwitchPrompt } from "@/components/tasks/detail/project-switch";
 import { TaskOverview, TaskSidebar } from "@/components/tasks/detail/task-overview";
 import { UpstreamCard } from "@/components/tasks/detail/upstream-card";
 import { CurrentTask } from "@/components/tasks/task-actions";
@@ -18,6 +19,7 @@ import { pendingDueChangeForTask } from "@/lib/dal/due-changes";
 import { editLockHolder } from "@/lib/dal/edit-locks";
 import { listHistory } from "@/lib/dal/history";
 import { pinnedProjectIds } from "@/lib/dal/projects";
+import { scopedProject } from "@/lib/project-scope-server";
 import { activePlanning, getTask, listLinks, taskPeople, tasksForGroup, tasksForParent } from "@/lib/dal/tasks";
 import { limitOf } from "@/lib/limits";
 import { canApproveTask, canEditTask, canGroupTask, canManagePlanning, canReadTask, canRejectTask, canUpdateProgress, isAdmin, isWorker } from "@/lib/permissions";
@@ -54,7 +56,7 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
   // The Comments and history view this browser last picked (2026-11-30): its first page comes with the page.
   const historyFilter = parseHistoryFilter((await cookies()).get(HISTORY_FILTER_COOKIE)?.value);
   // One round trip; nothing is rendered unless the viewer may read the task (a foreign id is simply not found).
-  const [found, links, history, people, planning, pinnedProjects, drafts, dueChange, lockHolder] = await Promise.all([
+  const [found, links, history, people, planning, pinnedProjects, drafts, dueChange, lockHolder, pickedProject] = await Promise.all([
     getTask(viewer, id),
     listLinks(viewer, id),
     listHistory(viewer, id, null, new Date(), historyFilter),
@@ -64,6 +66,7 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
     draftsForTask(viewer, id),
     pendingDueChangeForTask(viewer, id),
     editLockHolder(viewer, id),
+    scopedProject(viewer),
   ]);
   if (found === null || !canReadTask(viewer, found.scope)) notFound();
   const { detail, scope } = found;
@@ -159,6 +162,10 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
     <div className="mx-auto max-w-6xl min-w-0">
       <CurrentTask id={detail.id} title={detail.goalCloser ? closerLabel(detail.title, detail.goal?.title) : detail.title} actionable={abilities.progress} />
       <EditLock taskId={detail.id} viewerId={viewer.userId} canClaim={canClaim} initialHolder={lockHolder} />
+      {/* Heading into another project (2026-12-14): only when the picker names a project and it isn't this task's. */}
+      {pickedProject !== null && pickedProject.id !== (detail.project?.id ?? null) ? (
+        <ProjectSwitchPrompt key={detail.id} from={{ id: pickedProject.id, name: pickedProject.name }} to={detail.project ? { id: detail.project.id, name: detail.project.name } : null} />
+      ) : null}
       {/* Two columns from lg (2026-12-05): the work down the main column (header with title and status, the card with
           guidelines and description, then comments and history and the rest), the sidebar on the right (latest progress,
           then assignees and the other administrative facts). On a phone the sidebar comes right after the main card. */}
