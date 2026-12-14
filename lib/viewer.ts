@@ -2,6 +2,7 @@ import "server-only";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
+import { GuardError } from "@/lib/action-result";
 import { auth } from "@/lib/auth";
 import { getOrgConfig } from "@/lib/dal/org-config";
 import { statusCatalogsFor } from "@/lib/dal/statuses";
@@ -74,9 +75,27 @@ export async function getViewerContext(): Promise<ViewerContext | null> {
 
 /** Send a signed-out visitor to /login naming where they were headed (proxy.ts stamps x-trackwise-path on every page request); the login page sends them back afterwards. */
 async function loginRedirect(): Promise<never> {
-  const path = (await headers()).get("x-trackwise-path");
-  // Nothing or a route pattern (/tasks/[id]) is nowhere a visitor can land — no callbackUrl then.
-  if (path === null || path === "" || path.includes("[")) redirect("/login");
+  const reqHeaders = await headers();
+  const path = reqHeaders.get("x-trackwise-path");
+  // A page request's path always stamps, so an unusable one means a stray request — an action POST
+  // to a route's pattern or an /api call. Redirecting it still navigates the browser, which can
+  // wipe a callbackUrl already on /login; the Referer names the page the visitor is actually on,
+  // and a request with neither simply fails instead of moving anyone.
+  if (path === null || path === "" || path.includes("[")) {
+    const referer = reqHeaders.get("referer");
+    const hosts = [reqHeaders.get("host"), reqHeaders.get("x-forwarded-host")].filter((h) => h !== null);
+    let back: string | null = null;
+    if (referer !== null && hosts.length > 0) {
+      try {
+        const url = new URL(referer);
+        if (hosts.includes(url.host)) back = url.pathname + url.search;
+      } catch {
+        back = null;
+      }
+    }
+    if (back !== null) redirect(back);
+    throw new GuardError("unauthorized");
+  }
   // An action fired from the login page itself (one rides along after sign-out) redirects back to
   // that very URL — verbatim, so its callbackUrl survives instead of nesting or resetting.
   if (path === "/login" || path.startsWith("/login?")) redirect(path);
