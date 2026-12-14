@@ -8,7 +8,12 @@ import { dissolveGroup, groupTasks, renameGroup, setGroupStatus } from "@/action
 import { StatusBadge } from "@/components/status-badge";
 import { useStatusCatalogs } from "@/components/status-catalog";
 import { Checkbox } from "@/components/ui/checkbox";
-import { catalogOf, statusOf } from "@/lib/statuses";
+import { catalogOf, statusOf, statusWord, type TaskStatusDef } from "@/lib/statuses";
+import { asksReason } from "@/lib/tasks/transitions";
+import { nameOf } from "@/lib/tasks/people";
+import { NativeSelect } from "@/components/native-select";
+import { Textarea } from "@/components/ui/textarea";
+import { useTaskFormOptions } from "./use-task-form-options";
 import { statusSectionKey } from "@/lib/tasks/list-status";
 import { useGroupPhase, useGroupSave } from "./group-save";
 import { useTaskSelection } from "./selection";
@@ -137,10 +142,87 @@ export function GroupMenu({ group, className }: { group: TaskGroupRef; className
   );
 }
 
-/** Choosing a list position never runs a task transition. */
+type StatusFields = { reason: string; blockedBy: string; approverId: string; summary: string };
+
+/**
+ * Picking a group status asks the 12-09 question: only the group (it moves in the lists, its tasks keep their own
+ * statuses), or the group and its tasks (each task goes through the same change the selection bar makes, with the
+ * reason, approver or summary the status asks for; any that can't are named afterwards).
+ */
+function GroupStatusDialog({ group, status, already, onClose, onApply }: { group: TaskGroupRef; status: TaskStatusDef; already: boolean; onClose: () => void; onApply: (applyToTasks: boolean, fields: StatusFields) => void }) {
+  const { options } = useTaskFormOptions();
+  const [fields, setFields] = useState<StatusFields>({ reason: "", blockedBy: "", approverId: "", summary: "" });
+  const set = (key: keyof StatusFields) => (value: string) => setFields((current) => ({ ...current, [key]: value }));
+  const needsReason = asksReason(status);
+  const ready = needsReason ? fields.reason.trim() !== "" : status.kind === "awaiting_approval" ? fields.approverId !== "" : status.kind === "completed" ? fields.summary.trim() !== "" : true;
+  const tasks = group.size === 1 ? "its task" : `its ${group.size} tasks`;
+  return (
+    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
+      <DialogContent className="sm:max-w-md" data-group-status-dialog>
+        <DialogHeader>
+          <DialogTitle>{already ? `Set ${tasks} to ${status.label}` : `Move ${groupLabel(group)} to ${status.label}`}</DialogTitle>
+          <DialogDescription>
+            {already
+              ? `The group is already ${status.label}. Set ${tasks} to it as well? Any that can't change are named.`
+              : `Set ${tasks} to ${status.label} too, or only move the group? Tasks keep their own status unless you include them; any that can't change are named.`}
+          </DialogDescription>
+        </DialogHeader>
+        {needsReason || status.kind === "awaiting_approval" || status.kind === "completed" ? (
+          <div className="grid gap-3">
+            {already ? null : <p className="text-[13px] text-muted-foreground">Needed only if the tasks change too:</p>}
+            {needsReason ? (
+              <Field id="group-status-reason" label={status.kind === "blocked" ? "What is blocking them?" : `Why are they ${statusWord(status)}?`} count={{ value: fields.reason, max: LIMITS.blockedReason }}>
+                <Textarea id="group-status-reason" value={fields.reason} onChange={(event) => set("reason")(event.target.value)} rows={2} maxLength={LIMITS.blockedReason} />
+              </Field>
+            ) : null}
+            {status.kind === "blocked" ? (
+              <Field id="group-status-blocked-by" label="Who or what unblocks them?" hint="Optional." count={{ value: fields.blockedBy, max: LIMITS.blockedBy }}>
+                <Input id="group-status-blocked-by" value={fields.blockedBy} onChange={(event) => set("blockedBy")(event.target.value)} maxLength={LIMITS.blockedBy} />
+              </Field>
+            ) : null}
+            {status.kind === "awaiting_approval" ? (
+              <Field id="group-status-approver" label="Who approves them?">
+                <NativeSelect id="group-status-approver" value={fields.approverId} disabled={options === null} onChange={(event) => set("approverId")(event.target.value)}>
+                  <option value="">{options === null ? "Loading…" : "Choose an approver…"}</option>
+                  {(options?.people ?? []).map((person) => (
+                    <option key={person.id} value={person.id}>
+                      {nameOf(person)}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </Field>
+            ) : null}
+            {status.kind === "completed" ? (
+              <Field id="group-status-summary" label="Completion summary" hint="What was done, and why it matters." count={{ value: fields.summary, max: LIMITS.completionSummary }}>
+                <Textarea id="group-status-summary" value={fields.summary} onChange={(event) => set("summary")(event.target.value)} rows={2} maxLength={LIMITS.completionSummary} />
+              </Field>
+            ) : null}
+          </div>
+        ) : null}
+        <DialogFooter>
+          {already ? (
+            <Button variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+          ) : (
+            <Button variant="outline" onClick={() => onApply(false, fields)} data-group-status-only>
+              Only the group
+            </Button>
+          )}
+          <Button onClick={() => onApply(true, fields)} disabled={!ready} data-group-status-all>
+            {already ? `Set ${tasks}` : `Group and ${tasks}`}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** The group's own status: where the lists place it. Picking one asks whether its tasks take it too. */
 export function GroupStatus({ group, readOnly = false }: { group: TaskGroupRef; readOnly?: boolean }) {
   const catalogs = useStatusCatalogs();
   const state = useGroupSave();
+  const [asking, setAsking] = useState<TaskStatusDef | null>(null);
   const change = state?.change;
   const saved = change?.kind === "status" && change.group.id === group.id ? change.value : group.listStatus;
   const def = saved && statusOf(catalogOf(catalogs, saved.projectId), saved.status);
@@ -152,27 +234,31 @@ export function GroupStatus({ group, readOnly = false }: { group: TaskGroupRef; 
   );
   if (!editable) return badge;
   const current = saved?.projectId === group.catalogProjectId ? saved.status : "";
+  const apply = (next: TaskStatusDef, applyToTasks: boolean, fields: StatusFields) => {
+    setAsking(null);
+    const value = { status: next.key, projectId: group.catalogProjectId };
+    state.save({ kind: "status", group, value, section: { key: statusSectionKey(next), label: next.label } },
+      () => setGroupStatus({ groupId: group.id, ...value, applyToTasks, ...fields }));
+  };
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        disabled={!!change}
-        aria-label={`Change group status for ${groupLabel(group)}, ${def?.label ?? "no status"}`}
-        title="Move this group without changing its tasks’ statuses"
-        data-group-status={group.id}
-        className="inline-flex items-center gap-1 rounded-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-      >
-        {badge}
-        <ChevronDown aria-hidden className="size-3.5 text-muted-foreground" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <StatusMenuItems projectId={group.catalogProjectId} current={current} onPick={(next) => {
-          if (next.key === current) return;
-          const value = { status: next.key, projectId: group.catalogProjectId };
-          state.save({ kind: "status", group, value, section: { key: statusSectionKey(next), label: next.label } },
-            () => setGroupStatus({ groupId: group.id, ...value }));
-        }} />
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          disabled={!!change}
+          aria-label={`Change group status for ${groupLabel(group)}, ${def?.label ?? "no status"}`}
+          title="Set the group's status, and its tasks' too if you choose"
+          data-group-status={group.id}
+          className="inline-flex items-center gap-1 rounded-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+        >
+          {badge}
+          <ChevronDown aria-hidden className="size-3.5 text-muted-foreground" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <StatusMenuItems projectId={group.catalogProjectId} current={current} onPick={setAsking} />
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {asking ? <GroupStatusDialog group={group} status={asking} already={asking.key === current} onClose={() => setAsking(null)} onApply={(applyToTasks, fields) => apply(asking, applyToTasks, fields)} /> : null}
+    </>
   );
 }
 
