@@ -1,6 +1,6 @@
-import { catalogOf, statusDefFor, type StatusCatalogs, type StatusKind, type TaskStatusDef } from "@/lib/statuses";
+import { statusDefFor, type StatusCatalogs, type StatusKind } from "@/lib/statuses";
 import { isCodeRedLive } from "@/lib/tasks/code-red";
-import { boardKindColumns } from "@/lib/tasks/board";
+import { statusSectionKey, statusSections } from "@/lib/tasks/list-status";
 import type { ReportTask } from "./data";
 import type { ReportRange } from "./range";
 
@@ -11,24 +11,7 @@ import type { ReportRange } from "./range";
 // closed-without-completing groups next and the completed work last. Pure, so the grouping and the counts are
 // unit-tested; lib/reports/data.ts (`activeScopeTasks`) fetches the rows.
 // Statuses are per project (2026-12-05): a project-narrowed report groups by that project's own statuses; the
-// all-projects report groups by status kind — a task keeps its own project's label and colour inside the group.
-
-/** The groups' order in the view: stuck, waiting on someone, moving, other open work, parked/dropped, then done (merged, completed). */
-const groupRank = (status: TaskStatusDef): number => {
-  switch (status.kind) {
-    case "blocked":
-      return 0;
-    case "awaiting_approval":
-      return 1;
-    case "in_progress":
-      return 2;
-    case "completed":
-    case "merged":
-      return 5;
-    default:
-      return status.closed ? 4 : 3;
-  }
-};
+// all-projects report combines matching status labels and closed-ness, including custom and merged statuses.
 
 export type ScopeGroup = {
   status: string;
@@ -66,27 +49,19 @@ const byClosed = (a: ReportTask, b: ReportTask) => (b.closedDay ?? "").localeCom
 
 /**
  * Groups the scope's rows (every one of them has a group) for the view and the CSV, and counts them.
- * `project` picks the group's vocabulary: a project's own statuses, or — all projects — the status kinds,
- * since no single catalog then covers every task's status key.
+ * `project` picks a project's own vocabulary; All projects combines matching labels across catalogs.
  */
 export function groupActiveScope(tasks: ReportTask[], range: ReportRange, today: string, catalogs: StatusCatalogs, project = ""): ActiveScope {
   const defOf = (task: ReportTask) => statusDefFor(catalogs, { projectId: task.project?.id, status: task.status });
   // Flagged code-red work leaves its status group to lead the view; it still counts in the totals below.
   const codeRed = tasks.filter((task) => isCodeRedLive(task) && !defOf(task).closed).sort(byDue);
   const rest = tasks.filter((task) => !codeRed.includes(task));
-  const columns: TaskStatusDef[] =
-    project === ""
-      ? [...boardKindColumns(catalogs.default), { key: "kind:closed", label: "Closed without completing", icon: "x-circle", tone: "slate" as const, kind: "closed" as const, closed: true, archived: false, builtin: false, mark: "none" as const, position: 999 }]
-      : catalogOf(catalogs, project);
-  const groupKeyOf = (task: ReportTask) => (project === "" ? `kind:${defOf(task).kind}` : task.status);
-  const groups = columns
-    .map((status): ScopeGroup => ({
-      status: status.key,
-      kind: status.kind,
-      label: status.label,
-      tasks: rest.filter((task) => groupKeyOf(task) === status.key).sort(!status.closed ? byDue : byClosed),
-    }))
-    .sort((a, b) => groupRank(a.tasks.length > 0 ? defOf(a.tasks[0]) : { kind: a.kind, closed: a.kind === "completed" || a.kind === "merged" } as TaskStatusDef) - groupRank(b.tasks.length > 0 ? defOf(b.tasks[0]) : { kind: b.kind, closed: b.kind === "completed" || b.kind === "merged" } as TaskStatusDef));
+  const groups = statusSections(catalogs, project, true).map(({ key, status }): ScopeGroup => ({
+    status: project ? status.key : key,
+    kind: status.kind,
+    label: status.label,
+    tasks: rest.filter((task) => statusSectionKey(defOf(task)) === key).sort(status.closed ? byClosed : byDue),
+  }));
   const inScope = [...codeRed, ...groups.flatMap((group) => group.tasks)];
   const notCompleted = inScope.filter((task) => !["completed", "merged"].includes(defOf(task).kind));
   return {

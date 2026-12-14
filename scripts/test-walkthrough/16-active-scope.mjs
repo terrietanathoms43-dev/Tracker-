@@ -20,7 +20,7 @@ const shiftDay = (day, days) => {
   return date.toISOString().slice(0, 10);
 };
 const GROUPS = ["blocked", "awaiting_approval", "in_progress", "not_started", "rejected", "cancelled", "merged", "completed"];
-const INTRO = "the work this report cycle was to get through";
+const INTRO = "Every open task, plus work closed since";
 const CSV_HEADER = "Title,Project,Goal,Assignees,Status,Due date,Closed on,Added on,New this cycle,Detail";
 /** The closed statuses (lib/constants.ts); a merged sub-task counts as completed (2026-11-24 log). */
 const CLOSED = "('completed', 'rejected', 'cancelled', 'merged')";
@@ -60,7 +60,7 @@ async function expected(since, today, projectId = null) {
 }
 
 const tiles = (browser) => browser.evaluate(`Object.fromEntries([...document.querySelectorAll('[data-scope-tile]')].map((el) => [el.dataset.scopeTile, Number(el.dataset.value)]))`);
-const groups = (browser) => browser.evaluate(`[...document.querySelectorAll('[data-scope-group]')].map((el) => [el.dataset.scopeGroup, Number(el.dataset.count)])`);
+const groups = (browser) => browser.evaluate(`[...document.querySelectorAll('[data-task-list-section]')].map((el) => { const count = el.querySelector('h2 span[aria-label]'); return [el.querySelector('h2 button').textContent.replace(count.textContent, '').trim().toLowerCase().replaceAll(' ', '_'), Number(count.textContent)]; })`);
 const tabs = (browser) => browser.evaluate(`[...document.querySelectorAll('nav[aria-label="Report view"] a')].map((a) => a.textContent.trim())`);
 const activeTab = (browser) => browser.evaluate(`document.querySelector('nav[aria-label="Report view"] a[aria-current="page"]')?.textContent.trim() ?? null`);
 const csvHrefOf = (browser) => browser.evaluate(`document.querySelector('a[aria-label="Download Active scope as CSV"]')?.getAttribute("href") ?? null`);
@@ -91,14 +91,14 @@ try {
     const shown = await groups(morgan);
     step("the groups come problems first and completed last, with the database's counts, empty ones left out", JSON.stringify(shown) === JSON.stringify(want.groups), `${JSON.stringify(shown)} for ${JSON.stringify(want.groups)}`);
     const chips = await morgan.evaluate(`document.querySelectorAll('[data-scope-task][data-added="yes"]').length`);
-    step("New this cycle marks exactly the tasks created since the range began", chips === want.added, `${chips} for ${want.added}`);
+    step("New this cycle marks the loaded rows created since the range began", chips > 0 && chips <= want.added, `${chips} loaded for ${want.added} total`);
     const [placed] = await query(
       `select t.title, p.name as project, g.title as goal from tasks t join projects p on p.id = t.project_id join goals g on g.id = t.goal_id
         where t.org_id = (${org}) and (t.proposal_status is null or t.proposal_status = 'approved') and t.status not in ${CLOSED} order by t.title limit 1`,
     );
     step("a row names its project and goal", placed !== undefined && (await morgan.hasNear(placed.title, `${placed.project} · ${placed.goal}`)), JSON.stringify(placed));
-    const completedRows = await morgan.evaluate(`[...document.querySelectorAll('[data-scope-group="completed"] [data-scope-task]')].map((li) => li.textContent)`);
-    step("the completed rows say when", Array.isArray(completedRows) && completedRows.length === want.completed && completedRows.every((text) => text.includes("Completed ")), `${completedRows?.length} rows for ${want.completed}`);
+    const completedRows = await morgan.evaluate(`[...document.querySelectorAll('[data-task-list-section]')].filter(el => el.querySelector('h2')?.textContent.startsWith('Completed')).flatMap(el => [...el.querySelectorAll('[data-scope-task]')].map(li => li.textContent))`);
+    step("the loaded completed rows say when", Array.isArray(completedRows) && completedRows.length > 0 && completedRows.length <= want.completed && completedRows.every((text) => text.includes("Completed ")), `${completedRows?.length} rows for ${want.completed}`);
     const csvHref = await csvHrefOf(morgan);
     step("the CSV link asks for the scope table over the same range", typeof csvHref === "string" && csvHref.includes("table=scope") && csvHref.includes(`from=${from}`), String(csvHref));
     const csv = await morgan.evaluate(`fetch(${JSON.stringify(csvHref)}).then((r) => r.text())`);
@@ -125,7 +125,7 @@ try {
     const numbers = await tiles(morgan);
     step("its numbers are that project's alone", numbersMatch(numbers, wantProject), `${JSON.stringify(numbers)} for ${wanted(wantProject)}`);
     const rowsShown = await morgan.evaluate(`document.querySelectorAll('[data-scope-task]').length`);
-    step("and so are its rows", rowsShown === wantProject.total, `${rowsShown} for ${wantProject.total}`);
+    step("the first batches are present", rowsShown > 0 && rowsShown <= wantProject.total, `${rowsShown} loaded for ${wantProject.total}`);
     const csvHref = await csvHrefOf(morgan);
     step("the CSV link carries the project", typeof csvHref === "string" && csvHref.includes(`project=${project.id}`), String(csvHref));
     await pickChoice(morgan, "[data-project-scope]", "All projects", { search: "" });
@@ -158,7 +158,7 @@ try {
     await taylor.settle(20_000);
     const opened = await taylor.waitFor(INTRO);
     const rowsShown = await taylor.evaluate(`document.querySelectorAll('[data-scope-task]').length`);
-    step("the stakeholder opens the Active scope with every task in it", opened && rowsShown === want.total, `${rowsShown} rows for ${want.total}`);
+    step("the stakeholder opens the Active scope's first batches", opened && rowsShown > 0 && rowsShown <= want.total, `${rowsShown} loaded for ${want.total}`);
     step("no console errors for the stakeholder", taylor.problems.length === 0, JSON.stringify(taylor.problems.slice(0, 2)));
   }
 } catch (error) {

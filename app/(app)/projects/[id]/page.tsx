@@ -13,17 +13,18 @@ import { CodeRedControls } from "@/components/projects/code-red-controls";
 import { ProjectDialog } from "@/components/projects/project-dialog";
 import { ApprovalBadge, ProjectStatusBadge } from "@/components/projects/project-parts";
 import { ProjectStatusActions } from "@/components/projects/project-status-actions";
-import { PlanningTasks } from "@/components/projects/task-groups";
+import { TaskListContent } from "@/components/tasks/task-list-content";
+import { groupedTaskList } from "@/lib/dal/task-list";
+import { parseFilters } from "@/lib/tasks/filters";
+import type { TaskListQuery } from "@/lib/tasks/list-model";
 import { QuickAddTask } from "@/components/tasks/quick-add-task";
-import { SelectionProvider } from "@/components/tasks/selection";
 import { Button } from "@/components/ui/button";
 import { captureEngineFor } from "@/lib/capture/availability";
 import { approvalSettings } from "@/lib/dal/approvals";
 import { listGoals, ownerOptions } from "@/lib/dal/goals";
 import { getProject } from "@/lib/dal/projects";
 import { catchUpRecurrences } from "@/lib/dal/recurrence";
-import { tasksForProject } from "@/lib/dal/tasks";
-import { canCapture, canCreatePlanning, canCreateTask, canManagePlanning, isLeader, isStakeholder } from "@/lib/permissions";
+import { canCapture, canCreatePlanning, canCreateTask, canManagePlanning } from "@/lib/permissions";
 import { dayKey } from "@/lib/time";
 import { requireViewerContext } from "@/lib/viewer";
 
@@ -44,10 +45,9 @@ export default async function ProjectPage(props: PageProps<"/projects/[id]">) {
   const create = canCreatePlanning(viewer);
   const capture = canCapture(viewer) && (await captureEngineFor(user.email, viewer.orgId)) !== null;
   // One round trip; nothing renders unless getProject finds it in this workspace for a viewer who may read it.
-  const [project, goals, tasks, people] = await Promise.all([
+  const [project, goals, people] = await Promise.all([
     getProject(viewer, id),
     listGoals(viewer, { includeCompleted: true, project: id, topLevelOnly: true }),
-    tasksForProject(viewer, id),
     manage || create ? ownerOptions(viewer) : [],
   ]);
   if (project === null) notFound();
@@ -60,6 +60,10 @@ export default async function ProjectPage(props: PageProps<"/projects/[id]">) {
   const doneGoals = goals.filter((goal) => goal.status === "completed");
   const newGoal = create && active ? <GoalDialog people={people} projects={[{ id: project.id, name: project.name }]} defaultProjectId={project.id} viewerId={viewer.userId} today={today} variant="outline" size="sm" /> : null;
 
+  const rawList = await props.searchParams;
+  const listSort = parseFilters(rawList).sort;
+  const listQuery: TaskListQuery = { source: "project", orgId: viewer.orgId, project: id, goal: "", filters: {}, sort: listSort, today };
+  const listData = await groupedTaskList(viewer, listQuery);
   return (
     <div className="mx-auto max-w-3xl">
       <PlanningHeader
@@ -142,9 +146,10 @@ export default async function ProjectPage(props: PageProps<"/projects/[id]">) {
             </div>
           )}
         </section>
-        <SelectionProvider enabled={!isStakeholder(viewer)} canDelete={isLeader(viewer)}>
-          <PlanningTasks items={tasks} today={today} statuses={catalogOf(viewer.catalogs, id)} groupByStatus readOnly={isStakeholder(viewer)} empty={active ? "No tasks in this project yet. Add the first one above." : "No tasks in this project."} />
-        </SelectionProvider>
+        <section className="min-w-0">
+          <h2 className="mb-3 text-base font-semibold">Tasks <span className="text-muted-foreground">{listData.summary.total}</span></h2>
+          <TaskListContent viewer={viewer} query={listQuery} data={listData} returnTo={`/projects/${id}?sort=${listSort}`} />
+        </section>
       </div>
     </div>
   );

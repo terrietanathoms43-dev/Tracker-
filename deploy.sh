@@ -31,6 +31,16 @@ printf '%s\n' "$TRACKWISE_COMMIT" > "$candidate/.commit"
 (
   cd -- "$candidate"
   npm ci --include=dev
+  # Additive schema changes go in before the build (the running app ignores what it does not know); anything
+  # else stops the deploy here, with the live app untouched. scripts/deploy/schema.ts, docs/RUNBOOK.md.
+  case $TRACKWISE_APP in tracker) schema_env=production ;; *) schema_env=staging ;; esac
+  schema_status=0
+  TRACKWISE_SCHEMA_ENV=$schema_env TRACKWISE_SCHEMA_BACKUPS="$shared/schema-backups" \
+    npx tsx scripts/deploy/schema.ts < /dev/null || schema_status=$?
+  if [[ $schema_status == 2 ]]; then
+    die "The $schema_env database needs an operator before this commit can go out (see the [schema] lines above): back it up, run npm run db:push against it, then run this deploy again."
+  fi
+  [[ $schema_status == 0 ]] || die "The schema step failed; nothing was changed in the live app."
   export TRACKWISE_RELEASE_ID="${candidate##*/}"
   export NEXT_DEPLOYMENT_ID="$TRACKWISE_RELEASE_ID"
   export NEXT_SERVER_ACTIONS_ENCRYPTION_KEY
