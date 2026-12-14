@@ -68,7 +68,8 @@ export const isOpenProposal = (task: Pick<TaskScope, "proposalStatus">) => task.
 
 /**
  * A local task (2026-11-06 log): made where sign-off applies and kept off the main board, its maker's alone, until
- * they send it for sign-off or publish it. Nobody else reads, edits or deletes it; nothing on it is work yet.
+ * they send it for sign-off or publish it. Nobody else edits or deletes it; nothing on it is work yet. It reads
+ * like an unlisted video (2026-12-14): in no list but the maker's, but anyone in the workspace with the link opens it.
  */
 export const isLocal = (task: Pick<TaskScope, "proposalStatus">) => task.proposalStatus === "local";
 
@@ -79,9 +80,9 @@ export function isAssigned(viewer: Pick<Viewer, "userId">, task: Pick<TaskScope,
   return task.assigneeIds.includes(viewer.userId);
 }
 
-/** Everyone in the workspace reads its tasks (a stakeholder to follow goals and their own proposals); a local task only its maker. */
+/** Everyone in the workspace reads its tasks (a stakeholder to follow goals and their own proposals); a local task too — unlisted: it shows in no list but the maker's, yet the link opens it read-only for anyone here. */
 export function canReadTask(viewer: Viewer, task: TaskScope): boolean {
-  return inOrg(viewer, task) && (!isLocal(task) || task.createdBy === viewer.userId);
+  return inOrg(viewer, task);
 }
 
 /** Anyone in the workspace may add a task; a stakeholder's is always a proposal (lib/approvals/policy.ts). */
