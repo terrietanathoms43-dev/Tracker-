@@ -731,6 +731,28 @@ export const taskActivity = pgTable(
 );
 
 /**
+ * When each person last opened each task (2026-12-14, the owner's ticket): the lists' "Recently viewed" grouping and
+ * the ⌘K palette's Recent list, the same on every device. One row per person and task, kept to their newest
+ * `TASK_VIEWS_KEPT` per workspace (lib/dal/task-views.ts).
+ */
+export const taskViews = pgTable(
+  "task_views",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    taskId: text("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    orgId: text("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    viewedAt: timestamp("viewed_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.taskId] }), index("task_views_recent_idx").on(t.userId, t.orgId, t.viewedAt)],
+);
+
+/**
  * A due-date change someone asked for (2026-11-24 log): every change to an existing task's due date carries a reason
  * and takes effect only when an admin approves it (an admin's own change is approved as it is made). `kind` is what
  * the change does (lib/tasks/due-change.ts: scheduled, deferred, brought forward, removed, changed); `from_date` is
