@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_STATUSES, type StatusCatalogs } from "@/lib/statuses";
-import { clusterGroups, describeGroupCount, groupRows, groupRuns, matchingGroupStatus } from "./groups";
+import { previewGroupChange } from "./group-preview";
+import { clusterGroups, describeGroupCount, groupRows, groupRuns, matchingGroupStatus, toggleGroupSelection } from "./groups";
 import { describeSubTasks, nestSubTasks } from "./sub-tasks";
 import type { TaskGroupRef, TaskListItem } from "./types";
 
@@ -61,13 +62,78 @@ describe("nestSubTasks", () => {
 // Groups (2026-11-11 log) are the other way rows are rearranged: equals pulled together inside one border, with
 // their sub-tasks. Kept here, beside the nesting they are built on (lib/tasks/groups.ts).
 describe("groupRows", () => {
-  const group = (id: string, size = 2): TaskGroupRef => ({ id, name: null, size, listStatus: null });
+  const group = (id: string, size = 2): TaskGroupRef => ({ id, name: null, size, listStatus: null, catalogProjectId: null, canManage: true });
   const grouped = (id: string, g: TaskGroupRef, parent: string | null = null): TaskListItem => ({ ...item(id, parent), group: g });
   /** The drawn order as text: `[a b]` is one group's border, `>` marks a nested sub-task. */
   const drawn = (items: TaskListItem[], nest = true) =>
     groupRows(items, nest)
       .map((entry) => (entry.type === "row" ? `${entry.row.nested ? ">" : ""}${entry.row.task.id}` : `[${entry.rows.map((row) => `${row.nested ? ">" : ""}${row.task.id}`).join(" ")}]`))
       .join(" ");
+
+  it("previews the whole group under its new status without changing task status or the rollback snapshot", () => {
+    const g = group("g");
+    const items = [grouped("a", g), item("child", "a"), { ...grouped("b", g), contextOnly: true }];
+    const before = [{ key: "status:open:not started", label: "Not started", items, shown: 1, total: 1, taskCount: 2, offset: 0, hasMore: false }];
+    const after = previewGroupChange(before, { kind: "status", group: g, value: { status: "blocked", projectId: null }, section: { key: "status:open:blocked", label: "Blocked" } });
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({ label: "Blocked", taskCount: 2, total: 1 });
+    expect(after[0].items.map((t) => t.status)).toEqual(["not_started", "not_started", "not_started"]);
+    expect(after[0].items[0].group?.listStatus?.status).toBe("blocked");
+    expect(before[0].items[0].group?.listStatus).toBeNull();
+  });
+
+  it("removes only selected memberships, keeping children nested and singleton groups intact", () => {
+    const g = group("g");
+    const h = group("h", 1);
+    const items = [grouped("a", g), item("child", "a"), grouped("b", g), grouped("c", h), item("d")];
+    const page = { key: "normal", label: "Normal", items, shown: 3, total: 3, taskCount: 5, offset: 0, hasMore: false };
+    const [after] = previewGroupChange([page], { kind: "remove", members: [
+      { taskId: "a", groupId: "g" }, { taskId: "b", groupId: "stale" }, { taskId: "c", groupId: "h" },
+    ] });
+    expect(drawn(after.items)).toBe("a >child [b] c d");
+    expect(after.items[2].group?.size).toBe(1);
+    expect(after).toMatchObject({ total: 4, shown: 4, taskCount: 5 });
+    expect(drawn(items)).toBe("[a >child b] [c] d");
+  });
+
+  it("previews individual moves and whole merges including children, leaving the original groups intact for rollback", () => {
+    const g = group("g", 1);
+    const h = group("h");
+    const items = [grouped("a", g), grouped("b", h), item("child", "b"), grouped("c", h), item("d")];
+    const before = [{ key: "normal", label: "Normal", items, shown: 3, total: 3, taskCount: 5, offset: 0, hasMore: false }];
+    const partial = previewGroupChange(before, { kind: "add", group: g, sources: [], taskIds: ["b", "d"] });
+    expect(drawn(partial[0].items)).toBe("[a b >child d] [c]");
+    expect(partial[0].total).toBe(2);
+    const merged = previewGroupChange(before, { kind: "add", group: g, sources: [h], taskIds: ["d"] });
+    expect(drawn(merged[0].items)).toBe("[a b >child c d]");
+    expect(merged[0].items[0].group?.size).toBe(4);
+    expect(drawn(before[0].items)).toBe("[a] [b >child c] d");
+  });
+
+  it("keeps singleton groups selectable, including partial views in the unified list", () => {
+    expect(drawn([grouped("a", group("solo", 1))])).toBe("[a]");
+    expect(groupRows([grouped("a", group("partial"))], true, true)[0]).toMatchObject({ type: "group", shown: 1 });
+  });
+
+  it("keeps the first checked destination until it is cleared, without promoting a source", () => {
+    const [a, b, c] = [group("a"), group("b"), group("c")];
+    const selected = [a, b, c].reduce(toggleGroupSelection, [] as TaskGroupRef[]);
+    expect(selected).toEqual([a, b, c]);
+    expect(toggleGroupSelection(selected, b)).toEqual([a, c]);
+    expect(toggleGroupSelection(selected, a)).toEqual([]);
+  });
+
+  it("syncs only when the members agree across their own status catalogs", () => {
+    const catalogs: StatusCatalogs = { default: DEFAULT_STATUSES, byProject: {
+      other: DEFAULT_STATUSES.map((def) => def.key === "not_started" ? { ...def, kind: "in_progress" } : def),
+    } };
+    const a = { status: "not_started", projectId: null };
+    expect(matchingGroupStatus(catalogs, [])).toBeNull();
+    expect(matchingGroupStatus(catalogs, [a])).toEqual(a);
+    expect(matchingGroupStatus(catalogs, [a, { ...a, projectId: "same" }])).toEqual(a);
+    expect(matchingGroupStatus(catalogs, [a, { ...a, projectId: "other" }])).toBeNull();
+    expect(matchingGroupStatus(catalogs, [a, { ...a, status: "completed" }])).toBeNull();
+  });
 
   it("leaves a list without groups in its own order", () => {
     expect(drawn([item("a"), item("b"), item("c")])).toBe("a b c");
