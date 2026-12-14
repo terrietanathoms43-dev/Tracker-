@@ -4,7 +4,7 @@ import "server-only";
 import { and, asc, desc, eq, gte, ilike, inArray, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db, type Tx } from "@/db";
-import { goals, projects, taskActivity, taskAssignees, taskLinks, tasks, taskUpdates, users } from "@/db/schema";
+import { goals, projects, taskActivity, taskAssignees, taskLinks, tasks, taskUpdates, taskViews, users } from "@/db/schema";
 import { DUE_SOON_DAYS, RECENTLY_FINISHED_DAYS, type ProposalStatus, type TaskActivityKind, type TaskPriority } from "@/lib/constants";
 import { assignmentOf } from "@/lib/dal/assignments";
 import { listWorkers } from "@/lib/dal/orgs";
@@ -345,6 +345,8 @@ function sortKeys(sort: TaskSort, table: "tasks" | "cur", today: string): SQL[] 
     case "priority":
       return [priority, due, updated];
     case "updated":
+    // The keyset list keeps no view history; the grouped lists sort "Recently viewed" themselves (lib/dal/task-list.ts).
+    case "viewed":
       return [updated];
     case "created":
       return [created];
@@ -538,6 +540,19 @@ export async function recentTasks(viewer: Viewer, limit = 6): Promise<TaskListIt
   const rows = await selectList()
     .where(and(visibility(viewer), paletteScope(viewer)))
     .orderBy(desc(tasks.updatedAt))
+    .limit(limit);
+  return rows.map((row) => toListItem(row, viewer));
+}
+
+/**
+ * The ⌘K palette's Recent list (2026-12-14): the tasks the viewer opened last, newest first, kept on the server so
+ * it is the same on every device. Only tasks they may still read.
+ */
+export async function viewedTasks(viewer: Viewer, limit = 8): Promise<TaskListItem[]> {
+  const rows = await selectList()
+    .innerJoin(taskViews, and(eq(taskViews.taskId, tasks.id), eq(taskViews.userId, viewer.userId)))
+    .where(and(visibility(viewer), paletteScope(viewer)))
+    .orderBy(desc(taskViews.viewedAt))
     .limit(limit);
   return rows.map((row) => toListItem(row, viewer));
 }

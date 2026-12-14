@@ -3,7 +3,6 @@ import { SearchX, SquareCheckBig } from "lucide-react";
 import Link from "next/link";
 import { EmptyState } from "@/components/empty-state";
 import { ApprovalStaging } from "@/components/tasks/approval-staging";
-import { LastFilters } from "@/components/tasks/last-filters";
 import { LocalTasksSection } from "@/components/tasks/local-section";
 import { QuickAddTask } from "@/components/tasks/quick-add-task";
 import { TaskListContent } from "./task-list-content";
@@ -31,10 +30,9 @@ import { dayKey } from "@/lib/time";
 export async function TasksView({ viewer, filters, view, tabsConfig, scope }: { viewer: Viewer; filters: TaskFilters; view: TaskView; tabsConfig: HomeTabConfig; scope: ScopedProject | null }) {
   const today = dayKey(new Date(), viewer.timezone);
   // The sort always travels in the list's own links (tabs, pages), Smart order included, so they keep this order
-  // whatever the person's saved sort is (2026-12-06). "Back to your last view" remembers the filters alone.
+  // whatever the person's saved sort is (2026-12-06). ("Back to your last view" went on 2026-12-14, Erinski's ask.)
   const query = filtersToParams(filters);
   query.set("sort", filters.sort);
-  const filtersOnly = filtersToParams({ ...filters, sort: "status" }).toString();
   const listQuery: TaskListQuery = { source: "list", orgId: viewer.orgId, project: filters.project, goal: "", filters: Object.fromEntries(query), sort: filters.sort, today };
   const [options, page, columns, local, staging, pending] = await Promise.all([
     taskFormOptions(viewer),
@@ -58,7 +56,6 @@ export async function TasksView({ viewer, filters, view, tabsConfig, scope }: { 
         {scope ? <p className="-mt-1 mb-3 text-sm text-muted-foreground">In {scope.name}</p> : null}
         <QuickAddTask today={today} defaults={scope && scope.status === "active" ? { projectId: scope.id } : {}} />
         <TaskToolbar filters={filters} view={view} people={options.people} goals={options.goals} today={today} statuses={filters.project === "" ? viewer.statuses : catalogOf(viewer.catalogs, filters.project)} />
-        <LastFilters current={filtersOnly} view={view} />
         {staging.length + pending.length > 0 ? (
           <div className="mb-5">
             <ApprovalStaging tasks={staging} proposals={pending} hideWhenEmpty />

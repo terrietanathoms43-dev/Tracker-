@@ -25,6 +25,12 @@ export type TaskState = {
   parentTaskId: string | null;
   /** Required task-specific policy checks, completed by the assignee before approval. */
   policyChecklist?: TaskPolicyItem[];
+  /**
+   * A goal's "Everything completed" task (2026-12-14, the owner's ticket): its work is the goal's other tasks, so it
+   * is never "started" and carries no policy checks. It completes straight from Not started, by hand or with its
+   * goal; what holds it is the goal's open work (lib/dal/goal-achievement.ts) and its own open comments.
+   */
+  goalCloser?: boolean;
 };
 
 export type TransitionInput = {
@@ -131,15 +137,16 @@ export function planTransition(task: TaskState, to: string, input: TransitionInp
   const fromStatus = statusOf(statuses, from);
   if (via !== "status" && fromStatus?.kind !== "awaiting_approval") return { ok: false, error: "This task isn't waiting for approval." };
   if (from === to && toStatus.kind !== "awaiting_approval") return { ok: true, patch: {}, activities: [] };
-  if (toStatus.kind === "awaiting_approval") {
+  const closer = task.goalCloser === true;
+  if (toStatus.kind === "awaiting_approval" && !closer) {
     if (task.startedAt === null) return { ok: false, error: "Move this task to In progress before sending it for approval." };
     const remaining = incompletePolicyCount(task.policyChecklist ?? []);
     if (remaining > 0) return { ok: false, error: incompletePoliciesMessage(remaining) };
   }
-  if (toStatus.kind === "completed" && task.startedAt === null) {
+  if (toStatus.kind === "completed" && task.startedAt === null && !closer) {
     return { ok: false, error: "Move this task to In progress before completing it." };
   }
-  if (toStatus.kind === "completed") {
+  if (toStatus.kind === "completed" && !closer) {
     if (task.policyChecklist?.some((item) => Boolean(item.policyId)) && via !== "approve") return { ok: false, error: "Submit this policy-governed task for independent approval first." };
     const remaining = incompletePolicyCount(task.policyChecklist ?? []);
     if (remaining > 0) return { ok: false, error: incompletePoliciesMessage(remaining) };
