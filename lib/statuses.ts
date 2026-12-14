@@ -329,6 +329,13 @@ export const reopenTarget = (catalog: StatusCatalog): string => activeStatuses(c
 /** Where Send back, Mark unblocked and the update form's default return a task to work: the in-progress-kind status while it's pickable, else the first open one (Not started can't be archived, so this always resolves). */
 export const backToWorkTarget = (catalog: StatusCatalog): string => activeStatuses(catalog).find((status) => status.kind === "in_progress")?.key ?? reopenTarget(catalog);
 
+/** Where a comment moves a task: untouched work (any open-kind status) and closed work go to the in-progress bearer — a comment on it is work starting (2026-12-14). In progress, blocked and awaiting-approval tasks keep their state; null means the comment changes nothing. */
+export const commentStartTarget = (catalog: StatusCatalog, statusKey: string): string | null => {
+  const def = statusOf(catalog, statusKey);
+  if (def === undefined) return null;
+  return def.kind === "open" || def.closed ? backToWorkTarget(catalog) : null;
+};
+
 /**
  * Closing someone else's work is an edit right: Rejected, Cancelled and every custom closed status ask for
  * it; Deferred and Merged stay progress rights. The distinction lives on keys because all of them share the

@@ -1027,6 +1027,7 @@ export async function getTask(viewer: Viewer, id: string): Promise<{ detail: Tas
       task: tasks,
       projectName: projects.name,
       projectCodeRedMode: projects.codeRedMode,
+      requireStarted: projects.requireStarted,
       goalTitle: goals.title,
       assignees: assigneesJson,
       approvals: approvalsJson,
@@ -1064,6 +1065,7 @@ export async function getTask(viewer: Viewer, id: string): Promise<{ detail: Tas
     project: t.projectId && row.projectName ? { id: t.projectId, name: row.projectName } : null,
     codeRed: t.codeRed,
     projectCodeRedMode: row.projectCodeRedMode,
+    requireStarted: row.requireStarted,
     goal: t.goalId && row.goalTitle ? { id: t.goalId, title: row.goalTitle } : null,
     parent: t.parentTaskId && row.parentTitle !== null ? { id: t.parentTaskId, title: row.parentTitle } : null,
     subTasks: row.subTasks,
@@ -1115,6 +1117,7 @@ export async function getTaskBasics(viewer: Viewer, id: string) {
       dueDate: tasks.dueDate,
       codeRed: tasks.codeRed,
       projectCodeRedMode: projects.codeRedMode,
+      requireStarted: projects.requireStarted,
       projectId: tasks.projectId,
       parentTaskId: tasks.parentTaskId,
       parentTitle: parentTitleSql,
@@ -1163,13 +1166,13 @@ export async function listLinks(viewer: Viewer, taskId: string): Promise<Evidenc
  */
 export async function lockTask(tx: Tx, orgId: string, id: string) {
   const [row] = await tx
-    .select({ task: tasks, projectCodeRedMode: projects.codeRedMode, openComments: openCommentsSql, commentsWaitingOnTasks: commentsWaitingSql, goalTitle: goalTitleSql })
+    .select({ task: tasks, projectCodeRedMode: projects.codeRedMode, requireStarted: projects.requireStarted, openComments: openCommentsSql, commentsWaitingOnTasks: commentsWaitingSql, goalTitle: goalTitleSql })
     .from(tasks)
     .leftJoin(projects, eq(projects.id, tasks.projectId))
     .where(and(eq(tasks.id, id), eq(tasks.orgId, orgId)))
     .for("update", { of: tasks });
   if (!row) return null;
-  const t = { ...row.task, projectCodeRedMode: row.projectCodeRedMode, goalCloser: isCloser(row.task), openComments: row.openComments, commentsWaitingOnTasks: row.commentsWaitingOnTasks, goalTitle: row.goalTitle };
+  const t = { ...row.task, projectCodeRedMode: row.projectCodeRedMode, requireStarted: row.requireStarted, goalCloser: isCloser(row.task), openComments: row.openComments, commentsWaitingOnTasks: row.commentsWaitingOnTasks, goalTitle: row.goalTitle };
   const assignment = await assignmentOf(tx, t.id);
   return { task: t, assignment, scope: scopeOf(t, assignment) };
 }
