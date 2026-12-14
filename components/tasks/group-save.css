@@ -1,0 +1,37 @@
+/* Preserve the group's existing border width during saves. */
+[data-group-save="pending"] {
+  border-color: var(--color-amber-500);
+  box-shadow: 0 0 0 1px var(--color-amber-400);
+}
+[data-group-save="saved"] { --group-flash: var(--status-green-dot); }
+[data-group-save="failed"], [data-group-refused] { --group-flash: var(--status-red-dot); }
+[data-group-save="saved"], [data-group-save="failed"], [data-group-refused] {
+  animation: group-save 800ms ease-out;
+}
+/* Task rows sit in a clipped list, so keep their feedback inside the row. */
+[data-task-row][data-group-save] {
+  outline: 2px solid var(--group-flash, var(--color-amber-500));
+  outline-offset: -2px;
+}
+[data-task-row][data-group-save="saved"], [data-task-row][data-group-save="failed"] {
+  animation-name: row-save;
+}
+@keyframes row-save {
+  0% { outline-width: 1px; }
+  32% { outline-width: 3px; }
+  100% { outline-color: transparent; }
+}
+@keyframes group-save {
+  0%, 32% { border-color: var(--group-flash); }
+  0% { box-shadow: 0 0 0 1px var(--group-flash); }
+  32% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--group-flash) 32%, transparent); }
+  100% { box-shadow: 0 0 0 5px transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-task-row][data-group-save="saved"], [data-task-row][data-group-save="failed"],
+  [data-group-save="saved"], [data-group-save="failed"], [data-group-refused] {
+    animation: none;
+    border-color: var(--group-flash);
+    outline: 1px solid var(--group-flash);
+  }
+}
