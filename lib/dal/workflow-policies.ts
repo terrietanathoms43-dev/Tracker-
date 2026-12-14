@@ -1,4 +1,5 @@
 import "server-only";
+import { reconcileGroup } from "./task-groups";
 import {and, asc, eq, isNull, sql} from "drizzle-orm";
 import { db, type Db, type Tx } from "@/db";
 import { goals, tasks, workflowPolicies, workflowPolicyAttachments } from "@/db/schema";
@@ -98,7 +99,7 @@ export async function materializeScopePolicies(tx: Tx, viewer: Viewer, scope: { 
   const placement = scope.kind === "project" ? eq(tasks.projectId, scope.id) : scope.kind === "goal"
     ? sql`${tasks.goalId} in (select g.id from goals g where g.org_id = ${viewer.orgId} and (g.id = ${scope.id} or g.parent_goal_id = ${scope.id}))`
     : undefined;
-  const rows = await tx.select({ id: tasks.id, status: tasks.status, projectId: tasks.projectId, policyChecklist: tasks.policyChecklist }).from(tasks)
+  const rows = await tx.select({ id: tasks.id, groupId: tasks.groupId, status: tasks.status, projectId: tasks.projectId, policyChecklist: tasks.policyChecklist }).from(tasks)
     .where(and(eq(tasks.orgId, viewer.orgId), isNull(tasks.workflowPolicyId), taskOpenSql(), placement))
     .orderBy(asc(tasks.id)).for("update");
   for (const row of rows) {
@@ -108,6 +109,7 @@ export async function materializeScopePolicies(tx: Tx, viewer: Viewer, scope: { 
     if (!after || after.checklist.length <= row.policyChecklist.length) continue;
     const status = backToWorkTarget(catalogOf(viewer.catalogs, row.projectId));
     await tx.update(tasks).set({ status, approverId: null, updatedAt: now }).where(eq(tasks.id, row.id));
+    await reconcileGroup(tx, viewer, row.groupId, now);
     await recordActivity(tx, { orgId: viewer.orgId, taskId: row.id, actorId: viewer.userId }, [{ kind: "sent_back", before: { status: row.status }, after: { status }, note: "A newly attached mandatory policy must be checked and signed before review." }], now);
   }
 }

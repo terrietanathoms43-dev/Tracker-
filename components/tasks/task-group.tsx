@@ -1,10 +1,18 @@
 "use client";
 
 import { cn } from "cn";
-import { ChevronDown, Group, ListChecks, MoreHorizontal, Pencil, Ungroup } from "lucide-react";
+import { ChevronDown, Group, MoreHorizontal, Pencil, Ungroup } from "lucide-react";
 import Link from "next/link";
-import { useState, useTransition, type MouseEventHandler, type ReactNode } from "react";
-import { dissolveGroup, groupTasks, renameGroup, syncGroupStatus } from "@/actions/task-groups";
+import { useEffect, useState, useTransition, type MouseEventHandler, type ReactNode } from "react";
+import { dissolveGroup, groupTasks, renameGroup, setGroupStatus } from "@/actions/task-groups";
+import { StatusBadge } from "@/components/status-badge";
+import { useStatusCatalogs } from "@/components/status-catalog";
+import { Checkbox } from "@/components/ui/checkbox";
+import { catalogOf, statusOf } from "@/lib/statuses";
+import { statusSectionKey } from "@/lib/tasks/list-status";
+import { useGroupPhase, useGroupSave } from "./group-save";
+import { useTaskSelection } from "./selection";
+import { StatusMenuItems } from "./status-menu";
 import { Field } from "@/components/field";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -99,10 +107,9 @@ function UngroupAllDialog({ group, onClose }: { group: TaskGroupRef; onClose: ()
   );
 }
 
-/** The group's actions, behind a "⋯" on its border. */
-export function GroupMenu({ group, className, listStatusAction = false }: { group: TaskGroupRef; className?: string; listStatusAction?: boolean }) {
+/** Rename and Ungroup all, behind a "⋯" on the group's border. */
+export function GroupMenu({ group, className }: { group: TaskGroupRef; className?: string }) {
   const [dialog, setDialog] = useState<"rename" | "dissolve" | null>(null);
-  const [pending, startTransition] = useTransition();
   return (
     <>
       <DropdownMenu>
@@ -113,17 +120,7 @@ export function GroupMenu({ group, className, listStatusAction = false }: { grou
         >
           <MoreHorizontal className="size-4" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className={listStatusAction ? "w-60" : "w-48"}>
-          {listStatusAction ? (
-            <DropdownMenuItem
-              disabled={pending}
-              onSelect={() => startTransition(async () => void toastResult(await syncGroupStatus({ groupId: group.id })))}
-              data-group-sync-status
-            >
-              <ListChecks />
-              Match status to tasks
-            </DropdownMenuItem>
-          ) : null}
+        <DropdownMenuContent align="end" className="w-48">
           <DropdownMenuItem onSelect={() => setDialog("rename")} data-group-rename>
             <Pencil />
             Rename group…
@@ -140,20 +137,72 @@ export function GroupMenu({ group, className, listStatusAction = false }: { grou
   );
 }
 
+/** Choosing a list position never runs a task transition. */
+export function GroupStatus({ group, readOnly = false }: { group: TaskGroupRef; readOnly?: boolean }) {
+  const catalogs = useStatusCatalogs();
+  const state = useGroupSave();
+  const change = state?.change;
+  const saved = change?.kind === "status" && change.group.id === group.id ? change.value : group.listStatus;
+  const def = saved && statusOf(catalogOf(catalogs, saved.projectId), saved.status);
+  const editable = !readOnly && group.canManage && state;
+  const badge = def ? <StatusBadge status={def} /> : (
+    <span className="inline-flex h-6 items-center rounded-md border border-dashed border-muted-foreground/45 px-2 text-xs text-muted-foreground">
+      {saved ? "Unavailable status" : editable ? "Set status" : "No group status"}
+    </span>
+  );
+  if (!editable) return badge;
+  const current = saved?.projectId === group.catalogProjectId ? saved.status : "";
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        disabled={!!change}
+        aria-label={`Change group status for ${groupLabel(group)}, ${def?.label ?? "no status"}`}
+        title="Move this group without changing its tasks’ statuses"
+        data-group-status={group.id}
+        className="inline-flex items-center gap-1 rounded-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+      >
+        {badge}
+        <ChevronDown aria-hidden className="size-3.5 text-muted-foreground" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <StatusMenuItems projectId={group.catalogProjectId} current={current} onPick={(next) => {
+          if (next.key === current) return;
+          const value = { status: next.key, projectId: group.catalogProjectId };
+          state.save({ kind: "status", group, value, section: { key: statusSectionKey(next), label: next.label } },
+            () => setGroupStatus({ groupId: group.id, ...value }));
+        }} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 /**
  * The strip along the top of a group's border: the mark, the name, how many are here, and the menu. With `fold`, a
  * chevron before the menu folds the group's rows away and back (a view choice only, so read-only lists get it too).
  */
-export function GroupHeading({ group, shown, readOnly = false, fold, className, listStatusAction }: { group: TaskGroupRef; shown: number; readOnly?: boolean; fold?: { folded: boolean; toggle: () => void }; className?: string; listStatusAction?: boolean }) {
+export function GroupHeading({ group, shown, readOnly = false, fold, className }: { group: TaskGroupRef; shown: number; readOnly?: boolean; fold?: { folded: boolean; toggle: () => void }; className?: string }) {
+  const selection = useTaskSelection();
+  const unregister = readOnly ? undefined : selection?.unregisterGroup;
+  useEffect(() => () => unregister?.(group.id), [unregister, group.id]);
+  const destination = selection?.groups[0];
+  const checked = selection?.groups.some((entry) => entry.id === group.id);
   return (
-    <div className={cn("flex items-center gap-2 border-b border-primary/20 bg-primary/[0.07] px-3 py-1 text-[13px] sm:px-4", className)} data-group-heading>
-      <Group className="size-3.5 shrink-0 text-primary" aria-hidden />
-      <span className="min-w-0 truncate font-medium text-foreground" data-group-name>
-        {groupLabel(group)}
-      </span>
-      <span className="shrink-0 text-muted-foreground tabular-nums" data-group-count>
-        {describeGroupCount(shown, group.size)}
-      </span>
+    <div className={cn("flex flex-wrap items-center gap-2 border-b border-primary/20 bg-primary/[0.07] px-3 py-1.5 text-[13px] sm:px-4", checked && "bg-primary/15", className)} data-group-heading data-group-header={group.id}>
+      <div className="flex min-w-0 flex-1 basis-full items-center gap-2 sm:basis-40">
+        {selection && !readOnly && (group.canManage || destination) ? (
+          <Checkbox aria-label={`Select group ${groupLabel(group)}`} data-select-group={group.id}
+            checked={checked} onCheckedChange={() => selection.toggleGroup(group)} />
+        ) : null}
+        <Group className="size-3.5 shrink-0 text-primary" aria-hidden />
+        <span className="min-w-0 truncate font-medium text-foreground" data-group-name title={groupLabel(group)}>
+          {groupLabel(group)}
+        </span>
+        <span className="shrink-0 text-muted-foreground tabular-nums" data-group-count>
+          {describeGroupCount(shown, group.size)}
+        </span>
+      </div>
+      {destination?.id === group.id ? <span className="text-xs font-medium text-primary">Destination</span> : null}
+      <GroupStatus group={group} readOnly={readOnly} />
       {fold ? (
         <button
           type="button"
@@ -161,13 +210,13 @@ export function GroupHeading({ group, shown, readOnly = false, fold, className, 
           aria-label={`${fold.folded ? "Show" : "Hide"} the tasks of the group ${groupLabel(group)}`}
           title={fold.folded ? "Show the group's tasks" : "Hide the group's tasks"}
           onClick={fold.toggle}
-          className={cn("ml-auto grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring", readOnly && "-mr-1")}
+          className={cn("ml-auto grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:ml-0", readOnly && "-mr-1")}
           data-group-fold
         >
           <ChevronDown className={cn("size-4 transition-transform duration-200", fold.folded && "-rotate-90")} aria-hidden />
         </button>
       ) : null}
-      {readOnly ? null : <GroupMenu group={group} listStatusAction={listStatusAction} className={cn("-mr-1", !fold && "ml-auto")} />}
+      {readOnly || !group.canManage ? null : <GroupMenu group={group} className="-mr-1" />}
     </div>
   );
 }
@@ -176,12 +225,13 @@ export function GroupHeading({ group, shown, readOnly = false, fold, className, 
  * A group's rows inside one border, as one item of a list of rows: put `TaskRow`s inside. The border is the point:
  * these tasks are on the same level and belong together.
  */
-export function TaskGroupBlock({ group, shown, readOnly = false, fold, children, listStatusAction }: { group: TaskGroupRef; shown: number; readOnly?: boolean; fold?: { folded: boolean; toggle: () => void }; children: ReactNode; listStatusAction?: boolean }) {
+export function TaskGroupBlock({ group, shown, readOnly = false, fold, children }: { group: TaskGroupRef; shown: number; readOnly?: boolean; fold?: { folded: boolean; toggle: () => void }; children: ReactNode }) {
+  const phase = useGroupPhase(group.id);
   const folded = fold?.folded ?? false;
   return (
     <li className="p-1.5 sm:p-2" data-task-group={group.id} data-group-shown={shown}>
-      <section aria-label={`Group: ${groupLabel(group)}, ${describeGroupCount(shown, group.size)}`} className="overflow-hidden rounded-lg border-2 border-primary/35 bg-primary/[0.025]">
-        <GroupHeading group={group} shown={shown} readOnly={readOnly} fold={fold} listStatusAction={listStatusAction} className={cn("transition-[border-color] duration-300", folded && "border-b-transparent")} />
+      <section data-group-save={phase} aria-busy={phase === 'pending'} aria-label={`Group: ${groupLabel(group)}, ${describeGroupCount(shown, group.size)}`} className="overflow-hidden rounded-lg border-2 border-primary/35 bg-primary/[0.025]">
+        <GroupHeading group={group} shown={shown} readOnly={readOnly} fold={fold} className={cn("transition-[border-color] duration-300", folded && "border-b-transparent")} />
         {/* Folding glides: the rows' height goes to nothing (a 0fr grid row) and they fade, opening a little slower than
             folding (450ms against 300ms); inert while folded. */}
         <div className={cn("grid transition-[grid-template-rows,opacity] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none", folded ? "grid-rows-[0fr] opacity-0 duration-300" : "grid-rows-[1fr] duration-[450ms]")} inert={folded || undefined}>
@@ -202,7 +252,7 @@ export function GroupChip({ taskId, group, onClick, className }: { taskId: strin
       href={`/tasks/${taskId}#group`}
       prefetch={false}
       onClick={onClick}
-      title={`Grouped with ${group.size - 1} other ${group.size - 1 === 1 ? "task" : "tasks"}`}
+      title={group.size === 1 ? groupLabel(group) : `Grouped with ${group.size - 1} other ${group.size - 1 === 1 ? "task" : "tasks"}`}
       className={cn("inline-flex h-5 min-w-0 max-w-[40%] shrink items-center gap-1 rounded-md border border-primary/35 bg-primary/[0.05] px-1.5 text-[11px] font-medium text-muted-foreground hover:text-foreground", className)}
       data-group-chip={group.id}
     >
@@ -222,7 +272,7 @@ export function GroupField({ taskId, title, group, canGroup }: { taskId: string;
   if (group !== null) {
     return (
       <a href="#group" className="text-link underline-offset-4 hover:underline" data-group-field>
-        {groupLabel(group)} · {group.size} tasks
+        {groupLabel(group)} · {describeGroupCount(group.size, group.size)}
       </a>
     );
   }
@@ -241,8 +291,7 @@ export function GroupField({ taskId, title, group, canGroup }: { taskId: string;
 type BulkOutcome = { done: number; failed: { id: string; title: string; error: string }[] };
 
 /**
- * "Group together" on the selection bar: an optional name, then the ticked tasks become one group (or join the
- * group one of them is already in). `run` is the bar's own runner, so the outcome is told the way every bulk action is.
+ * "Group together" on the selection bar: an optional name, then the ticked tasks become one new group. `run` is the bar's own runner, so the outcome is told the way every bulk action is.
  */
 export function GroupTogetherDialog({ taskIds, pending, onClose, run }: { taskIds: string[]; pending: boolean; onClose: () => void; run: (action: () => Promise<ActionResult<BulkOutcome>>) => void }) {
   const [name, setName] = useState("");
@@ -254,7 +303,7 @@ export function GroupTogetherDialog({ taskIds, pending, onClose, run }: { taskId
         <DialogHeader>
           <DialogTitle>Group {count} tasks together</DialogTitle>
           <DialogDescription>
-            They stay separate tasks on the same level, and show side by side inside one border in every list. If one of them is already in a group, the others join it. A sub-task goes with its parent: group the parent instead.
+            The tasks will appear together and keep their own statuses. Sub-tasks follow their parent.
           </DialogDescription>
         </DialogHeader>
         <form

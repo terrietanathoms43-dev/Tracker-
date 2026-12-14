@@ -23,7 +23,7 @@ export type ListEntry =
  * The rows of a list in the order they are drawn: sub-tasks under their parents (`nest`; a list that keeps its rows
  * flat passes false), and each group's tasks pulled together to where the first of them stands.
  */
-export function groupRows(items: TaskListItem[], nest = true): ListEntry[] {
+export function groupRows(items: TaskListItem[], nest = true, showPartial = false): ListEntry[] {
   const rows: NestedRow[] = nest ? nestSubTasks(items) : items.map((task) => ({ task, nested: false }));
   // A unit is a task with the sub-tasks drawn under it: they move as one.
   const units: NestedRow[][] = [];
@@ -44,7 +44,7 @@ export function groupRows(items: TaskListItem[], nest = true): ListEntry[] {
   for (const unit of units) {
     const group = unit[0].task.group;
     const mates = group === null ? undefined : unitsOf.get(group.id);
-    if (group === null || mates === undefined || mates.length < 2) {
+    if (group === null || mates === undefined || (!showPartial && mates.length < 2 && group.size > 1)) {
       for (const row of unit) entries.push({ type: "row", row });
       continue;
     }
@@ -95,19 +95,23 @@ export function groupRuns<T extends { group: TaskGroupRef | null }>(items: T[]):
 /** "Login revamp", or "Group" for one without a name. */
 export const groupLabel = (group: Pick<TaskGroupRef, "name">): string => group.name?.trim() || "Group";
 
-/** A shared key must mean the same thing in each member's catalog. */
-export function matchingGroupStatus(catalogs: StatusCatalogs, members: GroupListStatus[]): GroupListStatus | null {
-  if (members.length < 2) return null;
-  const [first, ...rest] = members;
-  const definition = statusOf(catalogOf(catalogs, first.projectId), first.status);
-  if (!definition) return null;
-  return rest.every((member) => member.status === first.status && statusOf(catalogOf(catalogs, member.projectId), member.status)?.kind === definition.kind)
-    ? { status: first.status, projectId: first.projectId }
-    : null;
+/** Checking the first header names a destination. Removing it never promotes a source silently. */
+export function toggleGroupSelection(current: TaskGroupRef[], group: TaskGroupRef): TaskGroupRef[] {
+  if (current[0]?.id === group.id) return [];
+  if (current.some((entry) => entry.id === group.id)) return current.filter((entry) => entry.id !== group.id);
+  return [...current, group];
 }
 
-export function groupListStatusDef(catalogs: StatusCatalogs, status: GroupListStatus | null) {
-  return status === null ? undefined : statusOf(catalogOf(catalogs, status.projectId), status.status);
+/** A project's copy of a key may behave differently. Never infer agreement from a label alone. */
+export function matchingGroupStatus(catalogs: StatusCatalogs, members: GroupListStatus[]): GroupListStatus | null {
+  const first = members[0];
+  if (!first) return null;
+  const def = statusOf(catalogOf(catalogs, first.projectId), first.status);
+  if (!def || !members.every((member) => {
+    const other = statusOf(catalogOf(catalogs, member.projectId), member.status);
+    return member.status === first.status && other?.kind === def.kind && other.closed === def.closed;
+  })) return null;
+  return { status: first.status, projectId: first.projectId };
 }
 
 /** "3 tasks", or "2 of 5 tasks here" when the list holds only part of the group. */
