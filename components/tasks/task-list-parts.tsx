@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { createContext, use, useEffect, useId, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
+import { createContext, use, useCallback, useEffect, useId, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
 import { ChevronDown, ChevronsDownUp, ChevronsUpDown } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/native-select";
+import { GroupSaveProvider, useGroupSave } from "./group-save";
+import { previewGroupChange } from "@/lib/tasks/group-preview";
 import { groupRows } from "@/lib/tasks/groups";
 import { nestSubTasks } from "@/lib/tasks/sub-tasks";
 import { SORT_LABELS, type TaskSort } from "@/lib/tasks/filters";
@@ -19,7 +21,8 @@ import { TaskRow } from "./task-row";
 import { SelectionProvider } from "./selection";
 
 type Fold = { sequence: number; closed: boolean };
-type State = { data: GroupedTaskPage; today: string; readOnly: boolean; loadAction?: LoadListSection; links: Record<string, string>; instance: string; fold: Fold; setFold: (closed: boolean) => void };
+type Extra = { base: ListSectionPage; page: ListSectionPage };
+type State = { original: ListSectionPage[]; extras: Record<string, Extra>; setExtra: (extra: Extra) => void; data: GroupedTaskPage; today: string; readOnly: boolean; loadAction?: LoadListSection; links: Record<string, string>; instance: string; fold: Fold; setFold: (closed: boolean) => void };
 const Context = createContext<State | null>(null);
 const subscribePreferences = (notify: () => void) => {
   window.addEventListener("trackwise:list-preference", notify);
@@ -32,10 +35,25 @@ function readPreference(key: string): string {
 
 const useList = () => { const state = use(Context); if (!state) throw new Error("TaskList parts must be inside TaskList.Root"); return state; };
 
-export function Root({ data, today, readOnly = false, canDelete = false, selectable = true, loadAction, links = {}, instance, children }: {
+export function Root(props: Parameters<typeof ListRoot>[0]) {
+  return <GroupSaveProvider><ListRoot {...props} /></GroupSaveProvider>;
+}
+
+function ListRoot({ data, today, readOnly = false, canDelete = false, selectable = true, loadAction, links = {}, instance, children }: {
   data: GroupedTaskPage; today: string; readOnly?: boolean; canDelete?: boolean; selectable?: boolean;
   loadAction?: LoadListSection; links?: Record<string, string>; instance: string; children: ReactNode;
 }) {
+  const [extras, setExtras] = useState<Record<string, Extra>>({});
+  const setExtra = useCallback((extra: Extra) => setExtras((current) => ({ ...current, [extra.base.key]: extra })), []);
+  const change = useGroupSave()?.change;
+  const loaded = data.sections.map((section) => {
+    const extra = extras[section.key];
+    if (extra?.base !== section) return section;
+    const page = extra.page;
+    const items = [...new Map([...section.items, ...page.items].map((task) => [task.id, task])).values()];
+    return { ...page, offset: section.offset, items, shown: section.shown + page.shown };
+  });
+  const sections = change ? previewGroupChange(loaded, change) : loaded;
   const [fold, setFoldState] = useState({ sequence: 0, closed: false });
   function setFold(closed: boolean) {
     setFoldState((value) => ({ sequence: value.sequence + 1, closed }));
@@ -47,7 +65,7 @@ export function Root({ data, today, readOnly = false, canDelete = false, selecta
       window.dispatchEvent(new Event("trackwise:list-preference"));
     } catch { /* optional display preferences */ }
   }
-  return <Context value={{ data, today, readOnly, loadAction, links, instance, fold, setFold }}>
+  return <Context value={{ original: data.sections, extras, setExtra, data: { ...data, sections }, today, readOnly, loadAction, links, instance, fold, setFold }}>
     <SelectionProvider enabled={selectable && !readOnly} canDelete={canDelete}>{children}</SelectionProvider>
   </Context>;
 }
@@ -100,37 +118,36 @@ export function Group({ section }: { section: ListSectionPage }) {
   try { saved = JSON.parse(preference); } catch { /* old preference */ }
   const [manualFold, setManualFold] = useState<{ sequence: number; closed: boolean } | null>(null);
   const closed = manualFold?.sequence === list.fold.sequence ? manualFold.closed : list.fold.sequence ? list.fold.closed : Boolean(saved.closed);
-  const [extra, setExtra] = useState<{ base: ListSectionPage; page: ListSectionPage } | null>(null);
   const [pending, startTransition] = useTransition();
-  const currentExtra = extra?.base === section ? extra.page : null;
-  const items = currentExtra ? [...new Map([...section.items, ...currentExtra.items].map((task) => [task.id, task])).values()] : section.items;
-  const total = currentExtra?.total ?? section.total;
-  const shown = currentExtra ? section.shown + currentExtra.shown : section.shown;
-  const hasMore = currentExtra?.hasMore ?? section.hasMore;
+  const base = list.original.find((s) => s.key === section.key) ?? section;
+  const { setExtra } = list;
+  const currentExtra = list.extras[section.key]?.base === base;
+  const { items, total, shown, hasMore } = section;
+  const saving = Boolean(useGroupSave()?.change);
   // Only display preferences are stored. A refreshed page re-fetches an expanded batch.
   useEffect(() => {
-    if (!saved.more || !section.hasMore || !list.loadAction || currentExtra) return;
+    if (saving || !saved.more || !base.hasMore || !list.loadAction || currentExtra) return;
     let cancelled = false;
     startTransition(async () => {
       try {
-        const result = await list.loadAction!(section.key, section.offset + section.shown);
-        if (!cancelled && result.ok) setExtra({ base: section, page: result.data });
+        const result = await list.loadAction!(base.key, base.offset + base.shown);
+        if (!cancelled && result.ok) setExtra({ base, page: result.data });
       } catch { /* The explicit Load more control remains available to retry. */ }
     });
     return () => { cancelled = true; };
-  }, [saved.more, section, list.loadAction, currentExtra]);
+  }, [saved.more, base, list.loadAction, currentExtra, saving, setExtra]);
 
-  function remember(nextClosed: boolean, more = currentExtra !== null) {
+  function remember(nextClosed: boolean, more = currentExtra) {
     try { sessionStorage.setItem(storageKey, JSON.stringify({ closed: nextClosed, more })); window.dispatchEvent(new Event("trackwise:list-preference")); } catch { /* optional */ }
   }
-  return <Section title={section.label} total={currentExtra?.taskCount ?? section.taskCount} folded={closed} onToggle={() => { remember(!closed); setManualFold({ sequence: list.fold.sequence, closed: !closed }); }} footer={
+  return <Section title={section.label} total={section.taskCount} folded={closed} onToggle={() => { remember(!closed); setManualFold({ sequence: list.fold.sequence, closed: !closed }); }} footer={
     <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2 text-[13px] text-muted-foreground" aria-live="polite">
-      <span>Showing {Math.min(shown, total)} of {total}{section.taskCount !== section.total ? " top-level tasks · sub-tasks nested" : " tasks"}</span>
-      {hasMore && currentExtra === null && list.loadAction ? <Button variant="ghost" size="sm" disabled={pending} onClick={() => startTransition(async () => {
+      <span>Showing {Math.min(shown, total)} of {total}{items.some((item) => item.group) ? " list items · groups stay together" : section.taskCount !== section.total ? " top-level tasks · sub-tasks nested" : " tasks"}</span>
+      {hasMore && !currentExtra && list.loadAction ? <Button variant="ghost" size="sm" disabled={pending || saving} onClick={() => startTransition(async () => {
         try {
-          const result = await list.loadAction!(section.key, section.offset + section.shown);
+          const result = await list.loadAction!(base.key, base.offset + base.shown);
           if (!result.ok) return void toastResult(result);
-          setExtra({ base: section, page: result.data }); remember(closed, true);
+          setExtra({ base, page: result.data }); remember(closed, true);
         } catch { toast.error("Couldn't load more tasks. Please try again."); }
       })}>{pending ? "Loading…" : `Load ${Math.min(LIST_BATCH, total - shown)} more`}</Button> : hasMore && list.links[section.key] ? <Link href={list.links[section.key]} className="rounded-md px-2 py-1 font-medium text-link hover:underline">View all {total}</Link> : null}
     </div>
@@ -147,9 +164,15 @@ export function Rows({ page, today, showReason = true, readOnly = false, plain =
   page: TaskPage | { items: TaskListItem[]; nextCursor: null }; today: string; showReason?: boolean; readOnly?: boolean; plain?: boolean;
   fold?: Fold; query?: Record<string, string>; sections?: string; timeZone?: string;
 }) {
-  const entries = plain ? nestSubTasks(page.items).map((row) => ({ type: "row" as const, row })) : groupRows(page.items);
-  const [foldState, setFoldState] = useState<{ sequence: number; keys: string[] }>({ sequence: 0, keys: [] });
   const list = use(Context);
+  const change = useGroupSave()?.change;
+  // A numbered page displays a single section, so preview its membership in place.
+  const items = !list && change && change.kind !== "status" ? previewGroupChange([{
+    key: "page", label: "", offset: 0, items: page.items, shown: page.items.length,
+    total: page.items.length, taskCount: page.items.length, hasMore: false,
+  }], change)[0]?.items ?? page.items : page.items;
+  const entries = plain ? nestSubTasks(page.items).map((row) => ({ type: "row" as const, row })) : groupRows(items, true, true);
+  const [foldState, setFoldState] = useState<{ sequence: number; keys: string[] }>({ sequence: 0, keys: [] });
   const signal = fold ?? list?.fold;
   const all = entries.flatMap((entry) => entry.type === "row" ? [entry.row] : entry.rows);
   const parentKeys = [...new Set(all.flatMap(({ task, nested }) => nested && task.parent ? [task.parent.id] : []))];
