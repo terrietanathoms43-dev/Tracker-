@@ -7,6 +7,7 @@ import {
   archiveLocked,
   backToWorkTarget,
   closedLocked,
+  commentStartTarget,
   closedStatusNames,
   closedStatusKeys,
   menuStatuses,
@@ -137,6 +138,30 @@ describe("backToWorkTarget", () => {
   it("falls back to the first open status when In progress is archived", () => {
     const catalog = resolveStatuses([row("in_progress", { archivedAt: at })]);
     expect(backToWorkTarget(catalog)).toBe("not_started");
+  });
+});
+
+describe("commentStartTarget", () => {
+  it("starts untouched and closed work on the in-progress bearer", () => {
+    for (const key of ["not_started", "completed", "rejected", "cancelled", "merged"]) {
+      expect(commentStartTarget(DEFAULT_CATALOG, key)).toBe("in_progress");
+    }
+  });
+
+  it("moves a custom closed status too", () => {
+    const catalog = resolveStatuses([row("wont_do", { closed: true })]);
+    expect(commentStartTarget(catalog, "wont_do")).toBe("in_progress");
+  });
+
+  it("leaves in-flight work alone", () => {
+    for (const key of ["in_progress", "blocked", "awaiting_approval"]) {
+      expect(commentStartTarget(DEFAULT_CATALOG, key)).toBeNull();
+    }
+  });
+
+  it("lands on the first open status when In progress is archived", () => {
+    const catalog = resolveStatuses([row("in_progress", { archivedAt: at })]);
+    expect(commentStartTarget(catalog, "not_started")).toBe("not_started");
   });
 });
 

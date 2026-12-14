@@ -57,7 +57,7 @@ import { titleFromText } from "@/lib/tasks/title-from";
 import { closerDeleteMessage, closerLabel, closerRepeatMessage, closerStaysMessage } from "@/lib/tasks/closer";
 import { commentSubtaskBlockedReason, commentSubtaskParentId, commentWaitsMessage } from "@/lib/tasks/comment-tasks";
 import { parseFilters } from "@/lib/tasks/filters";
-import { catalogOf, isClosedFor, reopenTarget, requiresEditToEnter, statusDef, statusLabel, statusOf, statusToast, statusWord, type StatusCatalog, type TaskStatusDef } from "@/lib/statuses";
+import { catalogOf, commentStartTarget, isClosedFor, reopenTarget, requiresEditToEnter, statusDef, statusLabel, statusOf, statusToast, statusWord, type StatusCatalog, type TaskStatusDef } from "@/lib/statuses";
 import { asksReason, MERGE_NEEDS_PARENT, planTransition, reasonPrompt, SUMMARY_REQUIRED, type ActivityDraft, type TransitionInput, type TransitionVia } from "@/lib/tasks/transitions";
 import { createPolicyChecklist } from "@/lib/tasks/policy-checklist";
 import { HISTORY_FILTERS, type HistoryPage, type TaskFormOptions, type TaskListItem, type TaskPage, type UpdateContext } from "@/lib/tasks/types";
@@ -1021,6 +1021,27 @@ export async function addComment(input: z.input<typeof commentSchema>): Promise<
       const excerpt = [data.body.slice(0, 200), imagesNote(imageIds.length)].filter(Boolean).join(" ");
       await recordActivity(tx, { orgId: viewer.orgId, taskId: task.id, actorId: viewer.userId }, [{ kind: "commented", after: { excerpt } }], now);
       const out: Notice[] = [];
+      // A comment is work starting (2026-12-14): untouched or closed work moves to the in-progress bearer.
+      // Frozen work reads but doesn't move, and blocked stays blocked — a comment can't unblock it.
+      const catalog = catalogOf(viewer.catalogs, task.projectId);
+      const startTarget = commentStartTarget(catalog, task.status);
+      if (startTarget !== null && !codeRedFrozen(task, viewer)) {
+        const plan = planTransition(task, startTarget, {}, now, catalog);
+        if (plan.ok && plan.patch.status !== undefined) {
+          await tx.update(tasks).set(plan.patch).where(eq(tasks.id, task.id));
+          if (plan.patch.policyChecklist) {
+            await syncPolicyChildren(tx, viewer.orgId, task.id, plan.patch.policyChecklist, viewer.userId, now);
+            await materializePolicies(tx, viewer.orgId, task.id, viewer.userId, now);
+          }
+          await recordActivity(tx, { orgId: viewer.orgId, taskId: task.id, actorId: viewer.userId }, plan.activities, now);
+          // The same follow-on a hand-picked status would run: reopening can un-achieve a goal and open
+          // the comment this task was made from again.
+          const goal = await applyGoalRules(tx, viewer, task, startTarget, now);
+          const linked = await syncLinkedWork(tx, viewer, task, startTarget, now);
+          if (goal?.achieved) out.push(...goalAchievedNotice(viewer, goal.goal, goal.notify));
+          out.push(...linked.notices);
+        }
+      }
       if (mentions.length > 0) out.push({ orgId: viewer.orgId, actorId: viewer.userId, recipients: mentions, kind: "mentioned", title: `Mentioned you on ${noticeTask(task).title}`, body: excerpt, href: `${taskHref(task.id)}#comment-${comment.id}` });
       const recipients = [...new Set([...assignment, task.createdBy])].filter((userId) => userId !== viewer.userId && !mentions.includes(userId));
       out.push({ orgId: viewer.orgId, actorId: viewer.userId, recipients, kind: "commented", title: `New comment on ${noticeTask(task).title}`, body: excerpt, href: `${taskHref(task.id)}#comment-${comment.id}` });
