@@ -142,7 +142,7 @@ export const fromCommentJson = sql<FromCommentRow | null>`(
 
 /**
  * The comment a task came from, as the viewer may see it: the task it is on, its author and its words only when the
- * viewer may read that task (a local task is its maker's alone); "Reopen that task" only when that task is closed and
+ * viewer may read that task (a local task reads by link); "Reopen that task" only when that task is closed and
  * the viewer may put it back in progress.
  */
 function fromCommentFor(viewer: Viewer, row: FromCommentRow | null): TaskDetail["fromComment"] {
