@@ -1,4 +1,5 @@
 import "server-only";
+import { reconcileGroup } from "./task-groups";
 import { materializePolicies, syncPolicyChildren } from "@/lib/dal/workflow-policies";
 import {and, eq, ne} from "drizzle-orm";
 import type { Tx } from "@/db";
@@ -107,6 +108,7 @@ async function reopenCompleted(tx: Tx, viewer: Viewer, taskId: string, why: stri
   const recipients = [...new Set([...assignment, task.createdBy])];
   out.notices.push({ orgId: viewer.orgId, actorId: viewer.userId, recipients, kind: "reopened", title: `In progress again: ${title}`, body: why, href: `/tasks/${task.id}` });
   const above = await syncLinkedWork(tx, viewer, task, target, now, depth + 1);
+  await reconcileGroup(tx, viewer, task.groupId, now);
   out.notices.push(...above.notices);
   out.reopened.push(...above.reopened);
   out.goals.push(...above.goals);

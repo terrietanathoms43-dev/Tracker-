@@ -167,6 +167,31 @@ export async function setProjectCodeRed(input: z.input<typeof codeRedSchema>): P
   });
 }
 
+const requireStartedSchema = z.object({
+  projectId: id,
+  requireStarted: z.boolean(),
+});
+
+/**
+ * The project's opt-in rule (2026-12-11): on, a task must be In progress before it can be completed or sent for
+ * approval — the legacy behaviour everywhere once had. Off, either move is allowed straight from Not started.
+ * Toggled from the gear's Task rules; project-less tasks have no flag and follow the off default.
+ */
+export async function setProjectRequireStarted(input: z.input<typeof requireStartedSchema>): Promise<ActionResult> {
+  return runAction("projects.require_started", requireStartedSchema, input, async (data) => {
+    const viewer = await requireViewer();
+    await db.transaction(async (tx) => {
+      const project = await lockProject(tx, viewer.orgId, data.projectId);
+      if (project === null) throw new GuardError("not_found");
+      if (!canManagePlanning(viewer)) throw new GuardError("forbidden");
+      await tx.update(projects).set({ requireStarted: data.requireStarted, updatedAt: new Date() }).where(eq(projects.id, project.id));
+    });
+    log.info("projects.require_started", { orgId: viewer.orgId, projectId: data.projectId, requireStarted: data.requireStarted, by: viewer.userId });
+    refresh();
+    return ok(undefined, data.requireStarted ? "Tasks must be In progress before completing." : "Tasks can complete without being In progress first.");
+  });
+}
+
 // --- sign-off chain --------------------------------------------------------------------------------------------------
 
 const approvalsSchema = z.object({

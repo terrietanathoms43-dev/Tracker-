@@ -1,3 +1,4 @@
+import { populateGroupControls } from "@/lib/dal/task-groups";
 import { listWorkflowPolicies } from "@/lib/dal/workflow-policies";
 import "server-only";
 import { and, asc, desc, eq, gte, ilike, inArray, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
@@ -8,7 +9,7 @@ import { DUE_SOON_DAYS, RECENTLY_FINISHED_DAYS, type ProposalStatus, type TaskAc
 import { assignmentOf } from "@/lib/dal/assignments";
 import { listWorkers } from "@/lib/dal/orgs";
 import { pinnedProjectIds } from "@/lib/dal/projects";
-import { canDeleteTask, canManagePlanning, canReadTask, canUpdateProgress, isLeader, isStakeholder, type TaskScope, type Viewer } from "@/lib/permissions";
+import { canDeleteTask, canManagePlanning, canReadTask, canUpdateProgress, isLeader, isLive, isStakeholder, type TaskScope, type Viewer } from "@/lib/permissions";
 import { describeRecurrence, type Recurrence } from "@/lib/recurrence";
 import { catalogOf, isClosedFor, statusDef, statusDefFor, type StatusCatalogs } from "@/lib/statuses";
 import { taskClosedSql, taskCountsProgressSql, taskOpenSql } from "@/lib/dal/statuses";
@@ -142,7 +143,7 @@ export const fromCommentJson = sql<FromCommentRow | null>`(
 
 /**
  * The comment a task came from, as the viewer may see it: the task it is on, its author and its words only when the
- * viewer may read that task (a local task is its maker's alone); "Reopen that task" only when that task is closed and
+ * viewer may read that task (a local task reads by link); "Reopen that task" only when that task is closed and
  * the viewer may put it back in progress.
  */
 function fromCommentFor(viewer: Viewer, row: FromCommentRow | null): TaskDetail["fromComment"] {
@@ -161,10 +162,11 @@ function fromCommentFor(viewer: Viewer, row: FromCommentRow | null): TaskDetail[
 }
 
 /** The name of the group the task is in (2026-11-11 log): null when the group has none, or the task is in no group. */
-export const groupNameSql = sql<string | null>`(select tg.name from task_groups tg where tg.id = ${tasks}.group_id)`;
+export const groupNameSql = sql<string | null>`(select tg.name from task_groups tg where tg.id = ${tasks}.group_id and tg.org_id = ${tasks}.org_id)`;
+const groupStatusSql = sql<TaskGroupRef["listStatus"]>`(select tg.list_status from task_groups tg where tg.id = ${tasks}.group_id and tg.org_id = ${tasks}.org_id)`;
 
-/** How many live tasks are in the task's group, itself included; 0 for a task in no group. A group is drawn from two up. */
-export const groupSizeSql = sql<number>`(select count(*)::int from tasks m where m.group_id = ${tasks}.group_id and (m.proposal_status is null or m.proposal_status = 'approved'))`;
+/** How many live tasks are in the task's group, itself included; 0 for a task in no group. */
+export const groupSizeSql = sql<number>`(select count(*)::int from tasks m where m.group_id = ${tasks}.group_id and m.org_id = ${tasks}.org_id and (m.proposal_status is null or m.proposal_status = 'approved'))`;
 
 /** The title of the task this one is attached to (sub-tasks, 2026-11-08 log), null for a top-level task. */
 export const parentTitleSql = sql<string | null>`(select p.title from tasks p where p.id = ${tasks}.parent_task_id)`;
@@ -231,6 +233,7 @@ const listColumns = {
   subTasks: subTasksSql,
   groupId: tasks.groupId,
   groupName: groupNameSql,
+  groupStatus: groupStatusSql,
   groupSize: groupSizeSql,
   sourceCommentId: tasks.sourceCommentId,
   assignees: assigneesJson,
@@ -266,13 +269,16 @@ type ListRow = {
   groupId: string | null;
   groupName: string | null;
   groupSize: number;
+  groupStatus: TaskGroupRef["listStatus"];
   sourceCommentId: string | null;
   assignees: Person[];
 };
 
-/** A group is one from two live tasks up: a task left alone in its group reads as a task in none. */
-const groupOf = (row: { groupId: string | null; groupName: string | null; groupSize: number }): TaskGroupRef | null =>
-  row.groupId !== null && row.groupSize >= 2 ? { id: row.groupId, name: row.groupName, size: row.groupSize } : null;
+const groupOf = (row: Pick<ListRow, "groupId" | "groupName" | "groupSize" | "groupStatus">): TaskGroupRef | null =>
+  row.groupId && row.groupSize > 0 ? {
+    id: row.groupId, name: row.groupName, size: row.groupSize, listStatus: row.groupStatus,
+    catalogProjectId: null, canManage: false,
+  } : null;
 
 /** A closer is one while it has its goal: a row flagged `goal_closer` whose goal is gone (old data) is an ordinary task. */
 const isCloser = (row: { goalCloser: boolean; goalId: string | null }): boolean => row.goalCloser && row.goalId !== null;
@@ -299,7 +305,7 @@ export function toListItem(row: ListRow, viewer: Viewer): TaskListItem {
     goal: row.goalId && row.goalTitle ? { id: row.goalId, title: row.goalTitle } : null,
     parent: row.parentTaskId && row.parentTitle !== null ? { id: row.parentTaskId, title: row.parentTitle } : null,
     subTasks: row.subTasks,
-    group: groupOf(row),
+    group: isLive(row) ? groupOf(row) : null,
     fromComment: row.sourceCommentId !== null,
     proposal: row.proposalStatus,
     needsSignOff: row.needsSignOff,
@@ -1042,6 +1048,7 @@ export async function getTask(viewer: Viewer, id: string): Promise<{ detail: Tas
       task: tasks,
       projectName: projects.name,
       projectCodeRedMode: projects.codeRedMode,
+      requireStarted: projects.requireStarted,
       goalTitle: goals.title,
       assignees: assigneesJson,
       approvals: approvalsJson,
@@ -1051,6 +1058,7 @@ export async function getTask(viewer: Viewer, id: string): Promise<{ detail: Tas
       parentTitle: parentTitleSql,
       subTasks: subTasksSql,
       groupName: groupNameSql,
+      groupStatus: groupStatusSql,
       groupSize: groupSizeSql,
       fromComment: fromCommentJson,
       otherOpenGoalTasks: otherOpenGoalTasksSql,
@@ -1079,10 +1087,11 @@ export async function getTask(viewer: Viewer, id: string): Promise<{ detail: Tas
     project: t.projectId && row.projectName ? { id: t.projectId, name: row.projectName } : null,
     codeRed: t.codeRed,
     projectCodeRedMode: row.projectCodeRedMode,
+    requireStarted: row.requireStarted,
     goal: t.goalId && row.goalTitle ? { id: t.goalId, title: row.goalTitle } : null,
     parent: t.parentTaskId && row.parentTitle !== null ? { id: t.parentTaskId, title: row.parentTitle } : null,
     subTasks: row.subTasks,
-    group: groupOf({ groupId: t.groupId, groupName: row.groupName, groupSize: row.groupSize }),
+    group: isLive(t) ? groupOf({ ...row, groupId: t.groupId }) : null,
     fromComment: fromCommentFor(viewer, row.fromComment),
     assignees: row.assignees,
     approver: row.approver,
@@ -1107,6 +1116,7 @@ export async function getTask(viewer: Viewer, id: string): Promise<{ detail: Tas
     commentsWaitingOnTasks: row.commentsWaiting,
     lastUpdate: row.lastUpdate ? { author: row.lastUpdate.author, at: new Date(row.lastUpdate.at).toISOString() } : null,
   };
+  if (detail.group && canReadTask(viewer, scopeOf(t, row.assignees))) await populateGroupControls(viewer, [detail.group]);
   return { detail, scope: scopeOf(t, row.assignees) };
 }
 
@@ -1130,6 +1140,7 @@ export async function getTaskBasics(viewer: Viewer, id: string) {
       dueDate: tasks.dueDate,
       codeRed: tasks.codeRed,
       projectCodeRedMode: projects.codeRedMode,
+      requireStarted: projects.requireStarted,
       projectId: tasks.projectId,
       parentTaskId: tasks.parentTaskId,
       parentTitle: parentTitleSql,
@@ -1178,13 +1189,13 @@ export async function listLinks(viewer: Viewer, taskId: string): Promise<Evidenc
  */
 export async function lockTask(tx: Tx, orgId: string, id: string) {
   const [row] = await tx
-    .select({ task: tasks, projectCodeRedMode: projects.codeRedMode, openComments: openCommentsSql, commentsWaitingOnTasks: commentsWaitingSql, goalTitle: goalTitleSql })
+    .select({ task: tasks, projectCodeRedMode: projects.codeRedMode, requireStarted: projects.requireStarted, openComments: openCommentsSql, commentsWaitingOnTasks: commentsWaitingSql, goalTitle: goalTitleSql })
     .from(tasks)
     .leftJoin(projects, eq(projects.id, tasks.projectId))
     .where(and(eq(tasks.id, id), eq(tasks.orgId, orgId)))
     .for("update", { of: tasks });
   if (!row) return null;
-  const t = { ...row.task, projectCodeRedMode: row.projectCodeRedMode, goalCloser: isCloser(row.task), openComments: row.openComments, commentsWaitingOnTasks: row.commentsWaitingOnTasks, goalTitle: row.goalTitle };
+  const t = { ...row.task, projectCodeRedMode: row.projectCodeRedMode, requireStarted: row.requireStarted, goalCloser: isCloser(row.task), openComments: row.openComments, commentsWaitingOnTasks: row.commentsWaitingOnTasks, goalTitle: row.goalTitle };
   const assignment = await assignmentOf(tx, t.id);
   return { task: t, assignment, scope: scopeOf(t, assignment) };
 }
@@ -1206,8 +1217,7 @@ export async function tasksForGroup(viewer: Viewer, groupId: string): Promise<Ta
   const today = todayFor(viewer);
   const rows = await selectList()
     .where(and(visibility(viewer), liveOnly, eq(tasks.groupId, groupId)))
-    .orderBy(...groupedOrder(viewer, today))
-    .limit(200);
+    .orderBy(...groupedOrder(viewer, today));
   return rows.map((row) => toListItem(row, viewer));
 }
 
