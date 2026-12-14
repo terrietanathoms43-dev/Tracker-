@@ -22,7 +22,7 @@ import { findMembership, leaderIds } from "@/lib/dal/orgs";
 import { findProject } from "@/lib/dal/projects";
 import { applyGoalRules, describeGoalOutcome, goalAchievedNotice, reopenGoalForNewWork, type GoalOutcome } from "@/lib/dal/goal-achievement";
 import { seriesAnchor, seriesHasLaterOccurrence } from "@/lib/dal/recurrence";
-import { leaveGroup } from "@/lib/dal/task-groups";
+import { leaveGroup, reconcileGroup } from "@/lib/dal/task-groups";
 import { getTaskBasics, listTasks, lockTask, openSubTasks, recentTasks, searchTasks, subTaskIds, taskFormOptions, taskPeople } from "@/lib/dal/tasks";
 import { assertNotEditLocked } from "@/lib/dal/edit-locks";
 import { captureEngineFor } from "@/lib/capture/availability";
@@ -332,7 +332,7 @@ async function attachUnder(tx: Tx, viewer: Viewer, child: Locked, parent: Locked
     if (source !== null && source.taskId !== parent.task.id) throw new GuardError("conflict", "A comment sub-task must stay under the task its comment is on.");
   }
   // A sub-task goes where its parent goes, so it leaves a group of its own (2026-11-11 log).
-  await leaveGroup(tx, { orgId: viewer.orgId, actorId: viewer.userId }, child.task, now, { note: "It became a sub-task, which goes where its parent goes." });
+  await leaveGroup(tx, viewer, child.task, now, { note: "It became a sub-task, which goes where its parent goes." });
   await tx.update(tasks).set({ parentTaskId: parent.task.id, projectId: parent.task.projectId, goalId: parent.task.goalId, updatedAt: now }).where(eq(tasks.id, child.task.id));
   if (!isClosedFor(viewer.catalogs, child.task)) await materializePolicies(tx, viewer.orgId, child.task.id, viewer.userId, now);
   await tx.update(tasks).set({ updatedAt: now }).where(eq(tasks.id, parent.task.id));
@@ -688,6 +688,7 @@ export async function editTask(input: z.input<typeof editSchema>): Promise<Actio
       // makes it its maker's local task (or a proposal) again instead of letting it skip the queue.
       const reopened = moved.goalId !== null && moved.goalId !== task.goalId && isLive(task) ? await reopenGoalForNewWork(tx, viewer, moved.goalId, now) : null;
       const regate = await regateMovedTask(tx, viewer, task, moved, now);
+      if (regate || moved.projectId !== task.projectId) await reconcileGroup(tx, viewer, task.groupId, now);
       if (!isClosedFor(viewer.catalogs, task)) await materializePolicies(tx, viewer.orgId, task.id, viewer.userId, now);
       if (regate !== null) notices.push(...regate.notices);
       const [maker] = regate !== null && regate.makerId !== viewer.userId ? await tx.select({ name: users.name }).from(users).where(eq(users.id, regate.makerId)) : [];
@@ -766,6 +767,7 @@ export async function changeStatus(input: z.input<typeof statusSchema>): Promise
       const nextDue = toDef.kind === "completed" ? await spawnNextOccurrence(tx, viewer, task, assignment, now) : null;
       // The comment it was made from: resolved by closing it, open again by reopening it (lib/dal/comment-tasks.ts).
       const linked = await syncLinkedWork(tx, viewer, task, data.status, now);
+      if (data.status !== task.status) await reconcileGroup(tx, viewer, task.groupId, now);
       notices.push(...linked.notices);
       return { nextDue, goal, linked };
     });
@@ -920,6 +922,7 @@ export async function updateProgress(input: z.input<typeof progressSchema>): Pro
       const nextDue = target !== null && statusDef(catalogOf(viewer.catalogs, task.projectId), target).kind === "completed" ? await spawnNextOccurrence(tx, viewer, task, after, now) : null;
       // The comment it was made from (lib/dal/comment-tasks.ts).
       const linked = target !== null ? await syncLinkedWork(tx, viewer, task, target, now) : null;
+      if (target !== null && target !== task.status) await reconcileGroup(tx, viewer, task.groupId, now);
       if (linked !== null) notices.push(...linked.notices);
       return { nextDue, goal, linked };
     });
@@ -1319,7 +1322,7 @@ export async function deleteTask(input: z.input<typeof deleteSchema>): Promise<A
       assertCodeRedThawed(viewer, locked.task);
       if (locked.task.goalCloser) throw new GuardError("forbidden", closerDeleteMessage(locked.task.goalTitle));
       // A group it leaves with one task is not a group any more (2026-11-11 log).
-      await leaveGroup(tx, { orgId: viewer.orgId, actorId: viewer.userId }, locked.task, new Date(), { record: false });
+      await leaveGroup(tx, viewer, locked.task, new Date(), { record: false });
       await deletePolicyChildren(tx, viewer.orgId, data.taskId);
       await tx.delete(tasks).where(and(eq(tasks.id, data.taskId), eq(tasks.orgId, viewer.orgId)));
       if (locked.task.parentTaskId !== null && isLive(locked.task)) await recordOnParent(tx, viewer, locked.task.parentTaskId, "deleted", locked.task, new Date());
@@ -1418,6 +1421,7 @@ export async function bulkChangeStatus(input: z.input<typeof bulkStatusSchema>):
       if (toDef.kind === "completed") await spawnNextOccurrence(tx, viewer, task, assignment, now);
       // The comment it was made from (lib/dal/comment-tasks.ts).
       sent.push(...(await syncLinkedWork(tx, viewer, task, data.status, now)).notices);
+      if (data.status !== task.status) await reconcileGroup(tx, viewer, task.groupId, now);
       return goal?.achieved ? [...sent, ...goalAchievedNotice(viewer, goal.goal, goal.notify)] : sent;
     });
     log.info("tasks.bulk_status", { orgId: viewer.orgId, to: data.status, done: outcome.done, failed: outcome.failed.length, by: viewer.userId });
@@ -1481,6 +1485,7 @@ export async function bulkMove(input: z.input<typeof bulkMoveSchema>): Promise<A
       // The same two rules as a single move (editTask): an achieved goal there is active again; sign-off there re-gates it.
       if (placement.goalId !== null && placement.goalId !== task.goalId && isLive(task)) await reopenGoalForNewWork(tx, viewer, placement.goalId, now);
       const regate = await regateMovedTask(tx, viewer, task, placement, now);
+      if (regate || placement.projectId !== task.projectId) await reconcileGroup(tx, viewer, task.groupId, now);
       if (!isClosedFor(viewer.catalogs, task)) await materializePolicies(tx, viewer.orgId, task.id, viewer.userId, now);
       if (regate?.became === "local") localAgain += 1;
       return regate?.notices ?? [];
@@ -1556,7 +1561,7 @@ export async function bulkDelete(input: z.input<typeof bulkDeleteSchema>): Promi
       if (!canDeleteTask(viewer, scope)) throw new GuardError("forbidden", "only leaders and admins delete tasks");
       assertCodeRedThawed(viewer, task);
       if (task.goalCloser) throw new GuardError("forbidden", "it marks its goal achieved and goes when the goal is deleted");
-      await leaveGroup(tx, { orgId: viewer.orgId, actorId: viewer.userId }, task, new Date(), { record: false });
+      await leaveGroup(tx, viewer, task, new Date(), { record: false });
       await deletePolicyChildren(tx, viewer.orgId, task.id);
       await tx.delete(tasks).where(and(eq(tasks.id, task.id), eq(tasks.orgId, viewer.orgId)));
       if (task.parentTaskId !== null && isLive(task)) await recordOnParent(tx, viewer, task.parentTaskId, "deleted", task, new Date());

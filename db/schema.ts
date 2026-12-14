@@ -507,8 +507,7 @@ export const workflowPolicyAttachments = pgTable(
 
 /**
  * Tasks grouped together (docs/PLAN.md, 2026-11-11 log): equals, not parent and child. A task is in at most one
- * group (`tasks.group_id`), and every list draws the members it shows side by side inside one border. A group of
- * fewer than two live tasks is not drawn and is removed the next time its membership changes.
+ * group (`tasks.group_id`). A group keeps its identity until its last task leaves.
  */
 export const taskGroups = pgTable(
   "task_groups",
@@ -519,6 +518,8 @@ export const taskGroups = pgTable(
       .references(() => organizations.id, { onDelete: "cascade" }),
     /** Optional: what the tasks have in common ("Login revamp"). Without one the lists say "Group". */
     name: text("name"),
+    /** List placement only. A task's own status governs its workflow and reporting. */
+    listStatus: jsonb("list_status").$type<import("@/lib/tasks/types").GroupListStatus>(),
     createdBy: text("created_by")
       .notNull()
       .references(() => users.id),
