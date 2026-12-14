@@ -284,6 +284,8 @@ export const projects = pgTable(
     targetDate: day("target_date"),
     /** New tasks in this project wait for the sign-off chain in approval_steps (unless the creator is in approval_bypass). */
     requiresApproval: boolean("requires_approval").notNull().default(false),
+    /** Optional rule (2026-12-11, the gear's Task rules): on, a task must be In progress before it can be completed or sent for approval. Off by default. */
+    requireStarted: boolean("require_started").notNull().default(false),
     /** Code red (2026-12-01 log): while set, the project is in incident mode. `strict` freezes unflagged tasks; `flexible` only greys them. */
     codeRedMode: codeRedModeEnum("code_red_mode"),
     codeRedNote: text("code_red_note"),
