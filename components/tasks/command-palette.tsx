@@ -6,7 +6,7 @@ import { catalogOf, statusDef } from "@/lib/statuses";
 import { AudioLines, BarChart3, ClipboardCheck, ClipboardList, Clock, Columns3, FolderKanban, GitMerge, House, ListChecks, NotebookPen, Plus, Search, SquareCheckBig, Target, Users, type LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { getPaletteContext, paletteSearch } from "@/actions/tasks";
+import { getPaletteContext, paletteSearch, paletteViewed } from "@/actions/tasks";
 import { StatusIcon } from "@/components/status-badge";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -36,7 +36,10 @@ const PLACES: { href: string; label: string; icon: LucideIcon; nav: NavKey }[] =
 
 type Caps = { nav: NavKey[]; canCreate: boolean; canCapture: boolean; worker: boolean };
 
-/** The tasks this browser opened most recently (ids and titles only), newest first. */
+/**
+ * The tasks this browser opened most recently (ids and titles only), newest first: shown while the server's list
+ * (every device, `paletteViewed`, 2026-12-14) loads, and in its place if that fails.
+ */
 const RECENT_KEY = "trackwise.recentTasks";
 const RECENT_MAX = 8;
 type Recent = { id: string; title: string };
@@ -68,7 +71,9 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<{ q: string; items: TaskListItem[] }>({ q: "", items: [] });
   // Read each time the palette opens (the dialog never renders on the server, so there is nothing to hydrate).
-  const recent = useMemo<Recent[]>(() => (open ? readRecent() : []), [open]);
+  const local = useMemo<Recent[]>(() => (open ? readRecent() : []), [open]);
+  const [viewed, setViewed] = useState<Recent[] | null>(null);
+  const recent = open && viewed !== null ? viewed : local;
   const [touched, setTouched] = useState<TaskListItem[]>([]);
   const [caps, setCaps] = useState<Caps | null>(null);
 
@@ -82,6 +87,9 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
     });
     paletteSearch({ q: "" }).then((result) => {
       if (live && result.ok) setTouched(result.data);
+    });
+    paletteViewed().then((result) => {
+      if (live && result.ok) setViewed(result.data.slice(0, RECENT_MAX).map((task) => ({ id: task.id, title: taskLabel(task) })));
     });
     return () => {
       live = false;

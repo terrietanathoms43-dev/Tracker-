@@ -711,6 +711,28 @@ export const taskLinks = pgTable(
   (t) => [index("task_links_task_idx").on(t.taskId)],
 );
 
+/**
+ * When each person last opened each task (2026-12-14, the owner's ticket): the lists' "Recently viewed" grouping and
+ * the ⌘K palette's Recent list, the same on every device. One row per person and task, kept to their newest
+ * `TASK_VIEWS_KEPT` per workspace (lib/dal/task-views.ts).
+ */
+export const taskViews = pgTable(
+  "task_views",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    taskId: text("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    orgId: text("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    viewedAt: timestamp("viewed_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.taskId] }), index("task_views_recent_idx").on(t.userId, t.orgId, t.viewedAt)],
+);
+
 /** Append-only audit trail: who changed what, when. Never updated or deleted. */
 export const taskActivity = pgTable(
   "task_activity",

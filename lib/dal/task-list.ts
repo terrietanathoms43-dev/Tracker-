@@ -10,6 +10,7 @@ import { attentionReason } from "@/lib/tasks/my-work";
 import { LIST_BATCH, LIST_PAGE_SIZE, type GroupedTaskPage, type ListSectionPage, type TaskListQuery } from "@/lib/tasks/list-model";
 import { statusSectionKey, statusSections } from "@/lib/tasks/list-status";
 import { dayKey, formatDay } from "@/lib/time";
+import { viewedAtSql } from "./task-views";
 import { filterConditions, liveOnly, localOnly, selectList, toListItem, visibleWork } from "./tasks";
 
 type Definition = { key: string; label: string };
@@ -55,12 +56,18 @@ export async function buildTaskListPlan(viewer: Viewer, query: TaskListQuery) {
   const codeRed = query.source === "project" || query.source === "my-work" || query.source === "scope";
   const red = sql`(tasks.code_red and projects.code_red_mode is not null and not ${closed} and ${liveOnly})`;
   let bucket: SQL = sql`coalesce(c.bucket, d.bucket, 'status:open:not started')`;
+  const viewedAt = query.sort === "viewed" ? viewedAtSql(viewer) : sql`null::timestamptz`;
   if (query.sort === "priority") {
     bucket = sql`tasks.priority::text`;
     definitions.splice(0, definitions.length, ...["urgent", "high", "normal", "low"].map((key) => ({ key, label: key[0].toUpperCase() + key.slice(1) })));
   } else if (query.sort === "created" || query.sort === "updated") {
     const column = query.sort === "created" ? sql`tasks.created_at` : sql`tasks.updated_at`;
     bucket = sql`case when (${column} at time zone ${viewer.timezone})::date >= ${query.today}::date then 'today' when (${column} at time zone ${viewer.timezone})::date = ${query.today}::date - 1 then 'yesterday' else 'older' end`;
+    definitions.splice(0, definitions.length, ...[{ key: "today", label: "Today" }, { key: "yesterday", label: "Yesterday" }, { key: "older", label: "Older" }]);
+  } else if (query.sort === "viewed") {
+    // Recently viewed (2026-12-14): when the viewer last opened it; never opened (or opened too long ago to be kept)
+    // sorts into Older, after the ones they did open.
+    bucket = sql`case when ${viewedAt} is null then 'older' when (${viewedAt} at time zone ${viewer.timezone})::date >= ${query.today}::date then 'today' when (${viewedAt} at time zone ${viewer.timezone})::date = ${query.today}::date - 1 then 'yesterday' else 'older' end`;
     definitions.splice(0, definitions.length, ...[{ key: "today", label: "Today" }, { key: "yesterday", label: "Yesterday" }, { key: "older", label: "Older" }]);
   } else if (query.sort === "due" || query.sort === "smart") {
     bucket = sql`case when tasks.due_date is null then 'none' when tasks.due_date < ${query.today}::date then case when ${closed} then 'earlier' else 'overdue' end when tasks.due_date = ${query.today}::date then 'today' when tasks.due_date = ${query.today}::date + 1 then 'tomorrow' when tasks.due_date <= ${query.today}::date + 7 then 'week' else 'later' end`;
@@ -77,7 +84,7 @@ export async function buildTaskListPlan(viewer: Viewer, query: TaskListQuery) {
   const base = sql`with catalog(project_id, status, bucket, closed, kind) as (values ${sql.join(values, sql`, `)}),
     eligible as materialized (
       select tasks.id, tasks.parent_task_id, tasks.created_at, tasks.updated_at, tasks.due_date, tasks.priority,
-        tasks.goal_closer, tasks.title, tasks.sort_rank, tasks.approver_id, ${bucket} as bucket, ${closed} as closed, ${kind} as kind,
+        tasks.goal_closer, tasks.title, tasks.sort_rank, tasks.approver_id, ${viewedAt} as viewed_at, ${bucket} as bucket, ${closed} as closed, ${kind} as kind,
         case when ${closed} then ${closedAt} else null end as closed_at
       from tasks left join projects on projects.id = tasks.project_id and projects.org_id = ${viewer.orgId}
       left join goals on goals.id = tasks.goal_id and goals.org_id = ${viewer.orgId}
@@ -92,6 +99,7 @@ export async function buildTaskListPlan(viewer: Viewer, query: TaskListQuery) {
   if (query.source === "scope" && query.sort === "status") order = sql`case when r.closed then r.closed_at end desc nulls last, case when not r.closed then r.due_date end asc nulls last, r.title, r.id`;
   else if (query.sort === "due" || query.sort === "smart" || query.sort === "priority") order = sql`r.due_date asc nulls last, case r.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end, r.updated_at desc, r.id`;
   else if (query.sort === "updated") order = sql`r.updated_at desc, r.id`;
+  else if (query.sort === "viewed") order = sql`r.viewed_at desc nulls last, r.updated_at desc, r.id`;
   if (query.sort === "smart") order = sql`case when r.due_date < ${query.today}::date and not r.closed then 0 else 1 end, r.due_date asc nulls last, case r.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end, r.sort_rank desc, r.updated_at desc, r.id`;
   if (query.source === "goal") order = sql`r.goal_closer asc, ${order}`;
   return { base, order, definitions };

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
+import { after } from "next/server";
 import { GroupSection } from "@/components/tasks/detail/group-section";
 import { SubTasksSection } from "@/components/tasks/detail/sub-tasks-section";
 import { TaskDrafts } from "@/components/tasks/detail/task-drafts";
@@ -17,6 +18,8 @@ import { draftsForTask } from "@/lib/dal/drafts";
 import { pendingDueChangeForTask } from "@/lib/dal/due-changes";
 import { editLockHolder } from "@/lib/dal/edit-locks";
 import { listHistory } from "@/lib/dal/history";
+import { taskPreview } from "@/lib/dal/link-preview";
+import { recordTaskView } from "@/lib/dal/task-views";
 import { pinnedProjectIds } from "@/lib/dal/projects";
 import { activePlanning, getTask, listLinks, taskPeople, tasksForGroup, tasksForParent } from "@/lib/dal/tasks";
 import { limitOf } from "@/lib/limits";
@@ -35,7 +38,22 @@ import { requireViewer } from "@/lib/viewer";
 
 // /tasks/[id]: one task.
 
-export const metadata: Metadata = { title: "Task" };
+/**
+ * The tab title and a shared link's preview (2026-12-14): the task's title and project, so a link pasted into Slack,
+ * WhatsApp or a post reads as the task, not "Task". Read without a viewer (preview bots are signed out), which is why
+ * it says nothing more (lib/dal/link-preview.ts); proposals and local tasks stay "Task".
+ */
+export async function generateMetadata(props: PageProps<"/tasks/[id]">): Promise<Metadata> {
+  const preview = await taskPreview((await props.params).id);
+  if (preview === null) return { title: "Task" };
+  const where = preview.project ? `A task in ${preview.project}` : "A task";
+  return {
+    title: preview.title,
+    description: `${where} on Trackwise.`,
+    openGraph: { title: preview.title, description: `${where} on Trackwise.`, siteName: "Trackwise", type: "website" },
+    twitter: { card: "summary", title: preview.title, description: `${where} on Trackwise.` },
+  };
+}
 
 /**
  * "What is this, what happened, what happens next, who must act?" (docs/BRIEF.md §5), answered top down
@@ -65,6 +83,8 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
     editLockHolder(viewer, id),
   ]);
   if (found === null || !canReadTask(viewer, found.scope)) notFound();
+  // Recently viewed (2026-12-14): written after the response, so opening a task never waits on it.
+  after(() => recordTaskView(viewer, found.detail.id));
   const { detail, scope } = found;
   // Sub-tasks (2026-11-08 log): a live, top-level task lists the tasks attached to it; a sub-task has no section of its own.
   const live = detail.proposalStatus === null || detail.proposalStatus === "approved";
