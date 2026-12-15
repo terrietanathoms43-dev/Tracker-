@@ -83,7 +83,7 @@ export function DeviceNotificationPreferences({ userId }: { userId: string }) {
         <div className="flex items-start justify-between gap-4 px-4 py-3 sm:px-5">
           <div className="min-w-0">
             <Label htmlFor="alert-device">Device notifications</Label>
-            <p className="mt-0.5 text-[13px] text-muted-foreground">Show system alerts even with the TrackWise window closed, on supported browsers. On Windows, allow browser notifications and keep Chrome or Edge running in the background. On iPhone or iPad (iOS 16.4+), first add TrackWise to the Home Screen.</p>
+            <p className="mt-0.5 text-[13px] text-muted-foreground">Show system alerts with activity titles and short previews even with the TrackWise window closed, on supported browsers. Previews may be visible on your lock screen; use your device’s notification privacy settings to hide them. On Windows, allow browser notifications and keep Chrome or Edge running in the background. On iPhone or iPad (iOS 16.4+), first add TrackWise to the Home Screen.</p>
             {status && !status.publicKey ? <p className="mt-1 text-[13px] text-muted-foreground">Push is not configured on this deployment.</p> : null}
             {status?.enabled ? <Button type="button" variant="outline" size="sm" className="mt-2" disabled={busy} onClick={() => void testPush()}>Send test notification</Button> : null}
           </div>
