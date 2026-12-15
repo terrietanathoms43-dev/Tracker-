@@ -296,6 +296,8 @@ export type HistoryItem = {
   mentions: Person[];
   /** Comments only: the task's evidence links referenced in it. */
   links: { id: string; label: string | null; url: string }[];
+  /** Comments only: images pasted into it (2026-12-14), served by /api/attachments/<id>. */
+  images: { id: string; width: number; height: number }[];
   at: string;
   day: string;
   dayLabel: string;

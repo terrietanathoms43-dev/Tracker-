@@ -30,6 +30,8 @@ export type HistoryRow = {
   mentions?: { id: string; name: string | null; email: string | null; image: string | null }[] | null;
   /** Comments: the task's evidence links referenced in it (null when there are none, and on every other row). */
   link_mentions?: { id: string; label: string | null; url: string }[] | null;
+  /** Comments: the images attached to it (2026-12-14), oldest first; null when there are none. */
+  images?: { id: string; width: number; height: number }[] | null;
   actor_id: string;
   actor_name: string | null;
   actor_email: string | null;
@@ -256,6 +258,7 @@ export function phraseHistory(row: HistoryRow, timeZone: string, now: Date, stat
     tasks: row.type === "comment" ? (row.linked ?? []) : [],
     mentions: row.type === "comment" ? (row.mentions ?? []) : [],
     links: row.type === "comment" ? (row.link_mentions ?? []) : [],
+    images: row.type === "comment" ? (row.images ?? []) : [],
     at: at.toISOString(),
     day,
     dayLabel,

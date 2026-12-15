@@ -23,6 +23,8 @@ import type { HistoryFilter, HistoryItem, HistoryPage } from "@/lib/tasks/types"
 import { toastResult } from "@/lib/toast-result";
 import { useTaskActions } from "../task-actions";
 import { CommentForm } from "./comment-form";
+import { attachmentSrc, CommentImages } from "./comment-images";
+import { imagesNote } from "@/lib/attachments/note";
 
 // Comments and history on the task page, newest first, 20 at a time. A comment is open until someone resolves
 // it, and a task with an open comment can't be completed (docs/PLAN.md, 2026-10-30 log). "Make a task" on a
@@ -54,8 +56,8 @@ function MakeTaskButton({ task, item }: { task: HistoryTask; item: HistoryItem }
       data-make-task
       onClick={() =>
         openCreate({
-          title: titleFromComment(item.body ?? "", LIMITS.taskTitle),
-          description: `From a comment by ${nameOf(item.actor)} on “${task.title}” (/tasks/${task.id}#comment-${item.id}):\n\n${item.body ?? ""}`,
+          title: item.body ? titleFromComment(item.body, LIMITS.taskTitle) : `Follow up on the screenshot from ${nameOf(item.actor)}`,
+          description: `From a comment by ${nameOf(item.actor)} on “${task.title}” (/tasks/${task.id}#comment-${item.id}):\n\n${item.body ?? ""}${item.images.length ? `\n\n${imagesNote(item.images.length)}: ${item.images.map((image) => attachmentSrc(image.id)).join(" ")}` : ""}`,
           parentId: task.id,
           projectId: task.projectId ?? "",
           goalId: task.goalId ?? "",
@@ -291,7 +293,8 @@ function Entry({ task, item, canResolve }: { task: HistoryTask; item: HistoryIte
             data-comment={item.id}
             data-comment-state={resolved ? "resolved" : waitingFor.length > 0 ? "waiting" : "open"}
           >
-            <CommentBody body={item.body ?? ""} item={item} className={cn("px-3 py-2 text-base", resolved && "text-muted-foreground")} />
+            {item.body ? <CommentBody body={item.body} item={item} className={cn("px-3 py-2 text-base", resolved && "text-muted-foreground")} /> : <div className="h-2" />}
+            <CommentImages images={item.images} author={nameOf(item.actor)} />
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-inherit px-3 py-1.5 text-[13px]">
               <span className="flex min-w-0 flex-wrap items-center gap-2">
                 {resolved ? (
