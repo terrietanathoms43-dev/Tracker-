@@ -1,4 +1,4 @@
-import type { PolicySource } from "./workflow-policies";
+import type { PolicySource, PolicySignoff } from "./workflow-policies";
 
 export type TaskPolicyItem = {
   id: string;
@@ -10,6 +10,7 @@ export type TaskPolicyItem = {
   policyName?: string;
   policyTemplateId?: string;
   policySources?: PolicySource[];
+  policySignoff?: PolicySignoff;
   generatedSubtaskId?: string;
   signedAt?: string | null;
   signedBy?: string | null;
@@ -18,18 +19,23 @@ export type TaskPolicyItem = {
 export const MAX_POLICY_ITEMS = 20;
 export const MAX_POLICY_LABEL = 200;
 
-export const DEPLOYMENT_POLICY_PRESET = [
-  "Repository protection is enabled",
-  "The required ShadCN component is used",
-  "The deployment was verified on staging",
-] as const;
-
 export function createPolicyChecklist(labels: string[]): TaskPolicyItem[] {
   return labels.map((label) => ({ id: crypto.randomUUID(), label, checkedAt: null, checkedBy: null }));
 }
 
+export function requiresPolicySignature(item: TaskPolicyItem): boolean {
+  return Boolean(item.policyId) && item.policySignoff !== "checked";
+}
+
+export function policyItemComplete(item: TaskPolicyItem): boolean {
+  if (!item.checkedAt || !item.checkedBy) return false;
+  if (!requiresPolicySignature(item)) return true;
+  if (!item.signedAt || !item.signedBy) return false;
+  return item.policySignoff !== "independent" || item.signedBy !== item.checkedBy;
+}
+
 export function incompletePolicyCount(items: readonly TaskPolicyItem[] = []): number {
-  return items.filter((item) => item.checkedAt === null || item.checkedBy === null || (item.policyId !== undefined && (item.signedAt == null || item.signedBy == null))).length;
+  return items.filter((item) => !policyItemComplete(item)).length;
 }
 
 export function policiesAreComplete(items: readonly TaskPolicyItem[] = []): boolean {
