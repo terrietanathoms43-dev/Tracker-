@@ -100,7 +100,7 @@ export async function buildTaskListPlan(viewer: Viewer, query: TaskListQuery) {
     : query.sort === "updated" ? sql`updated_at desc`
     : query.sort === "viewed" ? sql`viewed_at desc nulls last, updated_at desc` : sql`created_at desc`;
   const groupBucket = query.sort === "status"
-    ? sql`case when g.id is null then lead.bucket when g.list_status is null then 'group:unset' else coalesce(gc.bucket, gd.bucket, 'group:missing') end`
+    ? sql`case when g.id is null then lead.bucket when g.list_status is null then 'group:unset' else coalesce(gc.bucket, 'group:missing') end`
     : sql`lead.bucket`;
   const base = sql`with catalog(project_id, status, bucket, closed, kind) as (values ${sql.join(values, sql`, `)}),
     readable as materialized (
@@ -131,8 +131,6 @@ export async function buildTaskListPlan(viewer: Viewer, query: TaskListQuery) {
       from units u join readable lead on lead.id = u.unit_id
       left join task_groups g on g.id = u.family_group and g.org_id = ${viewer.orgId}
       left join catalog gc on gc.project_id = coalesce(g.list_status->>'projectId', '') and gc.status = g.list_status->>'status'
-      -- Like a task's own row (c, then d): a project without its own catalog follows the workspace default.
-      left join catalog gd on gd.project_id = '' and gd.status = g.list_status->>'status'
       where u.included
     ), roots as (select * from members where id = anchor)`;
   let order = sql`r.created_at desc, r.id asc`;

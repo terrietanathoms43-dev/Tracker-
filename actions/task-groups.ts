@@ -18,7 +18,6 @@ import { optionalText } from "@/lib/sanitize";
 import { CODE_RED_FROZEN_MESSAGE, codeRedFrozen } from "@/lib/tasks/code-red";
 import { GROUP_REFUSALS, groupLabel } from "@/lib/tasks/groups";
 import { requireViewer } from "@/lib/viewer";
-import { bulkChangeStatus } from "@/actions/tasks";
 
 // Tasks grouped together (docs/PLAN.md, 2026-11-11 log): equals that every list draws side by side inside one
 // border. Not parent and child: that is a sub-task (actions/tasks.ts `attachTask`). A task is in one group at most;
@@ -222,28 +221,12 @@ async function lockGroup(tx: Tx, viewer: Viewer, groupId: string) {
   return { group, members };
 }
 
-const statusSchema = z.object({
-  groupId: id,
-  status: id,
-  projectId: id.nullable(),
-  /** The 12-09 brief: also put every live task in the group through the same status change (the selection bar's). */
-  applyToTasks: z.boolean().default(false),
-  reason: optionalText(LIMITS.blockedReason),
-  blockedBy: optionalText(LIMITS.blockedBy),
-  approverId: z.string().max(64).default(""),
-  summary: optionalText(LIMITS.completionSummary),
-});
+const statusSchema = z.object({ groupId: id, status: id, projectId: id.nullable() });
 
-/**
- * Sets the group's own status (where the lists place it). With `applyToTasks`, its live tasks then take the same
- * status through `bulkChangeStatus`: every transition rule and permission applies, one transaction per task, and the
- * ones that couldn't are named (and flash in the list). The group keeps the status it was given either way; when
- * every task ends up matching, the usual sync (`reconcileGroup`) agrees with it.
- */
-export async function setGroupStatus(input: z.input<typeof statusSchema>): Promise<ActionResult<Outcome | undefined>> {
+export async function setGroupStatus(input: z.input<typeof statusSchema>): Promise<ActionResult> {
   return runAction("tasks.group_status", statusSchema, input, async (data) => {
     const viewer = await requireViewer();
-    const { label, taskIds } = await db.transaction(async (tx) => {
+    await db.transaction(async (tx) => {
       const { group, members } = await lockGroup(tx, viewer, data.groupId);
       const projectId = groupCatalogProject(members);
       if (projectId !== data.projectId) throw stale();
@@ -251,17 +234,10 @@ export async function setGroupStatus(input: z.input<typeof statusSchema>): Promi
       if (!status || status.archived || status.kind === "merged") throw new GuardError("conflict", "Choose an available group status.");
       await tx.update(taskGroups).set({ listStatus: { status: status.key, projectId }, updatedAt: new Date() })
         .where(and(eq(taskGroups.orgId, viewer.orgId), eq(taskGroups.id, group.id)));
-      return { label: status.label, taskIds: members.filter((member) => isLive(member) && !member.generatedPolicyChild).map((member) => member.id) };
     });
-    log.info("tasks.group_status", { orgId: viewer.orgId, groupId: data.groupId, status: data.status, applyToTasks: data.applyToTasks, by: viewer.userId });
-    if (!data.applyToTasks || taskIds.length === 0) {
-      refresh();
-      return ok(undefined, `Group moved to ${label}.`);
-    }
-    const bulk = await bulkChangeStatus({ taskIds, status: data.status, reason: data.reason, blockedBy: data.blockedBy, approverId: data.approverId, summary: data.summary });
-    if (bulk.ok) return ok(bulk.data, `Group moved to ${label}. ${bulk.message ?? ""}`.trim());
-    // Nothing changed on the tasks; the group has its new status all the same.
-    return ok({ done: 0, failed: taskIds.map((taskId) => ({ id: taskId, title: "", error: "" })) }, `Group moved to ${label}; its tasks stayed as they were. ${bulk.error}`);
+    log.info("tasks.group_status", { orgId: viewer.orgId, groupId: data.groupId, status: data.status, by: viewer.userId });
+    refresh();
+    return ok(undefined, "Group status updated.");
   });
 }
 
