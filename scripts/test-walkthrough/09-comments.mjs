@@ -5,7 +5,7 @@
 // can be reopened; a stakeholder never sees a Resolve button.
 //
 // Usage: node scripts/test-walkthrough/09-comments.mjs [--base=http://localhost:3021]
-import { closePool, finish, openBrowser, openUpdateForm, query, sleep, step, stoppedOn, tidy } from "./lib.mjs";
+import { closePool, finish, openBrowser, openUpdateForm, pickUpdateStatus, query, sleep, step, stoppedOn, tidy } from "./lib.mjs";
 
 const browsers = {};
 const org = "select id from organizations where slug = 'trackwise-demo'";
@@ -34,11 +34,11 @@ try {
   // --- 2. the Update progress form refuses to complete ---------------------------------------------------------------
   await openUpdateForm(jordan);
   await jordan.type(`#progress-${task.id}`, "Switched the policy on in production.");
-  await jordan.select(`#status-${task.id}`, "completed");
+  await pickUpdateStatus(jordan, task.id, "completed");
   await sleep(500);
   step("choosing Completed explains the hold", await jordan.waitFor(`Resolve the ${task.open} open comments before completing this task.`));
   step("and the Save button is held back", (await jordan.evaluate(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Save update")?.disabled`)) === true);
-  await jordan.select(`#status-${task.id}`, "");
+  await pickUpdateStatus(jordan, task.id, "");
 
   // --- 3. the status dialog refuses too ------------------------------------------------------------------------------------
   await jordan.click("Change status", { wait: 800 });
@@ -73,7 +73,7 @@ try {
   await jordan.waitForGone("Comment resolved.", 8000);
   await openUpdateForm(jordan);
   await jordan.type(`#progress-${task.id}`, "Policy enabled in production; test page delivered to the secondary.");
-  await jordan.select(`#status-${task.id}`, "completed");
+  await pickUpdateStatus(jordan, task.id, "completed");
   await sleep(500);
   step("with nothing open, Completed is offered without a warning", !(await jordan.has("before completing this task")));
   await jordan.type('textarea[aria-label="Completion summary"]', "Policy live; the test page reached the secondary.");

@@ -1,4 +1,4 @@
-import { BarChart3, ClipboardCheck, House, ListChecks, SquareCheckBig, Target, Users, type LucideIcon } from "lucide-react";
+import { BarChart3, ClipboardCheck, ClipboardList, House, ListChecks, SquareCheckBig, Target, Users, type LucideIcon } from "lucide-react";
 import type { NavKey } from "@/lib/permissions";
 
 /** The destinations (docs/PLAN.md §2). Which of them a role sees is decided by navFor() in lib/permissions.ts.
@@ -12,6 +12,7 @@ export const NAV_ITEMS: Record<NavKey, { href: string; label: string; icon: Luci
   goals: { href: "/goals", label: "Goals", icon: Target },
   members: { href: "/members", label: "Members", icon: Users },
   proposals: { href: "/proposals", label: "Proposals", icon: ClipboardCheck },
+  policies: { href: "/policies", label: "Policies", icon: ClipboardList },
   reports: { href: "/reports", label: "Reports", icon: BarChart3 },
 };
 
