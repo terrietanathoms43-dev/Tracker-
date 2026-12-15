@@ -44,3 +44,38 @@ export function AssigneeStack({ assignees, names = false, max = MAX_AVATARS, cla
     </span>
   );
 }
+
+/**
+ * Who has the task (2026-12-15, the task page's key controls): one person as a face and a name, two as their faces and
+ * first names, more as the faces (then "+N") with the names on hover; nobody as a dashed circle and "Unassigned".
+ */
+export function AssigneesInline({ assignees, className }: { assignees: Assignees; className?: string }) {
+  if (assignees.length === 0) {
+    return (
+      <span className={cn("inline-flex items-center gap-2 text-muted-foreground", className)}>
+        <span className="size-6 shrink-0 rounded-full border border-dashed" aria-hidden />
+        Unassigned
+      </span>
+    );
+  }
+  if (assignees.length === 1) {
+    const [person] = assignees;
+    return (
+      <span className={cn("inline-flex min-w-0 items-center gap-1.5", className)}>
+        <UserAvatar name={person.name} email={person.email} image={person.image} size="sm" className="size-6" />
+        <span className="truncate text-foreground">{nameOf(person)}</span>
+      </span>
+    );
+  }
+  // Two: their faces and first names ("Matt, Raheem"), cut short if the cell runs out of room; the full names on hover.
+  if (assignees.length === 2) {
+    return (
+      <span className={cn("inline-flex min-w-0 items-center gap-2", className)} title={describeAssignees(assignees)}>
+        <AssigneeStack assignees={assignees} />
+        <span className="min-w-0 truncate text-foreground">{assignees.map((person) => nameOf(person).split(" ")[0]).join(", ")}</span>
+      </span>
+    );
+  }
+  // Three or more: the faces (then "+N") alone, everyone's names on hover, so the strip keeps room for the due date.
+  return <AssigneeStack assignees={assignees} className={className} />;
+}

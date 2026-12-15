@@ -177,6 +177,7 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
     : null;
 
   const status = statusDef(taskCatalog, detail.status);
+  const assignable = people.map(({ id: personId, name, email, image }) => ({ id: personId, name, email, image }));
   const canGroup = !lockedOut && canGroupTask(viewer, scope) && detail.parent === null && !detail.goalCloser;
   return (
     // min-w-0 all the way down: no column is ever wider than the page gives it, whatever a card holds.
@@ -192,8 +193,8 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
           then assignees and the other administrative facts). On a phone the sidebar comes right after the main card. */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_1fr] lg:gap-x-6">
         <div className="min-w-0">
-          <TaskHeader detail={detail} abilities={abilities} today={today} updateContext={updateContext} subTaskIds={subTasks === null ? null : subTasks.map((item) => item.id)} works={allowed.progress} canFlagCodeRed={canManagePlanning(viewer)} />
-          <TaskOverview detail={detail} links={links} removableLinks={removableLinks} abilities={abilities} statuses={taskCatalog} localChain={localChain} timeZone={viewer.timezone} now={now} />
+          <TaskHeader detail={detail} abilities={abilities} today={today} updateContext={updateContext} subTaskIds={subTasks === null ? null : subTasks.map((item) => item.id)} works={allowed.progress} canFlagCodeRed={canManagePlanning(viewer)} people={assignable} viewerId={viewer.userId} dueImmediate={isAdmin(viewer) || !(detail.proposalStatus === null || detail.proposalStatus === "approved")} dueWaiting={dueChange !== null} />
+          <TaskOverview detail={detail} links={links} removableLinks={removableLinks} abilities={abilities} statuses={taskCatalog} localChain={localChain} timeZone={viewer.timezone} now={now} evidenceLimit={limitOf(viewer.limits, "evidenceLinks")} />
         </div>
         <aside aria-label="Task details" className="grid min-w-0 content-start gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:pt-8" data-task-sidebar>
           <TaskSidebar
@@ -201,15 +202,10 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
             abilities={abilities}
             statuses={taskCatalog}
             canGroup={canGroup}
+            canUpdate={updateContext !== null && live}
             dueChange={dueChange}
             viewerId={viewer.userId}
             viewerIsAdmin={isAdmin(viewer)}
-            people={people.map(({ id: personId, name, email, image }) => ({
-              id: personId,
-              name,
-              email,
-              image,
-            }))}
             projects={planning.projects}
             pinnedProjects={pinnedProjects}
             goals={planning.goals}

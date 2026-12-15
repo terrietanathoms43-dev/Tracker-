@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, Check, Undo2, X } from "lucide-react";
+import { CalendarClock, Check, ChevronDown, Undo2, X } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { decideDueChange, requestDueChange, withdrawDueChange } from "@/actions/due-changes";
@@ -14,7 +14,9 @@ import { LIMITS } from "@/lib/limits";
 import { classifyDueChange, DUE_CHANGE_HINTS, DUE_CHANGE_LABELS } from "@/lib/tasks/due-change";
 import { nameOf } from "@/lib/tasks/people";
 import { toastResult } from "@/lib/toast-result";
-import { formatDay } from "@/lib/time";
+import { formatTime } from "@/lib/recurrence";
+import { formatDay, formatDue } from "@/lib/time";
+import { cn } from "cn";
 
 // A task's due date after it has been made (docs/PLAN.md, 2026-11-24 log): it changes through one small dialog that
 // asks for the new date and the reason, says what the change is called (Scheduled, Deferred, Brought forward, Due
@@ -24,11 +26,65 @@ import { formatDay } from "@/lib/time";
 const dayOrNone = (day: string | null, today: string) => (day ? formatDay(day, today) : "No date");
 
 /**
+ * The due date as a button (2026-12-15, the task page's key controls strip): "Dec 11 · 9:00 AM", or "4 days overdue" in
+ * red while an open task is late, with a chevron; it opens the Change date dialog. Off while a change waits for an admin.
+ */
+function DuePill({ due, today, time, closed, waiting, onOpen }: { due: string | null; today: string; time: string | null; closed: boolean; waiting: boolean; onOpen: () => void }) {
+  const late = due !== null && !closed && formatDue(due, today).overdue;
+  const text = due === null ? "No due date" : closed ? formatDay(due, today) : formatDue(due, today).text;
+  return (
+    <button
+      type="button"
+      disabled={waiting}
+      onClick={onOpen}
+      title={waiting ? "A date change is already waiting for an admin" : due ? "Change the due date" : "Set a due date"}
+      aria-label={due ? `Due ${text}${time ? ` at ${formatTime(time)}` : ""}: change the due date` : "Set a due date"}
+      className={cn(
+        "inline-flex h-9 max-w-full min-w-0 items-center gap-2 rounded-md border border-black/10 bg-black/[0.04] px-2.5 text-[14px] whitespace-nowrap tabular-nums transition-colors outline-none hover:border-black/15 hover:bg-black/[0.08] focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/12 dark:bg-white/[0.06] dark:hover:border-white/20 dark:hover:bg-white/[0.11]",
+        late && "font-medium text-status-red-fg",
+        due === null && "text-muted-foreground",
+      )}
+      data-due-change-open
+    >
+      <CalendarClock className="size-4 shrink-0 opacity-70" aria-hidden />
+      <span className="truncate" data-task-due={due ?? ""}>
+        {text}
+        {due && time ? ` · ${formatTime(time)}` : ""}
+      </span>
+      <ChevronDown className="size-4 shrink-0 opacity-70" aria-hidden />
+    </button>
+  );
+}
+
+/**
  * The Due row's control for someone who may edit the task: the date as text and a button that opens the dialog.
  * `immediate` says the viewer's change takes effect at once (an admin, or a task that is not live yet); otherwise it
  * waits for an admin. While a change is waiting the button is off: one request per task at a time.
  */
-export function DueChangeEditor({ taskId, due, today, immediate, waiting, repeats }: { taskId: string; due: string | null; today: string; immediate: boolean; waiting: boolean; repeats: boolean }) {
+export function DueChangeEditor({
+  taskId,
+  due,
+  today,
+  immediate,
+  waiting,
+  repeats,
+  pill = false,
+  time = null,
+  closed = false,
+}: {
+  taskId: string;
+  due: string | null;
+  today: string;
+  immediate: boolean;
+  waiting: boolean;
+  repeats: boolean;
+  /** The task page's key controls strip (2026-12-15): the date itself is the button, a neutral pill like Assigned to's. */
+  pill?: boolean;
+  /** The time of day it is due, read beside the date on the pill. */
+  time?: string | null;
+  /** A closed task is never overdue: its date reads as a plain day. */
+  closed?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [date, setDate] = useState(due ?? "");
   const [reason, setReason] = useState("");
@@ -50,6 +106,9 @@ export function DueChangeEditor({ taskId, due, today, immediate, waiting, repeat
     });
   return (
     <>
+      {pill ? (
+        <DuePill due={due} today={today} time={time} closed={closed} waiting={waiting} onOpen={() => setOpen(true)} />
+      ) : (
       <span className="inline-flex flex-wrap items-center gap-2">
         <span className={due ? undefined : "text-muted-foreground"} data-task-due={due ?? ""}>
           {due ? formatDay(due, today) : "No due date"}
@@ -59,6 +118,7 @@ export function DueChangeEditor({ taskId, due, today, immediate, waiting, repeat
           {due ? "Change date" : "Set a due date"}
         </Button>
       </span>
+      )}
       <Dialog open={open} onOpenChange={close}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>

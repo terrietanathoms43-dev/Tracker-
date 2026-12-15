@@ -363,6 +363,44 @@
 ::view-transition-new(.home-arrive) {
    animation: home-arrive 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+/* A text box closing in on itself (2026-12-15, components/ui/collapse.tsx, exit squeeze): it narrows toward its
+   centre, and in the last stretch blurs into itself as it fades. */
+@keyframes collapse-squeeze {
+   0% {
+      transform: scaleX(1);
+      filter: blur(0);
+      opacity: 1;
+   }
+   65% {
+      transform: scaleX(0.45);
+      filter: blur(0);
+      opacity: 0.9;
+   }
+   100% {
+      transform: scaleX(0.12);
+      filter: blur(6px);
+      opacity: 0;
+   }
+}
+/* A policy check being ticked (2026-12-15): the ring pops in, then the tick draws itself along its path. */
+@keyframes policy-check-ring {
+   from {
+      transform: scale(0.6);
+      opacity: 0;
+   }
+   to {
+      transform: scale(1);
+      opacity: 1;
+   }
+}
+@keyframes policy-check-draw {
+   from {
+      stroke-dashoffset: 14;
+   }
+   to {
+      stroke-dashoffset: 0;
+   }
+}
 @keyframes home-placeholder-out {
    to {
       opacity: 0;
