@@ -17,11 +17,18 @@ jobs:
       BETTER_AUTH_URL: http://localhost:3015
     steps:
       - name: Only from main
-        if: github.ref_name != 'main'
+        if: github.ref != 'refs/heads/main'
         run: |
           echo "::error::Production is deployed from main. Run the workflow again with the branch set to main."
           exit 1
+      - name: Reject forced updates to main
+        if: github.event_name == 'push' && github.event.forced
+        run: |
+          echo "::error::Production deployment blocked: forced update to main."
+          exit 1
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
