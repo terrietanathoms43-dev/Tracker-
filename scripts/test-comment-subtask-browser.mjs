@@ -1,7 +1,7 @@
 // Authenticated regression: only run on the explicitly disposable local comment_ci database.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { closePool, openBrowser, openUpdateForm, query, sleep } from "./test-walkthrough/lib.mjs";
+import { closePool, openBrowser, openUpdateForm, pickUpdateStatus, query, sleep } from "./test-walkthrough/lib.mjs";
 const url = new URL(process.env.DATABASE_URL ?? "");
 const base = new URL(process.env.TEST_BASE_URL ?? "http://localhost:3015");
 if (process.env.COMMENT_TEST_ISOLATED !== "1" || !["localhost","127.0.0.1"].includes(url.hostname) || url.pathname !== "/comment_ci" || !["localhost","127.0.0.1"].includes(base.hostname)) throw new Error("Use a disposable local comment_ci database and development server.");
@@ -39,13 +39,13 @@ try {
   check(await browser.waitFor("Part of",20000),"Child page displays parent relationship");
   check(await openUpdateForm(browser),"Open child progress form");
   check(await browser.type("#progress-"+child.id,"Verified rollback."),"Enter progress");
-  check(await browser.select("#status-"+child.id,"in_progress"),"Start child");
+  check(await pickUpdateStatus(browser,child.id,"in_progress"),"Start child");
   check(await browser.type("#next-"+child.id,"Finish rollback verification."),"Enter required next action");
   check(await browser.click("Save update",{exact:true}),"Save in-progress status");
   await until(readChildren,r=>r[0]?.status==="in_progress","Child did not start");
   check(await openUpdateForm(browser),"Open progress to complete child");
   check(await browser.type("#progress-"+child.id,"Rollback evidence verified."),"Enter completion progress");
-  check(await browser.select("#status-"+child.id,"completed"),"Select completed");
+  check(await pickUpdateStatus(browser,child.id,"completed"),"Select completed");
   check(await browser.type('textarea[aria-label="Completion summary"]',"Rollback evidence checked."),"Enter completion summary");
   check(await browser.click("Save update",{exact:true}),"Complete child");
   await until(readChildren,r=>r[0]?.status==="completed","Child did not complete");
@@ -53,7 +53,7 @@ try {
   check(true,"Completing the child resolves the source comment");
   check(await openUpdateForm(browser),"Open child progress to reopen");
   check(await browser.type("#progress-"+child.id,"Additional verification required."),"Enter reopening progress");
-  check(await browser.select("#status-"+child.id,"in_progress"),"Select In progress");
+  check(await pickUpdateStatus(browser,child.id,"in_progress"),"Select In progress");
   check(await browser.type("#next-"+child.id,"Verify the remaining evidence."),"Enter required reopening next action");
   check(await browser.click("Save update",{exact:true}),"Reopen child");
   await until(readChildren,r=>r[0]?.status==="in_progress","Child did not reopen");

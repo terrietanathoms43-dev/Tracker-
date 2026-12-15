@@ -4,7 +4,8 @@ import { useStatusCatalog } from "@/components/status-catalog";
 import { statusDef } from "@/lib/statuses";
 
 import { ChevronDown, Pencil } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { Collapse } from "@/components/ui/collapse";
 import { editTask, setAssignees } from "@/actions/tasks";
 import { CharacterCounter } from "@/components/character-counter";
 import { Markdown } from "@/components/markdown";
@@ -33,63 +34,71 @@ export function DescriptionEditor({ taskId, description, editable }: { taskId: s
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(description ?? "");
   const [pending, startTransition] = useTransition();
+  const field = useRef<HTMLTextAreaElement | null>(null);
   const cancel = () => {
     setValue(description ?? "");
     setEditing(false);
   };
+  // The cursor goes in without scrolling (2026-12-15): a plain autofocus inside the opening slide would scroll it.
+  useEffect(() => {
+    if (editing) field.current?.focus({ preventScroll: true });
+  }, [editing]);
 
-  if (editing) {
-    return (
-      <form
-        className="grid gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          startTransition(async () => {
-            if (toastResult(await editTask({ taskId, field: "description", value }))) setEditing(false);
-          });
-        }}
-      >
-        <Textarea
-          aria-label="Description"
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-          rows={4}
-          maxLength={LIMITS.taskDescription}
-          autoFocus
-          onKeyDown={(event) => {
-            if (event.key === "Escape") cancel();
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) event.currentTarget.form?.requestSubmit();
-          }}
-        />
-        <div className="flex items-start justify-between gap-3">
-          <p className="text-[12px] text-muted-foreground">Markdown works: **bold**, *italic*, `code`, lists, links.</p>
-          <CharacterCounter value={value} max={LIMITS.taskDescription} />
-        </div>
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" size="sm" onClick={cancel}>
-            Cancel
-          </Button>
-          <Button type="submit" size="sm" disabled={pending}>
-            {pending ? "Saving…" : "Save"}
-          </Button>
-        </div>
-      </form>
-    );
-  }
-
+  // The text and the editor slide past each other (2026-12-15), like the Update progress window; closing, the editor
+  // squeezes in on itself first and the text comes back after it.
   return (
-    <div className="flex items-start justify-between gap-3">
-      {description ? (
-        <Markdown text={description} className="text-base leading-relaxed" />
-      ) : (
-        <p className="text-base text-muted-foreground">{editable ? "No description. Add one if the title isn't enough." : "No description."}</p>
-      )}
-      {editable ? (
-        <Button variant="ghost" size="sm" className="shrink-0 text-muted-foreground" onClick={() => setEditing(true)} aria-label="Edit description">
-          <Pencil aria-hidden />
-          Edit
-        </Button>
-      ) : null}
+    <div className="grid">
+      <Collapse open={!editing} appear={false} delayOpen>
+        <div className="flex items-start justify-between gap-3">
+          {description ? (
+            <Markdown text={description} className="text-base leading-relaxed" />
+          ) : (
+            <p className="text-base text-muted-foreground">{editable ? "No description. Add one if the title isn't enough." : "No description."}</p>
+          )}
+          {editable ? (
+            <Button variant="ghost" size="sm" className="shrink-0 text-muted-foreground" onClick={() => setEditing(true)} aria-label="Edit description">
+              <Pencil aria-hidden />
+              Edit
+            </Button>
+          ) : null}
+        </div>
+      </Collapse>
+      <Collapse open={editing} exit="squeeze">
+        <form
+          className="grid gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            startTransition(async () => {
+              if (toastResult(await editTask({ taskId, field: "description", value }))) setEditing(false);
+            });
+          }}
+        >
+          <Textarea
+            ref={field}
+            aria-label="Description"
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+            rows={4}
+            maxLength={LIMITS.taskDescription}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") cancel();
+              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) event.currentTarget.form?.requestSubmit();
+            }}
+          />
+          <div className="flex items-start justify-between gap-3">
+            <p className="text-[12px] text-muted-foreground">Markdown works: **bold**, *italic*, `code`, lists, links.</p>
+            <CharacterCounter value={value} max={LIMITS.taskDescription} />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" size="sm" onClick={cancel}>
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" disabled={pending}>
+              {pending ? "Saving…" : "Save"}
+            </Button>
+          </div>
+        </form>
+      </Collapse>
     </div>
   );
 }
@@ -100,11 +109,9 @@ export function StatusEditor({ taskId, status, allowReject, hasParent = false, p
   const { change, pending } = useChangeStatus(taskId);
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60" disabled={pending} aria-label="Change status">
-        <span className="inline-flex items-center gap-0.5">
-          <StatusBadge status={statusDef(statuses, status)} />
-          <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
-        </span>
+      <DropdownMenuTrigger className="max-w-full min-w-0 rounded-md outline-none transition-[filter] hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 data-[state=open]:brightness-95 dark:hover:brightness-110 dark:data-[state=open]:brightness-110" disabled={pending} aria-label="Change status">
+        {/* The full badge with its name (2026-12-15, the key controls strip): the status is what people come to read. */}
+        <StatusBadge status={statusDef(statuses, status)} size="lg" trailing={<ChevronDown className="size-4 shrink-0 opacity-70" aria-hidden />} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-52">
         <StatusMenuItems current={status} allowReject={allowReject} hasParent={hasParent} projectId={projectId} onPick={(to) => change(status, to)} />
@@ -117,7 +124,7 @@ export function StatusEditor({ taskId, status, allowReject, hasParent = false, p
  * The assignees picker on the task page: pick as many as you like, and the change is saved once the list closes
  * (one history line, one round of notifications), not on every tick.
  */
-export function AssigneesEditor({ taskId, assignees, people, viewerId, className = "max-w-md" }: { taskId: string; assignees: Assignees; people: Person[]; viewerId: string; className?: string }) {
+export function AssigneesEditor({ taskId, assignees, people, viewerId, faces = false, className = "max-w-md" }: { taskId: string; assignees: Assignees; people: Person[]; viewerId: string; faces?: boolean; className?: string }) {
   const [value, setValue] = useState<string[]>(() => idsOf(assignees));
   const [pending, startTransition] = useTransition();
   // Someone on the task who is no longer a worker here stays pickable, so saving doesn't silently drop them.
@@ -133,7 +140,7 @@ export function AssigneesEditor({ taskId, assignees, people, viewerId, className
       if (!toastResult(result)) setValue(current);
     });
   }
-  return <AssigneePicker label="Assigned to" value={value} onChange={setValue} options={options} onClose={save} disabled={pending} className={className} />;
+  return <AssigneePicker label="Assigned to" value={value} onChange={setValue} options={options} onClose={save} disabled={pending} faces={faces} className={className} />;
 }
 
 type PickField = "projectId" | "goalId" | "priority";
