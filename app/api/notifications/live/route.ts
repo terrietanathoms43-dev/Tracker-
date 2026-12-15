@@ -13,6 +13,6 @@ export async function GET() {
     userId: viewer.userId,
     orgId: viewer.orgId,
     unread,
-    items: items.map(({ id, title, href, readAt }) => ({ id, title, href: safePath(href), readAt })),
+    items: items.map(({ id, title, body, href, readAt }) => ({ id, title, body, href: safePath(href), readAt })),
   }, { headers });
 }
