@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { alertEnabled, getDeviceStatus, playAlertSound, setAlertEnabled, unlockAlertSound } from "@/lib/notification-alerts";
 
-type Item = { id: string; title: string; href: string; readAt: string | null };
+type Item = { id: string; title: string; body: string | null; href: string; readAt: string | null };
 type Snapshot = { userId: string; orgId: string; unread: number; items: Item[] };
 const INTERVAL = 15_000;
 
@@ -56,6 +56,7 @@ export function LiveNotificationAlerts() {
         const latest = fresh[0];
         if (document.visibilityState === "visible") {
           toast(fresh.length === 1 ? latest.title : fresh.length + " new notifications", {
+            description: fresh.length === 1 ? latest.body?.replace(/\s+/g, " ").trim().slice(0, 180) || undefined : fresh.slice(0, 3).map((item) => item.title).join(" · "),
             action: { label: "View", onClick: () => router.push(fresh.length === 1 ? latest.href : "/notifications") },
           });
         }
