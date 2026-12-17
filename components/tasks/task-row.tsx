@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "cn";
-import { ChevronDown, ClipboardCheck, CornerDownRight, GitMerge, Lock, MessageSquareText, Repeat, Siren, XCircle } from "lucide-react";
+import { ChevronDown, ClipboardCheck, Trash2, CornerDownRight, GitMerge, Lock, MessageSquareText, Repeat, Siren, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { PriorityGlyph } from "@/components/priority-glyph";
@@ -26,7 +26,8 @@ import { useTaskSelection } from "./selection";
 import { SendLocalButton } from "./send-local";
 import { useGroupSave } from "./group-save";
 import { GroupChip } from "./task-group";
-import { TaskActionSheet, TaskMenu } from "./task-menu";
+import { deleteWording, useHiddenTaskIds } from "./pending-delete";
+import { DeleteDialog, TaskActionSheet, TaskMenu } from "./task-menu";
 import { useLongPress } from "./use-long-press";
 
 // One dense task row that opens up in place (docs/PLAN.md, 2026-11-03 log): the title is the link to the task
@@ -71,7 +72,7 @@ export function TaskRow({
   trailing = task.listMeta?.trailing ? <span className="hidden text-[13px] text-muted-foreground sm:inline">{task.listMeta.trailing}</span> : undefined,
   attributes = task.listMeta?.attributes,
   subTasksFold,
-  folded = false,
+  folded: foldedProp = false,
 }: {
   task: TaskListItem;
   today: string;
@@ -101,6 +102,10 @@ export function TaskRow({
   // Code red (2026-12-01 log): unflagged work in a code-red project greys out; `frozen` (strict, for this viewer)
   // drops the row's actions like readOnly — the row still opens for reading.
   const actionsOff = readOnly || task.frozen;
+  // A task deleted with Undo still waiting (components/tasks/pending-delete.ts) folds away like a hidden group row.
+  const hiddenIds = useHiddenTaskIds();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const folded = foldedProp || hiddenIds.has(task.id);
   const dimmed = codeRedDimmed(task);
   const canOpenCompletion = !actionsOff && (task.proposal === null || task.proposal === "approved") && (statusDef(statuses, task.status).kind === "open" || statusDef(statuses, task.status).kind === "in_progress");
   // Ticking rows (docs/PLAN.md, 2026-11-04 log): only where the page put a selection around its lists.
@@ -132,7 +137,7 @@ export function TaskRow({
         // Opening is a little slower than folding (450ms against 300ms), so the rows coming back can be followed.
         "group relative grid transition-[grid-template-rows,opacity] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
         folded ? "grid-rows-[0fr] border-b-0! opacity-0 duration-300" : "grid-rows-[1fr] duration-[450ms]",
-        selected && "bg-sidebar-accent/50", task.proposal === "pending" && "bg-status-amber-bg/40", task.proposal === "declined" && "bg-status-red-bg/30", local && "bg-muted/40", urgent && "shadow-[inset_3px_0_0_var(--priority-urgent)]", !folded && dimmed && "opacity-55",
+        selected && "bg-sidebar-accent/50", task.proposal === "pending" && "bg-status-amber-bg/40", task.proposal === "declined" && "bg-status-red-bg/30", local && "bg-local-bg/50 shadow-[inset_3px_0_0_var(--color-local-edge)]", urgent && "shadow-[inset_3px_0_0_var(--priority-urgent)]", !folded && dimmed && "opacity-55",
         !folded && task.contextOnly && !dimmed && !selected && !open && "opacity-65 hover:opacity-100 focus-within:opacity-100")}
       {...handlers}
       data-task-row={task.id}
@@ -169,7 +174,7 @@ export function TaskRow({
         ) : task.proposal === "declined" ? (
           <XCircle className="size-4 shrink-0 text-status-red-fg" aria-label="Declined" role="img" />
         ) : local ? (
-          <Lock className="size-4 shrink-0 text-muted-foreground" aria-label="Local: not on the main board" role="img" />
+          <Lock className="size-4 shrink-0 text-local-fg" aria-label="Local: not on the main board" role="img" />
         ) : canOpenCompletion ? (
           <button
             type="button"
@@ -246,7 +251,7 @@ export function TaskRow({
             <span className="flex min-w-0 items-center gap-1.5">
               {reason ? <ReasonChip reason={reason} className="sm:hidden" /> : null}
               {local ? (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground" data-proposal-chip>
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-local-bg px-1.5 py-0.5 text-[11px] font-medium text-local-fg" data-proposal-chip>
                   <Lock className="size-3" aria-hidden />
                   Local
                 </span>
@@ -280,6 +285,20 @@ export function TaskRow({
         )}
         <AssigneeStack assignees={task.assignees} className="relative" />
         {actionsOff ? null : <TaskMenu task={task} className="hidden opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 md:grid" />}
+        {actionsOff || !task.canDelete ? null : (
+          // Asks first, then the toast's Undo can bring it back for 30 seconds (2026-12-17). Desktop shows it on hover beside the
+          // chevron; phones keep it in the long-press sheet, so lists never carry a red icon on every row.
+          <button
+            type="button"
+            aria-label={`${deleteWording(task).verb}: ${label}`}
+            title={deleteWording(task).verb}
+            onClick={() => setConfirmDelete(true)}
+            data-row-delete
+            className="mr-1 hidden size-7 shrink-0 place-items-center rounded-md text-muted-foreground opacity-0 transition-[color,background-color,opacity] outline-none group-hover:opacity-100 hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring md:grid"
+          >
+            <Trash2 className="size-4" aria-hidden />
+          </button>
+        )}
         <button
           type="button"
           aria-expanded={open}
@@ -290,6 +309,7 @@ export function TaskRow({
         >
           <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} aria-hidden />
         </button>
+        {confirmDelete ? <DeleteDialog task={task} onClose={() => setConfirmDelete(false)} /> : null}
         <TaskActionSheet task={task} open={sheetOpen} onOpenChange={setSheetOpen} readOnly={actionsOff} />
       </div>
       {note ? (

@@ -57,9 +57,9 @@ export function describeLocalChain(steps: string[]): string {
  */
 export function LocalStrip({ taskId, needsSignOff, chain, mine }: { taskId: string; needsSignOff: boolean; chain: string[]; mine: boolean }) {
   return (
-    <div className="grid gap-2 border-b bg-muted/50 px-5 py-3 md:px-6" data-local-strip={needsSignOff ? "sign-off" : "publish"}>
+    <div className="grid gap-2 border-b border-local-edge/30 bg-local-bg px-5 py-3 text-local-fg md:px-6" data-local-strip={needsSignOff ? "sign-off" : "publish"}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <Lock className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <Lock className="size-4 shrink-0" aria-hidden />
         <p className="min-w-0 flex-1 basis-48 text-base">
           <span className="font-medium">Local task</span>
           {mine ? " · not on the main board; anyone with the link can read it." : " · not on the main board — you can read it because you have the link."}
@@ -67,7 +67,7 @@ export function LocalStrip({ taskId, needsSignOff, chain, mine }: { taskId: stri
         {mine ? <SendLocalButton taskId={taskId} needsSignOff={needsSignOff} /> : null}
       </div>
       {mine ? (
-        <p className="text-[13px] text-muted-foreground">
+        <p className="text-[13px] opacity-80">
           {needsSignOff
             ? `Sending it starts the sign-off: ${describeLocalChain(chain)}. It shows as waiting until every step is signed; then it is live and the people on it are told.`
             : "No sign-off applies here, so publishing makes it a live task at once and tells the people on it."}

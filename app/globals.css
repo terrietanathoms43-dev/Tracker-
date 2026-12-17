@@ -249,6 +249,11 @@
    --color-status-teal-bg: var(--status-teal-bg);
    --color-status-teal-fg: var(--status-teal-fg);
    --color-status-teal-dot: var(--status-teal-dot);
+   /* Local tasks (2026-12-17): one highlight wherever they are listed, teal because no built-in status uses it.
+      Change it here and every row, chip and section follows. */
+   --color-local-bg: var(--status-teal-bg);
+   --color-local-fg: var(--status-teal-fg);
+   --color-local-edge: var(--status-teal-dot);
    --color-status-blue-bg: var(--status-blue-bg);
    --color-status-blue-fg: var(--status-blue-fg);
    --color-status-blue-dot: var(--status-blue-dot);

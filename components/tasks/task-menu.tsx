@@ -39,6 +39,7 @@ import { idsOf } from "@/lib/tasks/assignees";
 import { menuStatuses, statusDef } from "@/lib/statuses";
 import type { TaskFormOptions, TaskListItem } from "@/lib/tasks/types";
 import { toastResult } from "@/lib/toast-result";
+import { deleteWithUndo, deleteWording } from "@/components/tasks/pending-delete";
 import { AssigneePicker } from "./assignee-picker";
 import { AttachTaskDialog } from "./attach-task-dialog";
 import { StatusMenuItems, useChangeStatus } from "./status-menu";
@@ -157,23 +158,37 @@ function AttachDialog({ task, kind, onClose }: { task: TaskListItem; kind: "goal
   );
 }
 
-function DeleteDialog({ task, onClose }: { task: TaskListItem; onClose: () => void }) {
-  const { pending, save } = useSave(onClose);
+/** Deletes with Undo (components/tasks/pending-delete.ts): the row goes at once, the server hears of it after the toast. */
+export function deleteTaskWithUndo(task: Pick<TaskListItem, "id" | "title" | "proposal">, onUndo?: () => void) {
+  deleteWithUndo({ ids: [task.id], message: `${deleteWording(task).done}: “${task.title}”`, send: () => deleteTask({ taskId: task.id }), onUndo });
+}
+
+/** The confirm every single delete asks first (rows, menus, the task page); Undo then stays on the toast for 30 seconds. */
+export function DeleteDialog({ task, onClose, onConfirm }: { task: Pick<TaskListItem, "id" | "title" | "proposal">; onClose: () => void; onConfirm?: () => void }) {
+  const { verb } = deleteWording(task);
   return (
     <Dialog open onOpenChange={(o) => (o ? undefined : onClose())}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{task.proposal === "pending" || task.proposal === "declined" ? "Withdraw proposal?" : task.proposal === "local" ? "Delete local task?" : "Delete task?"}</DialogTitle>
+          <DialogTitle>{verb}?</DialogTitle>
           <DialogDescription>
-            &ldquo;{task.title}&rdquo; and all of its progress updates, comments and history will be removed permanently.
+            &ldquo;{task.title}&rdquo; and all of its progress updates, comments and history will be removed. You can undo it for 30 seconds.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="destructive" disabled={pending} onClick={() => save(() => deleteTask({ taskId: task.id }))}>
-            {task.proposal === "pending" || task.proposal === "declined" ? "Withdraw" : task.proposal === "local" ? "Delete local task" : "Delete task"}
+          <Button
+            variant="destructive"
+            autoFocus
+            onClick={() => {
+              onClose();
+              if (onConfirm) onConfirm();
+              else deleteTaskWithUndo(task);
+            }}
+          >
+            {verb}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -185,9 +200,9 @@ function DeleteDialog({ task, onClose }: { task: TaskListItem; onClose: () => vo
 function MenuDialogs({ task, dialog, onClose }: { task: TaskListItem; dialog: MenuDialog; onClose: () => void }) {
   if (dialog === "assign") return <AssignDialog task={task} onClose={onClose} />;
   if (dialog === "goal" || dialog === "project") return <AttachDialog task={task} kind={dialog} onClose={onClose} />;
+  if (dialog === "delete") return <DeleteDialog task={task} onClose={onClose} />;
   if (dialog === "parent") return <AttachTaskDialog taskIds={[task.id]} title={task.title} onClose={onClose} />;
   if (dialog === "group") return <AttachTaskDialog mode="group" intoOwnGroup={task.group !== null} taskIds={[task.id]} title={task.title} onClose={onClose} />;
-  if (dialog === "delete") return <DeleteDialog task={task} onClose={onClose} />;
   return null;
 }
 

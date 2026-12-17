@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import { DeleteTaskButton } from "./delete-task-button";
 import { CheckCircle2, Clock, Flag, OctagonAlert, Repeat } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -228,6 +229,7 @@ export function TaskSidebar({
   today,
   timeZone,
   now,
+  canDelete = false,
 }: {
   detail: TaskDetail;
   abilities: TaskAbilities;
@@ -248,6 +250,8 @@ export function TaskSidebar({
   today: string;
   timeZone: string;
   now: Date;
+  /** Whether the viewer may delete this task (canDeleteTask, never a goal's closer): the button under Details. */
+  canDelete?: boolean;
 }) {
   const edit = abilities.edit;
   const status = statusDef(statuses, detail.status);
@@ -421,6 +425,7 @@ export function TaskSidebar({
           </Fact>
         </dl>
       </section>
+      {canDelete ? <DeleteTaskButton task={{ id: detail.id, title: detail.title, proposal: detail.proposalStatus }} /> : null}
     </>
   );
 }
