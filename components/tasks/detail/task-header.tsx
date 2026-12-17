@@ -3,7 +3,7 @@
 import { useStatusCatalog } from "@/components/status-catalog";
 
 import { cn } from "cn";
-import { ClipboardCheck, CornerDownRight, GitMerge, Link2, Lock, MessageSquareWarning, NotebookPen } from "lucide-react";
+import { ClipboardCheck, CornerDownRight, GitMerge, Link2, Lock, MessageSquareWarning } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -13,25 +13,31 @@ import { CharacterCounter } from "@/components/character-counter";
 import { endedWithoutCompletion, statusDef } from "@/lib/statuses";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
+import { Collapse } from "@/components/ui/collapse";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { PROPOSAL_STATUS_LABELS } from "@/lib/constants";
 import { LIMITS } from "@/lib/limits";
 import { stripMarkdown } from "@/lib/markdown";
+import { formatTime } from "@/lib/recurrence";
 import { describeSubTasks } from "@/lib/tasks/sub-tasks";
-import type { TaskAbilities, TaskDetail, UpdateContext } from "@/lib/tasks/types";
+import type { Person, TaskAbilities, TaskDetail, UpdateContext } from "@/lib/tasks/types";
 import { toastResult } from "@/lib/toast-result";
+import { AssigneesInline } from "../assignee-stack";
 import { CloserChip } from "../closer-chip";
+import { DueLabel } from "../due-label";
 import { FOCUS_UPDATE_EVENT } from "../task-actions";
 import { AddSubTaskButton } from "./add-sub-task";
-import { StatusEditor } from "./detail-editors";
+import { AssigneesEditor, StatusEditor } from "./detail-editors";
 import { CodeRedFlag } from "./code-red-flag";
-import { InlineUpdate } from "./inline-update";
+import { DueChangeEditor } from "./due-change";
+import { CLOSE_UPDATE_EVENT, InlineUpdate, UPDATE_OPEN_EVENT } from "./inline-update";
 import { SHOW_COMMENTS_EVENT } from "./task-history";
 
 // The task page header (2026-11-30): the back arrow (the browser's Back, components/back-link.tsx), then the top row
-// (title, editable; copy link; Update progress; + for a sub-task), the Update progress area that opens under it, and
-// the status (assignees and priority moved to the sidebar on 2026-12-05).
+// (title, editable; copy link and + for a sub-task), the Update progress area that opens under it, and the status
+// with who it is assigned to beside it (2026-12-15: assignees came back up from the sidebar, and the big Update
+// progress button gave way to the small Edit on the sidebar's Latest progress card, which opens the same area).
 
 /** The title, editable in place for people who may edit: Enter saves, Escape cancels. */
 function TitleEditor({ detail, editable }: { detail: TaskDetail; editable: boolean }) {
@@ -94,20 +100,25 @@ function TitleEditor({ detail, editable }: { detail: TaskDetail; editable: boole
   );
 }
 
-/** One fact in the header's second row: a small label over its value or control. */
-function Fact({ label, children }: { label: string; children: ReactNode }) {
+/**
+ * One cell of the key controls strip (2026-12-15): its label in the weight of a card heading and the control. On a wide
+ * screen the cells sit side by side, an equal third each, with the label above the control, so Status, Assigned to and Due fit in one row; on a
+ * phone they stack, each label beside its control.
+ */
+function KeyControl({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid min-w-0 gap-1">
-      <span className="text-[12px] font-medium text-muted-foreground">{label}</span>
+    <div className="flex min-w-0 items-center gap-3 px-4 py-2.5 sm:flex-1 sm:basis-0 sm:flex-col sm:items-start sm:gap-1 sm:px-3.5">
+      <span className="shrink-0 text-[13px] font-semibold text-foreground">{label}</span>
       <div className="flex min-h-9 min-w-0 items-center">{children}</div>
     </div>
   );
 }
 
 /**
- * The top of the task page (2026-11-30): the title with the copy-link button, Update progress and the small + for a
- * sub-task; the Update progress area, which opens downward from that row; then the status (editable for whoever may
- * change it), with the chips that say what the task is part of. Assignees and priority are in the sidebar (2026-12-05).
+ * The top of the task page: the title with the copy-link button and the small + for a sub-task; the Update progress
+ * area, which opens downward from that row (asked for by the Latest progress card's Edit, U or the palette); then the
+ * status and the assignees (editable for whoever may change them), with the chips that say what the task is part of.
+ * Priority and the rest are in the sidebar.
  */
 export function TaskHeader({
   detail,
@@ -117,6 +128,10 @@ export function TaskHeader({
   subTaskIds,
   works = abilities.progress,
   canFlagCodeRed = false,
+  dueImmediate = false,
+  dueWaiting = false,
+  people,
+  viewerId,
 }: {
   detail: TaskDetail;
   abilities: TaskAbilities;
@@ -129,6 +144,13 @@ export function TaskHeader({
   works?: boolean;
   /** Leaders and admins flag the task as its project's critical work (code red, 2026-12-01 log). */
   canFlagCodeRed?: boolean;
+  /** The due date's control in the key controls strip (2026-12-15): whether the viewer's change applies at once (an
+   * admin, or a task not live yet) and whether one already waits for an admin. */
+  dueImmediate?: boolean;
+  dueWaiting?: boolean;
+  /** Who the task may be assigned to. */
+  people: Person[];
+  viewerId: string;
 }) {
   const statuses = useStatusCatalog(detail.project?.id);
   const [updating, setUpdating] = useState(false);
@@ -140,24 +162,33 @@ export function TaskHeader({
   const back = proposal ? { href: "/proposals", label: "Proposals" } : local || works ? { href: "/home?view=list", label: "Tasks" } : { href: "/goals", label: "Goals" };
   const canUpdate = updateContext !== null && !proposal && !local;
   const canAddSubTask = abilities.edit && subTaskIds !== null;
-  // One filled button at a time (2026-11-30): Update progress is the page's main action, unless the banner holds the
-  // viewer's own move (Mark unblocked on a blocked task, Approve on one awaiting their approval) or the task is closed.
   const currentStatus = statusDef(statuses, detail.status);
-  const bannerAction = (currentStatus.kind === "blocked" && abilities.progress) || (currentStatus.kind === "awaiting_approval" && abilities.approve);
-  const updateIsPrimary = !currentStatus.closed && !bannerAction;
 
-  // U, the palette and the button all ask for the form with FOCUS_UPDATE_EVENT: open it and bring the cursor there.
+  // U, the palette and the Latest progress card's Edit all ask for the form with FOCUS_UPDATE_EVENT: open it and bring
+  // the cursor there.
   useEffect(() => {
     if (!canUpdate) return;
     function open() {
       setUpdating(true);
       setFocusKey((key) => key + 1);
     }
+    const close = () => setUpdating(false);
     window.addEventListener(FOCUS_UPDATE_EVENT, open);
-    return () => window.removeEventListener(FOCUS_UPDATE_EVENT, open);
+    window.addEventListener(CLOSE_UPDATE_EVENT, close);
+    return () => {
+      window.removeEventListener(FOCUS_UPDATE_EVENT, open);
+      window.removeEventListener(CLOSE_UPDATE_EVENT, close);
+    };
   }, [canUpdate]);
 
+  // Tell the Latest progress card's button whether the area is open, so it reads Close and folds it on a second press.
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent(UPDATE_OPEN_EVENT, { detail: updating }));
+  }, [updating]);
+
   const status = currentStatus;
+  // The key controls strip's wash: the status's own colour; a proposal is amber, a local task plain.
+  const tone = local ? null : proposal ? "amber" : status.tone;
   return (
     <header className="mb-5 min-w-0">
       <BackLink href={back.href} label={back.label} />
@@ -166,6 +197,8 @@ export function TaskHeader({
           <TitleEditor key={detail.title} detail={detail} editable={abilities.edit} />
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {/* The siren, first of the page's buttons (2026-12-15): leaders and admins flag or clear it on any task; everyone
+              sees it lit on a flagged one. */}
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
@@ -186,32 +219,6 @@ export function TaskHeader({
             </TooltipTrigger>
             <TooltipContent>Copy link</TooltipContent>
           </Tooltip>
-          {canUpdate ? (
-            <Button
-              variant={updateIsPrimary ? "default" : updating ? "secondary" : "outline"}
-              aria-expanded={updating}
-              aria-controls="update-progress"
-              onClick={() => {
-                if (updating) return setUpdating(false);
-                setUpdating(true);
-                setFocusKey((key) => key + 1);
-              }}
-              data-update-progress-toggle
-            >
-              <NotebookPen aria-hidden />
-              Update progress
-              {/* On the filled button the key takes the label's own colour at full strength (white on the light theme's
-                  blue, the dark label on the dark theme's lighter blue): the muted look is unreadable there. */}
-              <kbd
-                className={cn(
-                  "ml-1 hidden rounded border px-1 font-sans text-[11px] sm:inline",
-                  updateIsPrimary ? "border-primary-foreground/50 bg-transparent text-primary-foreground" : "border-current/20 opacity-60",
-                )}
-              >
-                U
-              </kbd>
-            </Button>
-          ) : null}
           {canAddSubTask ? (
             <AddSubTaskButton
               task={{
@@ -226,31 +233,80 @@ export function TaskHeader({
           ) : null}
         </div>
       </div>
-      {canUpdate ? <InlineUpdate context={updateContext} fresh={detail.lastUpdate === null} open={updating} focusKey={focusKey} onClose={() => setUpdating(false)} /> : null}
-      <div className="mt-4 flex flex-wrap items-end gap-x-5 gap-y-3 text-[13px] text-muted-foreground">
-        <Fact label="Status">
-          {local ? (
-            <span className="inline-flex h-6 items-center gap-1.5 rounded-md bg-muted px-2 text-[13px] font-medium whitespace-nowrap text-muted-foreground" data-local-chip>
-              <Lock className="size-3.5" aria-hidden />
-              {PROPOSAL_STATUS_LABELS.local} · only you can see it
-            </span>
-          ) : proposal ? (
-            <span className="inline-flex h-6 items-center gap-1.5 rounded-md bg-status-amber-bg px-2 text-[13px] font-medium whitespace-nowrap text-status-amber-fg">
-              <ClipboardCheck className="size-3.5" aria-hidden />
-              {PROPOSAL_STATUS_LABELS[detail.proposalStatus!]}
-            </span>
-          ) : abilities.progress ? (
-            <StatusEditor taskId={detail.id} status={detail.status} allowReject={abilities.reject} hasParent={detail.parent !== null} projectId={detail.project?.id} />
-          ) : (
-            <StatusBadge status={status} />
-          )}
-        </Fact>
-        {detail.codeRed || canFlagCodeRed ? (
-          <Fact label="Code red">
-            <CodeRedFlag taskId={detail.id} flagged={detail.codeRed} canManage={canFlagCodeRed} />
-          </Fact>
-        ) : null}
-      </div>
+      {canUpdate ? <InlineUpdate context={updateContext} open={updating} focusKey={focusKey} onClose={() => setUpdating(false)} /> : null}
+      {/* The key controls (2026-12-15): what state the task is in and who has it, side by side under the title. While
+          the Update progress form is open (it has its own status and hand-over) they fade and fold away as it slides
+          open above them, gone by the time it is fully open, and come back the same way when it closes. */}
+      <Collapse open={!updating} appear={false}>
+        <div className="pt-4">
+          <div
+            className="flex flex-col rounded-xl border sm:flex-row sm:items-stretch"
+            style={
+              tone
+                ? {
+                    // A faint wash of the status colour (2026-12-15): the state reads at a glance, before a word.
+                    backgroundColor: `color-mix(in oklab, var(--status-${tone}-bg) 55%, transparent)`,
+                    borderColor: `color-mix(in oklab, var(--status-${tone}-dot) 30%, var(--border))`,
+                  }
+                : undefined
+            }
+            data-task-key-controls
+            data-tone={tone ?? undefined}
+          >
+            <KeyControl label="Status">
+              {local ? (
+                <span className="inline-flex h-9 items-center gap-2 rounded-md bg-muted px-3 text-[14px] font-medium whitespace-nowrap text-muted-foreground" data-local-chip>
+                  <Lock className="size-4" aria-hidden />
+                  {PROPOSAL_STATUS_LABELS.local} · {abilities.edit ? "only you can change it" : "shared by link"}
+                </span>
+              ) : proposal ? (
+                <span className="inline-flex h-9 items-center gap-2 rounded-md bg-status-amber-bg px-3 text-[14px] font-medium whitespace-nowrap text-status-amber-fg">
+                  <ClipboardCheck className="size-4" aria-hidden />
+                  {PROPOSAL_STATUS_LABELS[detail.proposalStatus!]}
+                </span>
+              ) : abilities.progress ? (
+                <StatusEditor taskId={detail.id} status={detail.status} allowReject={abilities.reject} hasParent={detail.parent !== null} projectId={detail.project?.id} />
+              ) : (
+                <StatusBadge status={status} size="lg" />
+              )}
+            </KeyControl>
+            <div className="h-px bg-current/10 sm:h-auto sm:w-px" aria-hidden />
+            {/* Who has it, written out (2026-12-15): faces with names; the reassign mark shows on hover. */}
+            <KeyControl label="Assigned to">
+              {abilities.edit ? (
+                <AssigneesEditor key={JSON.stringify(detail.assignees)} taskId={detail.id} assignees={detail.assignees} people={people} viewerId={viewerId} faces className="max-w-full" />
+              ) : (
+                <AssigneesInline assignees={detail.assignees} className="text-[14px]" />
+              )}
+            </KeyControl>
+            <div className="h-px bg-current/10 sm:h-auto sm:w-px" aria-hidden />
+            {/* When it is due (2026-12-15): the date is the button that opens Change date; read-only for the rest. */}
+            <KeyControl label="Due">
+              {abilities.edit ? (
+                <DueChangeEditor
+                  key={detail.dueDate ?? ""}
+                  taskId={detail.id}
+                  due={detail.dueDate}
+                  today={today}
+                  immediate={dueImmediate}
+                  waiting={dueWaiting}
+                  repeats={detail.recurrence !== null}
+                  time={detail.dueTime}
+                  closed={status.closed}
+                  pill
+                />
+              ) : detail.dueDate ? (
+                <span className="text-[14px]">
+                  <DueLabel due={detail.dueDate} today={today} status={status} className="text-[14px]" />
+                  {detail.dueTime ? <span className="text-muted-foreground"> · {formatTime(detail.dueTime)}</span> : null}
+                </span>
+              ) : (
+                <span className="text-[14px] text-muted-foreground">No due date</span>
+              )}
+            </KeyControl>
+          </div>
+        </div>
+      </Collapse>
       {/* What holds the task, where you act on it (2026-11-30): beside the status, not at the foot of the card. */}
       {!status.closed && detail.openComments > 0 ? (
         <a
@@ -272,6 +328,8 @@ export function TaskHeader({
         </a>
       ) : null}
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px] text-muted-foreground empty:hidden">
+        {/* Code red (2026-12-15: back to its own button, as it was), right under the status. */}
+        {detail.codeRed || canFlagCodeRed ? <CodeRedFlag taskId={detail.id} flagged={detail.codeRed} canManage={canFlagCodeRed} /> : null}
         {detail.parent !== null ? (
           <Link
             href={`/tasks/${detail.parent.id}`}

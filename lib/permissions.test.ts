@@ -146,9 +146,11 @@ describe("planning, approvals, administration", () => {
 });
 
 describe("navigation", () => {
-  it("gives stakeholders three destinations and everyone else six, Reports last", () => {
+  it("shows the policy management destination only to leaders and admins", () => {
     expect(navFor({ orgRole: "stakeholder" })).toEqual(["home", "goals", "proposals", "reports"]);
     expect(navFor({ orgRole: "member" })).toEqual(["home", "my-work", "goals", "members", "proposals", "reports"]);
+    expect(navFor({ orgRole: "leader" })).toContain("policies");
+    expect(navFor({ orgRole: "admin" })).toContain("policies");
   });
 });
 
@@ -196,11 +198,13 @@ describe("local tasks (2026-11-06 log)", () => {
   const assignee = viewer("member", "u2");
   const leader = viewer("leader", "u3");
 
-  it("is read, edited and deleted by its maker alone, even by a leader or someone assigned to it", () => {
+  it("reads by link like an unlisted video, but is edited and deleted by its maker alone (2026-12-14)", () => {
     expect(canReadTask(maker, local)).toBe(true);
-    expect(canReadTask(assignee, local)).toBe(false);
-    expect(canReadTask(leader, local)).toBe(false);
-    expect(canReadTask(viewer("admin", "u4"), local)).toBe(false);
+    expect(canReadTask(assignee, local)).toBe(true);
+    expect(canReadTask(leader, local)).toBe(true);
+    expect(canReadTask(viewer("admin", "u4"), local)).toBe(true);
+    expect(canReadTask(viewer("stakeholder", "u5"), local)).toBe(true);
+    expect(canReadTask(viewer("member", "u5", "org2"), local)).toBe(false);
     expect(canEditTask(maker, local)).toBe(true);
     expect(canEditTask(leader, local)).toBe(false);
     expect(canDeleteTask(maker, local)).toBe(true);

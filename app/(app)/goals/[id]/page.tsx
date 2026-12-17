@@ -1,4 +1,3 @@
-import { catalogOf } from "@/lib/statuses";
 import { WorkflowPolicySection } from "@/components/tasks/workflow-policy-section";
 import { GitBranch } from "lucide-react";
 import type { Metadata } from "next";
@@ -13,16 +12,18 @@ import { GoalStatusBadge, isPastTarget, OwnerLabel, RepeatLabel, TargetLabel } f
 import { GoalStatusActions } from "@/components/goals/goal-status-actions";
 import { PlanningHeader, PlanningSummary } from "@/components/goals/planning-header";
 import { SubGoals } from "@/components/goals/sub-goals";
-import { PlanningTasks } from "@/components/projects/task-groups";
+import { TaskListContent } from "@/components/tasks/task-list-content";
+import { groupedTaskList } from "@/lib/dal/task-list";
+import { parseFilters } from "@/lib/tasks/filters";
+import type { TaskListQuery } from "@/lib/tasks/list-model";
 import { CloserHome } from "@/components/tasks/closer-chip";
 import { QuickAddTask } from "@/components/tasks/quick-add-task";
-import { SelectionProvider } from "@/components/tasks/selection";
 import { approvalSettings } from "@/lib/dal/approvals";
 import { connectionsOf, getGoal, listGoals, ownerOptions, parentGoalOptions, subGoalsOf } from "@/lib/dal/goals";
 import { pinnedProjectIds, projectOptions } from "@/lib/dal/projects";
 import { catchUpRecurrences } from "@/lib/dal/recurrence";
-import { tasksForGoal } from "@/lib/dal/tasks";
-import { canCompleteGoal, canCreatePlanning, canCreateTask, canManagePlanning, isLeader, isStakeholder } from "@/lib/permissions";
+import { goalDirectTaskCount } from "@/lib/dal/task-list";
+import { canCompleteGoal, canCreatePlanning, canCreateTask, canManagePlanning } from "@/lib/permissions";
 import { dayKey } from "@/lib/time";
 import { requireViewer } from "@/lib/viewer";
 
@@ -42,10 +43,10 @@ export default async function GoalPage(props: PageProps<"/goals/[id]">) {
   const manage = canManagePlanning(viewer);
   const create = canCreatePlanning(viewer);
   // One round trip; nothing renders unless getGoal finds the goal in this workspace for a viewer who may read it.
-  const [goal, subGoals, tasks, connections, people, projects, parents, allGoals, pinned] = await Promise.all([
+  const [goal, subGoals, directTaskCount, connections, people, projects, parents, allGoals, pinned] = await Promise.all([
     getGoal(viewer, id),
     subGoalsOf(viewer, id),
-    tasksForGoal(viewer, id),
+    goalDirectTaskCount(viewer, id),
     connectionsOf(viewer, id),
     manage || create ? ownerOptions(viewer) : [],
     manage || create ? projectOptions(viewer) : [],
@@ -83,9 +84,13 @@ export default async function GoalPage(props: PageProps<"/goals/[id]">) {
     />
   ) : null;
   const deleteDialog = manage ? (
-    <GoalDeleteDialog goal={{ id: goal.id, title: goal.title, projectId: goal.project.id, projectName: goal.project.name, tasks: tasks.filter((task) => task.goal?.id === goal.id && !task.goalCloser).length, subGoals: goal.subGoals }} />
+    <GoalDeleteDialog goal={{ id: goal.id, title: goal.title, projectId: goal.project.id, projectName: goal.project.name, tasks: directTaskCount, subGoals: goal.subGoals }} />
   ) : null;
 
+  const rawList = await props.searchParams;
+  const listSort = parseFilters(rawList).sort;
+  const listQuery: TaskListQuery = { source: "goal", orgId: viewer.orgId, project: goal.project.id, goal: id, filters: {}, sort: listSort, today };
+  const listData = await groupedTaskList(viewer, listQuery);
   return (
     <div className="mx-auto max-w-3xl">
       <PlanningHeader
@@ -142,11 +147,12 @@ export default async function GoalPage(props: PageProps<"/goals/[id]">) {
           choices={allGoals.map((each) => ({ id: each.id, title: each.title, projectName: each.project.name }))}
           canEdit={manage}
         />
-        <SelectionProvider enabled={!isStakeholder(viewer)} canDelete={isLeader(viewer)}>
-          <CloserHome goalId={goal.id}>
-            <PlanningTasks items={tasks} today={today} statuses={catalogOf(viewer.catalogs, goal.project.id)} readOnly={isStakeholder(viewer)} empty={active ? "No tasks serve this goal yet. Add one above." : "No tasks served this goal."} />
-          </CloserHome>
-        </SelectionProvider>
+        <CloserHome goalId={goal.id}>
+          <section className="min-w-0">
+            <h2 className="mb-3 text-base font-semibold">Tasks <span className="text-muted-foreground">{listData.summary.total}</span></h2>
+            <TaskListContent viewer={viewer} query={listQuery} data={listData} returnTo={`/goals/${id}?sort=${listSort}`} />
+          </section>
+        </CloserHome>
       </div>
     </div>
   );

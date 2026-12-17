@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
+import { after } from "next/server";
 import { GroupSection } from "@/components/tasks/detail/group-section";
 import { SubTasksSection } from "@/components/tasks/detail/sub-tasks-section";
 import { TaskDrafts } from "@/components/tasks/detail/task-drafts";
 import { TaskHeader } from "@/components/tasks/detail/task-header";
 import { TaskHistory } from "@/components/tasks/detail/task-history";
 import { EditLock } from "@/components/tasks/detail/edit-lock";
+import { ProjectSwitchPrompt } from "@/components/tasks/detail/project-switch";
 import { TaskOverview, TaskSidebar } from "@/components/tasks/detail/task-overview";
 import { UpstreamCard } from "@/components/tasks/detail/upstream-card";
 import { CurrentTask } from "@/components/tasks/task-actions";
@@ -17,7 +19,10 @@ import { draftsForTask } from "@/lib/dal/drafts";
 import { pendingDueChangeForTask } from "@/lib/dal/due-changes";
 import { editLockHolder } from "@/lib/dal/edit-locks";
 import { listHistory } from "@/lib/dal/history";
+import { taskPreview } from "@/lib/dal/link-preview";
+import { recordTaskView } from "@/lib/dal/task-views";
 import { pinnedProjectIds } from "@/lib/dal/projects";
+import { scopedProject } from "@/lib/project-scope-server";
 import { activePlanning, getTask, listLinks, taskPeople, tasksForGroup, tasksForParent } from "@/lib/dal/tasks";
 import { limitOf } from "@/lib/limits";
 import { canApproveTask, canEditTask, canGroupTask, canManagePlanning, canReadTask, canRejectTask, canUpdateProgress, isAdmin, isWorker } from "@/lib/permissions";
@@ -35,7 +40,22 @@ import { requireViewer } from "@/lib/viewer";
 
 // /tasks/[id]: one task.
 
-export const metadata: Metadata = { title: "Task" };
+/**
+ * The tab title and a shared link's preview (2026-12-14): the task's title and project, so a link pasted into Slack,
+ * WhatsApp or a post reads as the task, not "Task". Read without a viewer (preview bots are signed out), which is why
+ * it says nothing more (lib/dal/link-preview.ts); proposals and local tasks stay "Task".
+ */
+export async function generateMetadata(props: PageProps<"/tasks/[id]">): Promise<Metadata> {
+  const preview = await taskPreview((await props.params).id);
+  if (preview === null) return { title: "Task" };
+  const where = preview.project ? `A task in ${preview.project}` : "A task";
+  return {
+    title: preview.title,
+    description: `${where} on Trackwise.`,
+    openGraph: { title: preview.title, description: `${where} on Trackwise.`, siteName: "Trackwise", type: "website" },
+    twitter: { card: "summary", title: preview.title, description: `${where} on Trackwise.` },
+  };
+}
 
 /**
  * "What is this, what happened, what happens next, who must act?" (docs/BRIEF.md §5), answered top down
@@ -54,7 +74,7 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
   // The Comments and history view this browser last picked (2026-11-30): its first page comes with the page.
   const historyFilter = parseHistoryFilter((await cookies()).get(HISTORY_FILTER_COOKIE)?.value);
   // One round trip; nothing is rendered unless the viewer may read the task (a foreign id is simply not found).
-  const [found, links, history, people, planning, pinnedProjects, drafts, dueChange, lockHolder] = await Promise.all([
+  const [found, links, history, people, planning, pinnedProjects, drafts, dueChange, lockHolder, pickedProject] = await Promise.all([
     getTask(viewer, id),
     listLinks(viewer, id),
     listHistory(viewer, id, null, new Date(), historyFilter),
@@ -64,8 +84,11 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
     draftsForTask(viewer, id),
     pendingDueChangeForTask(viewer, id),
     editLockHolder(viewer, id),
+    scopedProject(viewer),
   ]);
   if (found === null || !canReadTask(viewer, found.scope)) notFound();
+  // Recently viewed (2026-12-14): written after the response, so opening a task never waits on it.
+  after(() => recordTaskView(viewer, found.detail.id));
   const { detail, scope } = found;
   // Sub-tasks (2026-11-08 log): a live, top-level task lists the tasks attached to it; a sub-task has no section of its own.
   const live = detail.proposalStatus === null || detail.proposalStatus === "approved";
@@ -143,6 +166,7 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
           closer: detail.goalCloser ? { goalTitle: detail.goal?.title ?? null, openOthers: detail.closerWaitsFor } : null,
           codeRed: detail.codeRed,
           projectCodeRedMode: detail.projectCodeRedMode,
+          requireStarted: detail.requireStarted,
         },
         people,
         defaultApprover: defaultApproverFor(people, detail.approver?.id ?? null, scope.assigneeIds),
@@ -153,19 +177,24 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
     : null;
 
   const status = statusDef(taskCatalog, detail.status);
+  const assignable = people.map(({ id: personId, name, email, image }) => ({ id: personId, name, email, image }));
   const canGroup = !lockedOut && canGroupTask(viewer, scope) && detail.parent === null && !detail.goalCloser;
   return (
     // min-w-0 all the way down: no column is ever wider than the page gives it, whatever a card holds.
     <div className="mx-auto max-w-6xl min-w-0">
       <CurrentTask id={detail.id} title={detail.goalCloser ? closerLabel(detail.title, detail.goal?.title) : detail.title} actionable={abilities.progress} />
       <EditLock taskId={detail.id} viewerId={viewer.userId} canClaim={canClaim} initialHolder={lockHolder} />
+      {/* Heading into another project (2026-12-14): only when the picker names a project and it isn't this task's. */}
+      {pickedProject !== null && pickedProject.id !== (detail.project?.id ?? null) ? (
+        <ProjectSwitchPrompt key={detail.id} from={{ id: pickedProject.id, name: pickedProject.name }} to={detail.project ? { id: detail.project.id, name: detail.project.name } : null} />
+      ) : null}
       {/* Two columns from lg (2026-12-05): the work down the main column (header with title and status, the card with
           guidelines and description, then comments and history and the rest), the sidebar on the right (latest progress,
           then assignees and the other administrative facts). On a phone the sidebar comes right after the main card. */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_1fr] lg:gap-x-6">
         <div className="min-w-0">
-          <TaskHeader detail={detail} abilities={abilities} today={today} updateContext={updateContext} subTaskIds={subTasks === null ? null : subTasks.map((item) => item.id)} works={allowed.progress} canFlagCodeRed={canManagePlanning(viewer)} />
-          <TaskOverview detail={detail} links={links} removableLinks={removableLinks} abilities={abilities} statuses={taskCatalog} localChain={localChain} timeZone={viewer.timezone} now={now} />
+          <TaskHeader detail={detail} abilities={abilities} today={today} updateContext={updateContext} subTaskIds={subTasks === null ? null : subTasks.map((item) => item.id)} works={allowed.progress} canFlagCodeRed={canManagePlanning(viewer)} people={assignable} viewerId={viewer.userId} dueImmediate={isAdmin(viewer) || !(detail.proposalStatus === null || detail.proposalStatus === "approved")} dueWaiting={dueChange !== null} />
+          <TaskOverview detail={detail} links={links} removableLinks={removableLinks} abilities={abilities} statuses={taskCatalog} localChain={localChain} timeZone={viewer.timezone} now={now} evidenceLimit={limitOf(viewer.limits, "evidenceLinks")} />
         </div>
         <aside aria-label="Task details" className="grid min-w-0 content-start gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:pt-8" data-task-sidebar>
           <TaskSidebar
@@ -173,15 +202,10 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
             abilities={abilities}
             statuses={taskCatalog}
             canGroup={canGroup}
+            canUpdate={updateContext !== null && live}
             dueChange={dueChange}
             viewerId={viewer.userId}
             viewerIsAdmin={isAdmin(viewer)}
-            people={people.map(({ id: personId, name, email, image }) => ({
-              id: personId,
-              name,
-              email,
-              image,
-            }))}
             projects={planning.projects}
             pinnedProjects={pinnedProjects}
             goals={planning.goals}

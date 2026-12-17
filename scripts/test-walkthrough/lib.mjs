@@ -166,6 +166,15 @@ export async function openUpdateForm(browser) {
   return browser.waitForSelector('#update-progress textarea[id^="progress-"]', 6000);
 }
 
+/**
+ * Picks the status the Update progress form leaves the task in: its status control is a menu (2026-12-15), opened from
+ * the icon at the form's foot (`#status-<taskId>`); `key` is the status key, "" for keeping the current one.
+ */
+export async function pickUpdateStatus(browser, taskId, key) {
+  await browser.clickSelector(`#status-${taskId}`, { wait: 400 });
+  return browser.clickSelector(`[role="menu"] [data-status-key="${key}"]`, { wait: 500 });
+}
+
 /** The chosen value of a picker trigger (its data-value) or of a plain input / select. */
 export const pickedValue = (browser, selector) =>
   browser.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; return el.tagName === "BUTTON" ? (el.dataset.value ?? null) : (el.value ?? null) })()`);

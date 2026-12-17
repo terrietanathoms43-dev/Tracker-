@@ -13,8 +13,15 @@ export type Person = { id: string; name: string | null; email: string | null; im
 /** Who a task is assigned to: any number of people, all equal (docs/PLAN.md, 2026-10-18 and 2026-10-30 logs). */
 export type Assignees = Person[];
 
-/** A group of tasks as a row names it: its optional name and how many live tasks are in it. */
-export type TaskGroupRef = { id: string; name: string | null; size: number };
+export type GroupListStatus = { status: string; projectId: string | null };
+export type TaskGroupRef = {
+  id: string;
+  name: string | null;
+  size: number;
+  listStatus: GroupListStatus | null;
+  catalogProjectId: string | null;
+  canManage: boolean;
+};
 
 /** A task named beside something else (a task made from a comment, the task a comment sits on): enough for a link and a status mark. */
 export type TaskRef = { id: string; title: string; status: string; projectId?: string | null };
@@ -43,9 +50,11 @@ export type TaskListItem = {
   subTasks: number;
   /**
    * The group it is in (2026-11-11 log): equals drawn together, inside one border, wherever a list shows more than
-   * one of them; alone on a page it carries a "Group" chip instead. Null for a task in no group (or a group of one).
+   * one of them; alone on a page it carries a "Group" chip instead. Null for a task in no group.
    */
   group: TaskGroupRef | null;
+  /** Included alongside a matching relative. It stays interactive but does not count as a match. */
+  contextOnly?: boolean;
   /** Made from a comment (2026-11-11 log): that comment stays open until this task is closed. */
   fromComment: boolean;
   /** Null for a live task; a proposal's state otherwise ("local": the maker's alone, not sent yet). */
@@ -72,6 +81,8 @@ export type TaskListItem = {
   createdAt?: string;
   /** Attention lists only: why it is there ("Overdue", "Your approval", …). */
   reason?: string;
+  /** Optional annotations supplied by the page's loader. */
+  listMeta?: { badge?: string; context?: string; note?: string; trailing?: string; attributes?: Record<string, string> };
 };
 
 /**
@@ -204,6 +215,8 @@ export type TaskDetail = {
   codeRed: boolean;
   /** Its project's code-red mode while the alert is on, else null. */
   projectCodeRedMode: "strict" | "flexible" | null;
+  /** Its project's opt-in rule (2026-12-11): must a task be In progress before completing or going for approval? Null when the task has no project — the rule is relaxed. */
+  requireStarted: boolean | null;
   policyChecklist: TaskPolicyItem[];
   /** Comments nobody has marked resolved yet; while there are any, the task can't be completed. */
   openComments: number;
@@ -246,6 +259,8 @@ export type UpdateContext = {
     codeRed: boolean;
     /** Its project's code-red mode while the alert is on, else null. */
     projectCodeRedMode: "strict" | "flexible" | null;
+    /** Its project's opt-in rule (2026-12-11): completing or going for approval needs In progress first when on. */
+    requireStarted: boolean | null;
   };
   people: PersonOption[];
   defaultApprover: string | null;
@@ -281,6 +296,8 @@ export type HistoryItem = {
   mentions: Person[];
   /** Comments only: the task's evidence links referenced in it. */
   links: { id: string; label: string | null; url: string }[];
+  /** Comments only: images pasted into it (2026-12-14), served by /api/attachments/<id>. */
+  images: { id: string; width: number; height: number }[];
   at: string;
   day: string;
   dayLabel: string;

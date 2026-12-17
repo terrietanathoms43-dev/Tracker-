@@ -66,6 +66,7 @@ function closersOf(tx: Tx, orgId: string, goalId: string) {
       blockedReason: tasks.blockedReason,
       parentTaskId: tasks.parentTaskId,
       policyChecklist: tasks.policyChecklist,
+      goalCloser: tasks.goalCloser,
       sourceCommentId: tasks.sourceCommentId,
       proposalStatus: tasks.proposalStatus,
       openComments: openCommentsSql,

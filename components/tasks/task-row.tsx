@@ -24,6 +24,7 @@ import { DueLabel } from "./due-label";
 import { ReasonChip } from "./reason-chip";
 import { useTaskSelection } from "./selection";
 import { SendLocalButton } from "./send-local";
+import { useGroupSave } from "./group-save";
 import { GroupChip } from "./task-group";
 import { TaskActionSheet, TaskMenu } from "./task-menu";
 import { useLongPress } from "./use-long-press";
@@ -48,7 +49,8 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
  * One dense row (apex-ui list row): status · title · next action · reason · due · priority · assignees, with a
  * hover "⋯" menu on desktop and a long-press sheet on touch. `readOnly` drops the actions (a stakeholder reading).
  * A screen that has more to say about a row (the Active scope report, 2026-11-07 log) adds a `badge` beside the
- * title, a `note` line under it, something `trailing` after the due date, and `attributes` on the row itself.
+ * title, wrapping `context` beside it, a `note` line under it, something `trailing` after the due date, and
+ * `attributes` on the row itself.
  * A sub-task drawn under its parent (2026-11-08 log) is `nested`: indented with a corner mark; one drawn away from
  * its parent carries a "Part of" link instead, and a parent a count of its sub-tasks. A goal's "Everything
  * completed" task (2026-11-09 log) carries a chip naming the goal it marks achieved, right beside its title.
@@ -63,10 +65,11 @@ export function TaskRow({
   readOnly = false,
   nested = false,
   inGroup = false,
-  badge,
-  note,
-  trailing,
-  attributes,
+  badge = task.listMeta?.badge ? <span className="inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-md border px-1.5 text-[11px]">{task.listMeta.badge}</span> : undefined,
+  context = task.listMeta?.context,
+  note = task.listMeta?.note,
+  trailing = task.listMeta?.trailing ? <span className="hidden text-[13px] text-muted-foreground sm:inline">{task.listMeta.trailing}</span> : undefined,
+  attributes = task.listMeta?.attributes,
   subTasksFold,
   folded = false,
 }: {
@@ -77,6 +80,7 @@ export function TaskRow({
   nested?: boolean;
   inGroup?: boolean;
   badge?: ReactNode;
+  context?: ReactNode;
   note?: ReactNode;
   trailing?: ReactNode;
   attributes?: Record<string, string>;
@@ -103,14 +107,20 @@ export function TaskRow({
   const selection = useTaskSelection();
   const selectable = selection !== null && !actionsOff;
   const selected = selectable && selection.selected.has(task.id);
+  const groupSave = useGroupSave();
+  const removing = groupSave?.change?.kind === "remove" && groupSave.change.members.some((m) => m.taskId === task.id);
+  const removal = groupSave?.feedback?.removed.includes(task.id) ? groupSave.feedback : null;
   const register = selectable ? selection.register : null;
-  useEffect(() => register?.(task.id), [register, task.id]);
   const local = task.proposal === "local";
+  useEffect(() => register?.(task.id, local, task.group?.id, task.contextOnly), [register, task.id, local, task.group?.id, task.contextOnly]);
   // "Overdue" is already said by the red due label, so that chip would say it twice.
   const reason = showReason && task.reason !== "Overdue" ? task.reason : undefined;
   const detailsId = `task-${task.id}-details`;
   const where = [task.project?.name, task.goal?.title].filter(Boolean).join(" › ");
   const closedWithoutCompleting = endedWithoutCompletion(statusDef(statuses, task.status));
+  // Urgent open work stands out in every list (2026-12-14, the priority task): a red edge on the row and a named chip,
+  // so it is seen before the overdue reds around it. Closed urgent work goes back to the plain glyph.
+  const urgent = task.priority === "urgent" && !statusDef(statuses, task.status).closed;
   // What a screen reader hears for the row's controls: a goal's closer with its goal, never the bare title.
   const label = taskLabel(task);
 
@@ -122,9 +132,15 @@ export function TaskRow({
         // Opening is a little slower than folding (450ms against 300ms), so the rows coming back can be followed.
         "group relative grid transition-[grid-template-rows,opacity] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
         folded ? "grid-rows-[0fr] border-b-0! opacity-0 duration-300" : "grid-rows-[1fr] duration-[450ms]",
-        selected && "bg-sidebar-accent/50", task.proposal === "pending" && "bg-status-amber-bg/40", task.proposal === "declined" && "bg-status-red-bg/30", local && "bg-muted/40", !folded && dimmed && "opacity-55")}
+        selected && "bg-sidebar-accent/50", task.proposal === "pending" && "bg-status-amber-bg/40", task.proposal === "declined" && "bg-status-red-bg/30", local && "bg-muted/40", urgent && "shadow-[inset_3px_0_0_var(--priority-urgent)]", !folded && dimmed && "opacity-55",
+        !folded && task.contextOnly && !dimmed && !selected && !open && "opacity-65 hover:opacity-100 focus-within:opacity-100")}
       {...handlers}
       data-task-row={task.id}
+      data-urgent={urgent || undefined}
+      data-group-save={removing ? "pending" : removal?.failed.includes(task.id) ? "failed" : removal?.phase}
+      data-group-refused={groupSave?.feedback?.failed.includes(task.id) || undefined}
+      data-context-only={task.contextOnly || undefined}
+      data-local-task={local || undefined}
       data-expanded={open || undefined}
       data-selected={selected || undefined}
       data-proposal={task.proposal ?? undefined}
@@ -143,7 +159,7 @@ export function TaskRow({
         }}
       >
         {selectable ? (
-          <span data-no-expand className={cn("-ml-1 flex items-center", selected || selection.selected.size > 0 ? "opacity-100" : "opacity-60 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100")}>
+          <span data-no-expand className={cn("-ml-1 flex items-center", selected || selection.selected.size > 0 || selection.groups.length > 0 ? "opacity-100" : "opacity-60 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100")}>
             <Checkbox checked={selected} onCheckedChange={() => selection.toggle(task.id)} aria-label={`Select ${label}`} data-select-task={task.id} />
           </span>
         ) : null}
@@ -153,7 +169,7 @@ export function TaskRow({
         ) : task.proposal === "declined" ? (
           <XCircle className="size-4 shrink-0 text-status-red-fg" aria-label="Declined" role="img" />
         ) : local ? (
-          <Lock className="size-4 shrink-0 text-muted-foreground" aria-label="Local: only you can see it" role="img" />
+          <Lock className="size-4 shrink-0 text-muted-foreground" aria-label="Local: not on the main board" role="img" />
         ) : canOpenCompletion ? (
           <button
             type="button"
@@ -171,16 +187,17 @@ export function TaskRow({
         ) : (
           <StatusIcon status={statusDef(statuses, task.status)} />
         )}
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5 md:flex-row md:items-baseline md:gap-3">
+        <div className={cn("flex min-w-0 flex-1", context ? "flex-wrap items-baseline gap-x-3 gap-y-0.5" : "flex-col gap-0.5 md:flex-row md:items-baseline md:gap-3")}>
           <Link
             href={`/tasks/${task.id}`}
             prefetch={false}
             data-task-link
             onClick={swallowClick}
-            className={cn("truncate text-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring md:max-w-[55%] md:shrink-0", closedWithoutCompleting && "text-muted-foreground line-through")}
+            className={cn("truncate text-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring md:max-w-[55%] md:shrink-0", context && "max-w-full", closedWithoutCompleting && "text-muted-foreground line-through")}
           >
             {task.title}
           </Link>
+          {context ? <span className="min-w-0 max-w-full text-[13px] text-muted-foreground [overflow-wrap:anywhere]" data-task-context>{context}</span> : null}
           {task.codeRed ? (
             <span className="inline-flex h-5 shrink-0 items-center gap-1 rounded-md bg-status-red-bg px-1.5 text-[11px] font-medium text-status-red-fg" title="Flagged as the critical work while its project is under code red" data-code-red-chip>
               <Siren className="size-3" aria-hidden />
@@ -252,7 +269,15 @@ export function TaskRow({
         {task.repeats ? <Repeat className="hidden size-3.5 shrink-0 text-muted-foreground sm:block" aria-label={task.repeats} role="img" /> : null}
         <DueLabel due={task.dueDate} today={today} status={statusDef(statuses, task.status)} className="relative shrink-0" />
         {trailing}
-        <PriorityGlyph priority={task.priority} className="relative" />
+        {urgent ? (
+          <span className="relative inline-flex shrink-0 items-center gap-0.5 rounded-md bg-status-red-bg px-1 py-0.5 text-[11px] font-semibold text-priority-urgent sm:px-1.5" data-urgent-chip>
+            <PriorityGlyph priority="urgent" className="size-3.5" />
+            {/* A phone keeps the title's room: the red pill and the row's red edge say it there. */}
+            <span className="hidden sm:inline" aria-hidden>Urgent</span>
+          </span>
+        ) : (
+          <PriorityGlyph priority={task.priority} className="relative" />
+        )}
         <AssigneeStack assignees={task.assignees} className="relative" />
         {actionsOff ? null : <TaskMenu task={task} className="hidden opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 md:grid" />}
         <button

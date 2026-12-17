@@ -22,8 +22,8 @@ import { findMembership, leaderIds } from "@/lib/dal/orgs";
 import { findProject } from "@/lib/dal/projects";
 import { applyGoalRules, describeGoalOutcome, goalAchievedNotice, reopenGoalForNewWork, type GoalOutcome } from "@/lib/dal/goal-achievement";
 import { seriesAnchor, seriesHasLaterOccurrence } from "@/lib/dal/recurrence";
-import { leaveGroup } from "@/lib/dal/task-groups";
-import { getTaskBasics, listTasks, lockTask, openSubTasks, recentTasks, searchTasks, subTaskIds, taskFormOptions, taskPeople } from "@/lib/dal/tasks";
+import { leaveGroup, reconcileGroup } from "@/lib/dal/task-groups";
+import { getTaskBasics, listTasks, lockTask, openSubTasks, recentTasks, searchTasks, subTaskIds, viewedTasks, taskFormOptions, taskPeople } from "@/lib/dal/tasks";
 import { assertNotEditLocked } from "@/lib/dal/edit-locks";
 import { captureEngineFor } from "@/lib/capture/availability";
 import { log } from "@/lib/log";
@@ -49,15 +49,18 @@ import {
 import { projectScopeFor } from "@/lib/project-scope-server";
 import { describeRecurrence, nextAfterFinishing, normalizeRecurrence, sameRecurrence, type Recurrence } from "@/lib/recurrence";
 import { defaultApproverFor } from "@/lib/tasks/approver";
+import { imagesNote } from "@/lib/attachments/note";
+import { claimAttachments } from "@/lib/dal/attachments";
 import { CODE_RED_FROZEN_MESSAGE, codeRedFrozen } from "@/lib/tasks/code-red";
 import { listNames, sameIds } from "@/lib/tasks/assignees";
 import { titleFromText } from "@/lib/tasks/title-from";
 import { closerDeleteMessage, closerLabel, closerRepeatMessage, closerStaysMessage } from "@/lib/tasks/closer";
 import { commentSubtaskBlockedReason, commentSubtaskParentId, commentWaitsMessage } from "@/lib/tasks/comment-tasks";
 import { parseFilters } from "@/lib/tasks/filters";
-import { catalogOf, isClosedFor, reopenTarget, requiresEditToEnter, statusDef, statusLabel, statusOf, statusToast, statusWord, type StatusCatalog, type TaskStatusDef } from "@/lib/statuses";
+import { catalogOf, commentStartTarget, isClosedFor, reopenTarget, requiresEditToEnter, statusDef, statusLabel, statusOf, statusToast, statusWord, type StatusCatalog, type TaskStatusDef } from "@/lib/statuses";
 import { asksReason, MERGE_NEEDS_PARENT, planTransition, reasonPrompt, SUMMARY_REQUIRED, type ActivityDraft, type TransitionInput, type TransitionVia } from "@/lib/tasks/transitions";
-import { createPolicyChecklist } from "@/lib/tasks/policy-checklist";
+import { directPolicyIds } from "@/lib/tasks/workflow-policies";
+import { createPolicyChecklist, requiresPolicySignature } from "@/lib/tasks/policy-checklist";
 import { HISTORY_FILTERS, type HistoryPage, type TaskFormOptions, type TaskListItem, type TaskPage, type UpdateContext } from "@/lib/tasks/types";
 import { dayKey, formatDay } from "@/lib/time";
 import { requireViewer, requireViewerContext } from "@/lib/viewer";
@@ -138,7 +141,7 @@ async function insertLinks(tx: Tx, taskId: string, userId: string, links: { url:
 
 /** Who may move a task: finishing an approval is the approver's, closing without completing needs edit rights, the rest is progress. */
 function mayMove(viewer: Viewer, scope: TaskScope, from: TaskStatusDef, to: TaskStatusDef, via: TransitionVia): boolean {
-  if (via !== "status" || (from.kind === "awaiting_approval" && to.kind === "completed")) return canApproveTask(viewer, scope) && (!scope.hasWorkflowPolicy || via === "send_back" || !scope.assigneeIds.includes(viewer.userId));
+  if (via !== "status" || (from.kind === "awaiting_approval" && to.kind === "completed")) return canApproveTask(viewer, scope);
   if (requiresEditToEnter(to)) return canRejectTask(viewer, scope);
   return canUpdateProgress(viewer, scope);
 }
@@ -247,7 +250,7 @@ async function spawnNextOccurrence(tx: Tx, viewer: Viewer, task: LockedTask, ass
     })
     .returning({ id: tasks.id });
   await applyAssignment(tx, created.id, viewer.userId, [], assignment, now);
-  await attachTaskPolicies(tx, viewer.orgId, created.id, [...new Set(task.policyChecklist.flatMap((item) => item.policyId && item.policySources?.some((source) => source.kind === "task") ? [item.policyId] : []))], viewer.userId, now);
+  await attachTaskPolicies(tx, viewer.orgId, created.id, directPolicyIds(task.policyChecklist), viewer.userId, now, true);
   await recordActivity(
     tx,
     { orgId: viewer.orgId, taskId: created.id, actorId: viewer.userId },
@@ -332,7 +335,7 @@ async function attachUnder(tx: Tx, viewer: Viewer, child: Locked, parent: Locked
     if (source !== null && source.taskId !== parent.task.id) throw new GuardError("conflict", "A comment sub-task must stay under the task its comment is on.");
   }
   // A sub-task goes where its parent goes, so it leaves a group of its own (2026-11-11 log).
-  await leaveGroup(tx, { orgId: viewer.orgId, actorId: viewer.userId }, child.task, now, { note: "It became a sub-task, which goes where its parent goes." });
+  await leaveGroup(tx, viewer, child.task, now, { note: "It became a sub-task, which goes where its parent goes." });
   await tx.update(tasks).set({ parentTaskId: parent.task.id, projectId: parent.task.projectId, goalId: parent.task.goalId, updatedAt: now }).where(eq(tasks.id, child.task.id));
   if (!isClosedFor(viewer.catalogs, child.task)) await materializePolicies(tx, viewer.orgId, child.task.id, viewer.userId, now);
   await tx.update(tasks).set({ updatedAt: now }).where(eq(tasks.id, parent.task.id));
@@ -429,7 +432,7 @@ const createSchema = z.object({
   nextAction: optionalText(LIMITS.nextAction),
   description: optionalText(LIMITS.taskDescription),
   policyItems: z.array(requiredText(1, 200, "Write a policy check.")).max(20).default([]),
-  policyIds: z.array(id).max(30).default([]),
+  policyIds: z.array(id).max(0).default([]),
 });
 
 /** What a task with neither a title nor a description hears. */
@@ -688,6 +691,7 @@ export async function editTask(input: z.input<typeof editSchema>): Promise<Actio
       // makes it its maker's local task (or a proposal) again instead of letting it skip the queue.
       const reopened = moved.goalId !== null && moved.goalId !== task.goalId && isLive(task) ? await reopenGoalForNewWork(tx, viewer, moved.goalId, now) : null;
       const regate = await regateMovedTask(tx, viewer, task, moved, now);
+      if (regate || moved.projectId !== task.projectId) await reconcileGroup(tx, viewer, task.groupId, now);
       if (!isClosedFor(viewer.catalogs, task)) await materializePolicies(tx, viewer.orgId, task.id, viewer.userId, now);
       if (regate !== null) notices.push(...regate.notices);
       const [maker] = regate !== null && regate.makerId !== viewer.userId ? await tx.select({ name: users.name }).from(users).where(eq(users.id, regate.makerId)) : [];
@@ -739,7 +743,6 @@ export async function changeStatus(input: z.input<typeof statusSchema>): Promise
       if (!mayMove(viewer, scope, statusDef(catalogOf(viewer.catalogs, task.projectId), task.status), toDef, via)) throw new GuardError("forbidden");
       assertCodeRedThawed(viewer, task);
       if (toDef.kind === "awaiting_approval" && data.approverId) {
-        if (scope.hasWorkflowPolicy && scope.assigneeIds.includes(data.approverId)) throw new GuardError("forbidden", "Choose an independent reviewer.");
         await requireWorker(tx, viewer.orgId, data.approverId, "The approver must be a member of this workspace.");
       }
       const rules = await subTaskRules(tx, viewer.orgId, task, toDef, data.reason, catalogOf(viewer.catalogs, task.projectId));
@@ -766,6 +769,7 @@ export async function changeStatus(input: z.input<typeof statusSchema>): Promise
       const nextDue = toDef.kind === "completed" ? await spawnNextOccurrence(tx, viewer, task, assignment, now) : null;
       // The comment it was made from: resolved by closing it, open again by reopening it (lib/dal/comment-tasks.ts).
       const linked = await syncLinkedWork(tx, viewer, task, data.status, now);
+      if (data.status !== task.status) await reconcileGroup(tx, viewer, task.groupId, now);
       notices.push(...linked.notices);
       return { nextDue, goal, linked };
     });
@@ -858,7 +862,6 @@ export async function updateProgress(input: z.input<typeof progressSchema>): Pro
           throw new GuardError("forbidden", requiresEditToEnter(toDef) ? `Only people who may edit this task can mark it ${statusWord(toDef)}.` : "Only the approver can complete a task that is waiting for approval.");
         }
         if (toDef.kind === "awaiting_approval") {
-          if (scope.hasWorkflowPolicy && after.includes(data.approverId)) throw new GuardError("forbidden", "Choose an independent reviewer.");
           await requireWorker(tx, viewer.orgId, data.approverId, "The approver must be a member of this workspace.");
         }
         const rules = await subTaskRules(tx, viewer.orgId, task, toDef, data.reason, catalogOf(viewer.catalogs, task.projectId));
@@ -920,6 +923,7 @@ export async function updateProgress(input: z.input<typeof progressSchema>): Pro
       const nextDue = target !== null && statusDef(catalogOf(viewer.catalogs, task.projectId), target).kind === "completed" ? await spawnNextOccurrence(tx, viewer, task, after, now) : null;
       // The comment it was made from (lib/dal/comment-tasks.ts).
       const linked = target !== null ? await syncLinkedWork(tx, viewer, task, target, now) : null;
+      if (target !== null && target !== task.status) await reconcileGroup(tx, viewer, task.groupId, now);
       if (linked !== null) notices.push(...linked.notices);
       return { nextDue, goal, linked };
     });
@@ -956,7 +960,8 @@ export async function setPolicyChecklistItem(input: z.input<typeof policyCheckSc
       const current = task.policyChecklist ?? [];
       const item = current.find((candidate) => candidate.id === data.itemId);
       if (!item) throw new GuardError("not_found", "That policy check is no longer on this task.");
-      if (data.sign && (!item.policyId || !item.checkedAt || !item.checkedBy)) throw new GuardError("conflict", "Tick the requirement before signing it.");
+      if (data.sign && (!requiresPolicySignature(item) || !item.checkedAt || !item.checkedBy)) throw new GuardError("conflict", "Tick the requirement before signing it.");
+      if (data.sign && item.policySignoff === "independent" && item.checkedBy === viewer.userId) throw new GuardError("forbidden", "A different authorized teammate must sign this requirement.");
       const policyChecklist = current.map((candidate) => candidate.id !== data.itemId ? candidate : data.sign
         ? { ...candidate, signedAt: now.toISOString(), signedBy: viewer.userId }
         : { ...candidate, checkedAt: data.checked ? now.toISOString() : null, checkedBy: data.checked ? viewer.userId : null, ...(candidate.policyId ? { signedAt: null, signedBy: null } : {}) });
@@ -976,7 +981,10 @@ export async function setPolicyChecklistItem(input: z.input<typeof policyCheckSc
 
 // --- comments and evidence ----------------------------------------------------------------------------------------
 
-const commentSchema = z.object({ taskId: id, body: requiredText(1, LIMITS.comment, "Write a comment first."), mentionIds: idList, linkIds: idList });
+// A comment may be images alone (2026-12-14): the text is required only when nothing is attached.
+const commentSchema = z
+  .object({ taskId: id, body: optionalText(LIMITS.comment), mentionIds: idList, linkIds: idList, attachmentIds: z.array(id).max(LIMITS.attachmentsPerComment, `A comment can carry ${LIMITS.attachmentsPerComment} images at most.`).default([]) })
+  .refine((data) => data.body.trim() !== "" || data.attachmentIds.length > 0, { message: "Write a comment first.", path: ["body"] });
 
 /**
  * A comment joins the task's timeline (open until someone resolves it); the people on the task and its creator hear
@@ -1006,12 +1014,37 @@ export async function addComment(input: z.input<typeof commentSchema>): Promise<
         .insert(taskUpdates)
         .values({ taskId: task.id, authorId: viewer.userId, kind: "comment", body: data.body, mentions: mentions.length > 0 ? mentions : null, link_mentions: linkMentions.length > 0 ? linkMentions : null, createdAt: now })
         .returning({ id: taskUpdates.id });
+      const imageIds = [...new Set(data.attachmentIds)];
+      await claimAttachments(tx, viewer, task.id, comment.id, imageIds);
       await tx.update(tasks).set({ updatedAt: now }).where(eq(tasks.id, task.id));
-      await recordActivity(tx, { orgId: viewer.orgId, taskId: task.id, actorId: viewer.userId }, [{ kind: "commented", after: { excerpt: data.body.slice(0, 200) } }], now);
+      // Notices and the audit excerpt stay text: an image-only comment reads "(1 image)".
+      const excerpt = [data.body.slice(0, 200), imagesNote(imageIds.length)].filter(Boolean).join(" ");
+      await recordActivity(tx, { orgId: viewer.orgId, taskId: task.id, actorId: viewer.userId }, [{ kind: "commented", after: { excerpt } }], now);
       const out: Notice[] = [];
-      if (mentions.length > 0) out.push({ orgId: viewer.orgId, actorId: viewer.userId, recipients: mentions, kind: "mentioned", title: `Mentioned you on ${noticeTask(task).title}`, body: data.body.slice(0, 200), href: `${taskHref(task.id)}#comment-${comment.id}` });
+      // A comment is work starting (2026-12-14): untouched or closed work moves to the in-progress bearer.
+      // Frozen work reads but doesn't move, and blocked stays blocked — a comment can't unblock it.
+      const catalog = catalogOf(viewer.catalogs, task.projectId);
+      const startTarget = commentStartTarget(catalog, task.status);
+      if (startTarget !== null && !codeRedFrozen(task, viewer)) {
+        const plan = planTransition(task, startTarget, {}, now, catalog);
+        if (plan.ok && plan.patch.status !== undefined) {
+          await tx.update(tasks).set(plan.patch).where(eq(tasks.id, task.id));
+          if (plan.patch.policyChecklist) {
+            await syncPolicyChildren(tx, viewer.orgId, task.id, plan.patch.policyChecklist, viewer.userId, now);
+            await materializePolicies(tx, viewer.orgId, task.id, viewer.userId, now);
+          }
+          await recordActivity(tx, { orgId: viewer.orgId, taskId: task.id, actorId: viewer.userId }, plan.activities, now);
+          // The same follow-on a hand-picked status would run: reopening can un-achieve a goal and open
+          // the comment this task was made from again.
+          const goal = await applyGoalRules(tx, viewer, task, startTarget, now);
+          const linked = await syncLinkedWork(tx, viewer, task, startTarget, now);
+          if (goal?.achieved) out.push(...goalAchievedNotice(viewer, goal.goal, goal.notify));
+          out.push(...linked.notices);
+        }
+      }
+      if (mentions.length > 0) out.push({ orgId: viewer.orgId, actorId: viewer.userId, recipients: mentions, kind: "mentioned", title: `Mentioned you on ${noticeTask(task).title}`, body: excerpt, href: `${taskHref(task.id)}#comment-${comment.id}` });
       const recipients = [...new Set([...assignment, task.createdBy])].filter((userId) => userId !== viewer.userId && !mentions.includes(userId));
-      out.push({ orgId: viewer.orgId, actorId: viewer.userId, recipients, kind: "commented", title: `New comment on ${noticeTask(task).title}`, body: data.body.slice(0, 200), href: `${taskHref(task.id)}#comment-${comment.id}` });
+      out.push({ orgId: viewer.orgId, actorId: viewer.userId, recipients, kind: "commented", title: `New comment on ${noticeTask(task).title}`, body: excerpt, href: `${taskHref(task.id)}#comment-${comment.id}` });
       return out;
     });
     log.info("tasks.commented", { orgId: viewer.orgId, taskId: data.taskId, by: viewer.userId });
@@ -1238,6 +1271,14 @@ export async function paletteSearch(input: z.input<typeof searchSchema>): Promis
   });
 }
 
+/** The palette's Recent list: the tasks this person opened last, on any device (2026-12-14). */
+export async function paletteViewed(): Promise<ActionResult<TaskListItem[]>> {
+  return runAction("tasks.viewed", z.object({}), {}, async () => {
+    const viewer = await requireViewer();
+    return ok(await viewedTasks(viewer));
+  });
+}
+
 /** Whether this person gets "From a meeting": the role allows it and the workspace has an engine for them. */
 const offersCapture = async (viewer: Viewer, email: string | null) => canCapture(viewer) && (await captureEngineFor(email, viewer.orgId)) !== null;
 
@@ -1285,6 +1326,7 @@ export async function getUpdateContext(input: { taskId: string }): Promise<Actio
         closer: task.closer,
         codeRed: task.codeRed,
         projectCodeRedMode: task.projectCodeRedMode,
+        requireStarted: task.requireStarted,
       },
       people,
       defaultApprover: defaultApproverFor(people, task.approverId, task.assigneeIds),
@@ -1319,7 +1361,7 @@ export async function deleteTask(input: z.input<typeof deleteSchema>): Promise<A
       assertCodeRedThawed(viewer, locked.task);
       if (locked.task.goalCloser) throw new GuardError("forbidden", closerDeleteMessage(locked.task.goalTitle));
       // A group it leaves with one task is not a group any more (2026-11-11 log).
-      await leaveGroup(tx, { orgId: viewer.orgId, actorId: viewer.userId }, locked.task, new Date(), { record: false });
+      await leaveGroup(tx, viewer, locked.task, new Date(), { record: false });
       await deletePolicyChildren(tx, viewer.orgId, data.taskId);
       await tx.delete(tasks).where(and(eq(tasks.id, data.taskId), eq(tasks.orgId, viewer.orgId)));
       if (locked.task.parentTaskId !== null && isLive(locked.task)) await recordOnParent(tx, viewer, locked.task.parentTaskId, "deleted", locked.task, new Date());
@@ -1397,7 +1439,6 @@ export async function bulkChangeStatus(input: z.input<typeof bulkStatusSchema>):
       if (!mayMove(viewer, scope, statusDef(catalogOf(viewer.catalogs, task.projectId), task.status), toDef, via)) throw new GuardError("forbidden", "you can't change its status");
       assertCodeRedThawed(viewer, task);
       if (toDef.kind === "awaiting_approval" && data.approverId) {
-        if (scope.hasWorkflowPolicy && scope.assigneeIds.includes(data.approverId)) throw new GuardError("forbidden", "Choose an independent reviewer.");
         await requireWorker(tx, viewer.orgId, data.approverId, "The approver must be a member of this workspace.");
       }
       const rules = await subTaskRules(tx, viewer.orgId, task, toDef, data.reason, catalogOf(viewer.catalogs, task.projectId));
@@ -1418,6 +1459,7 @@ export async function bulkChangeStatus(input: z.input<typeof bulkStatusSchema>):
       if (toDef.kind === "completed") await spawnNextOccurrence(tx, viewer, task, assignment, now);
       // The comment it was made from (lib/dal/comment-tasks.ts).
       sent.push(...(await syncLinkedWork(tx, viewer, task, data.status, now)).notices);
+      if (data.status !== task.status) await reconcileGroup(tx, viewer, task.groupId, now);
       return goal?.achieved ? [...sent, ...goalAchievedNotice(viewer, goal.goal, goal.notify)] : sent;
     });
     log.info("tasks.bulk_status", { orgId: viewer.orgId, to: data.status, done: outcome.done, failed: outcome.failed.length, by: viewer.userId });
@@ -1481,6 +1523,7 @@ export async function bulkMove(input: z.input<typeof bulkMoveSchema>): Promise<A
       // The same two rules as a single move (editTask): an achieved goal there is active again; sign-off there re-gates it.
       if (placement.goalId !== null && placement.goalId !== task.goalId && isLive(task)) await reopenGoalForNewWork(tx, viewer, placement.goalId, now);
       const regate = await regateMovedTask(tx, viewer, task, placement, now);
+      if (regate || placement.projectId !== task.projectId) await reconcileGroup(tx, viewer, task.groupId, now);
       if (!isClosedFor(viewer.catalogs, task)) await materializePolicies(tx, viewer.orgId, task.id, viewer.userId, now);
       if (regate?.became === "local") localAgain += 1;
       return regate?.notices ?? [];
@@ -1556,7 +1599,7 @@ export async function bulkDelete(input: z.input<typeof bulkDeleteSchema>): Promi
       if (!canDeleteTask(viewer, scope)) throw new GuardError("forbidden", "only leaders and admins delete tasks");
       assertCodeRedThawed(viewer, task);
       if (task.goalCloser) throw new GuardError("forbidden", "it marks its goal achieved and goes when the goal is deleted");
-      await leaveGroup(tx, { orgId: viewer.orgId, actorId: viewer.userId }, task, new Date(), { record: false });
+      await leaveGroup(tx, viewer, task, new Date(), { record: false });
       await deletePolicyChildren(tx, viewer.orgId, task.id);
       await tx.delete(tasks).where(and(eq(tasks.id, task.id), eq(tasks.orgId, viewer.orgId)));
       if (task.parentTaskId !== null && isLive(task)) await recordOnParent(tx, viewer, task.parentTaskId, "deleted", task, new Date());

@@ -25,6 +25,8 @@ export type ProjectListItem = {
   codeRedMode: CodeRedMode | null;
   codeRedNote: string | null;
   codeRedAt: string | null;
+  /** Opt-in rule (2026-12-11): a task must be In progress before it can be completed or sent for approval. */
+  requireStarted: boolean;
   /** Active goals under it. */
   goals: number;
   progress: TaskProgress;
@@ -42,6 +44,7 @@ const projectColumns = {
   codeRedMode: projects.codeRedMode,
   codeRedNote: projects.codeRedNote,
   codeRedAt: projects.codeRedAt,
+  requireStarted: projects.requireStarted,
   createdAt: projects.createdAt,
   updatedAt: projects.updatedAt,
   goals: sql<number>`(select count(*)::int from goals g where g.project_id = ${projects}.id and g.status = 'active' and g.parent_goal_id is null)`,
@@ -61,6 +64,7 @@ type ProjectRow = {
   codeRedMode: CodeRedMode | null;
   codeRedNote: string | null;
   codeRedAt: Date | null;
+  requireStarted: boolean;
   createdAt: Date;
   updatedAt: Date;
   goals: number;
@@ -84,6 +88,7 @@ function toItem(row: ProjectRow, progress: Map<string, TaskProgress>): ProjectLi
     codeRedMode: row.codeRedMode,
     codeRedNote: row.codeRedNote,
     codeRedAt: row.codeRedAt?.toISOString() ?? null,
+    requireStarted: row.requireStarted,
     goals: row.goals,
     progress: progress.get(row.id) ?? EMPTY_PROGRESS,
     createdAt: row.createdAt.toISOString(),
@@ -178,7 +183,7 @@ export async function savePins(tx: Tx, viewer: Viewer, projectIds: string[]): Pr
 /** A project of this workspace by id, for the actions that put something in it (null when it isn't one). */
 export async function findProject(handle: Tx | typeof db, orgId: string, projectId: string) {
   const [row] = await handle
-    .select({ id: projects.id, name: projects.name, status: projects.status, requiresApproval: projects.requiresApproval })
+    .select({ id: projects.id, name: projects.name, status: projects.status, requiresApproval: projects.requiresApproval, requireStarted: projects.requireStarted })
     .from(projects)
     .where(and(eq(projects.id, projectId), eq(projects.orgId, orgId)));
   return row ?? null;

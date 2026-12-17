@@ -1,4 +1,5 @@
 import "server-only";
+import { reconcileGroup } from "./task-groups";
 import {and, asc, eq, isNull, sql} from "drizzle-orm";
 import { db, type Db, type Tx } from "@/db";
 import { goals, tasks, workflowPolicies, workflowPolicyAttachments } from "@/db/schema";
@@ -9,10 +10,10 @@ import { isLive, type Viewer } from "@/lib/permissions";
 import { taskOpenSql } from "@/lib/dal/statuses";
 import { backToWorkTarget, catalogOf, statusDefFor } from "@/lib/statuses";
 import { addPolicySnapshots, resolvePolicyApplications, type PolicyPlacement } from "@/lib/tasks/workflow-policies";
-import type { TaskPolicyItem } from "@/lib/tasks/policy-checklist";
+import { policyItemComplete, type TaskPolicyItem } from "@/lib/tasks/policy-checklist";
 
 export async function listWorkflowPolicies(orgId: string, executor: Db | Tx = db) {
-  return executor.select().from(workflowPolicies).where(eq(workflowPolicies.orgId, orgId));
+  return executor.select().from(workflowPolicies).where(and(eq(workflowPolicies.orgId, orgId), isNull(workflowPolicies.retiredAt))).orderBy(asc(workflowPolicies.name));
 }
 export async function workflowPoliciesForPlacement(placement: PolicyPlacement, executor: Db | Tx = db) {
   const [policies, attachments] = await Promise.all([
@@ -25,7 +26,8 @@ export async function workflowPoliciesForPlacement(placement: PolicyPlacement, e
 /** Keep snapshots and actual subtask creation atomic, serialized by the parent row lock. */
 export async function materializePolicies(tx: Tx, orgId: string, taskId: string, actorId: string, now: Date) {
   const [parent] = await tx.select().from(tasks).where(and(eq(tasks.orgId, orgId), eq(tasks.id, taskId))).for("update");
-  if (!parent || parent.workflowPolicyId !== null) return;
+  // A goal's "Everything completed" task carries no policy checks: its work is the goal's other tasks.
+  if (!parent || parent.workflowPolicyId !== null || parent.goalCloser) return;
   const goalIds = parent.goalId ? [parent.goalId] : [];
   if (parent.goalId) {
     const [goal] = await tx.select({ parent: goals.parentGoalId }).from(goals).where(and(eq(goals.orgId, orgId), eq(goals.id, parent.goalId)));
@@ -46,7 +48,7 @@ export async function materializePolicies(tx: Tx, orgId: string, taskId: string,
       }
       const [child] = await tx.insert(tasks).values({
         orgId, projectId: parent.projectId, goalId: parent.goalId, parentTaskId: parent.id,
-        title: item.label, description: "Required by " + item.policyName + ". Tick and sign on the parent task.",
+        title: item.label, description: "Required by " + item.policyName + ". Complete the configured verification on the parent task.",
         createdBy: parent.createdBy, priority: parent.priority,
         workflowPolicyId: item.policyId, workflowPolicyTemplateId: item.policyTemplateId,
         workflowPolicyName: item.policyName, workflowPolicyChecklistItemId: item.id,
@@ -64,10 +66,13 @@ export async function materializePolicies(tx: Tx, orgId: string, taskId: string,
   }
 }
 
-export async function attachTaskPolicies(tx: Tx, orgId: string, taskId: string, ids: string[], actorId: string, now: Date) {
+export async function attachTaskPolicies(tx: Tx, orgId: string, taskId: string, ids: string[], actorId: string, now: Date, skipUnavailable = false) {
   const policies = await listWorkflowPolicies(orgId, tx);
   for (const policyId of new Set(ids)) {
-    if (!policies.some((p) => p.id === policyId)) throw new GuardError("not_found", "That policy is not in this workspace.");
+    if (!policies.some((p) => p.id === policyId)) {
+      if (skipUnavailable) continue;
+      throw new GuardError("not_found", "That policy is retired or not in this workspace.");
+    }
     await tx.insert(workflowPolicyAttachments).values({ orgId, policyId, scopeKind: "task", scopeId: taskId, createdBy: actorId }).onConflictDoNothing();
   }
   await materializePolicies(tx, orgId, taskId, actorId, now);
@@ -78,10 +83,10 @@ export async function syncPolicyChildren(tx: Tx, orgId: string, parentId: string
     if (!item.generatedSubtaskId) continue;
     const [child] = await tx.select().from(tasks).where(and(eq(tasks.orgId, orgId), eq(tasks.parentTaskId, parentId), eq(tasks.id, item.generatedSubtaskId), eq(tasks.workflowPolicyChecklistItemId, item.id))).for("update");
     if (!child) throw new GuardError("conflict", "A required policy subtask is missing.");
-    const completed = item.checkedAt != null && item.checkedBy != null && item.signedAt != null && item.signedBy != null;
+    const completed = policyItemComplete(item);
     const status = completed ? "completed" : "not_started";
     if (child.status === status) continue;
-    await tx.update(tasks).set({ status, startedAt: completed ? (child.startedAt ?? now) : null, completedAt: completed ? now : null, closedAt: completed ? now : null, dueDateAtClose: completed ? child.dueDate : null, completionSummary: completed ? "Policy requirement checked and signed." : null, updatedAt: now }).where(eq(tasks.id, child.id));
+    await tx.update(tasks).set({ status, startedAt: completed ? (child.startedAt ?? now) : null, completedAt: completed ? now : null, closedAt: completed ? now : null, dueDateAtClose: completed ? child.dueDate : null, completionSummary: completed ? "Policy requirement satisfied." : null, updatedAt: now }).where(eq(tasks.id, child.id));
     await recordActivity(tx, { orgId, taskId: child.id, actorId }, [{ kind: completed ? "completed" : "reopened", before: { status: child.status }, after: { status }, note: "Updated from the parent checklist." }], now);
   }
 }
@@ -95,7 +100,7 @@ export async function materializeScopePolicies(tx: Tx, viewer: Viewer, scope: { 
   const placement = scope.kind === "project" ? eq(tasks.projectId, scope.id) : scope.kind === "goal"
     ? sql`${tasks.goalId} in (select g.id from goals g where g.org_id = ${viewer.orgId} and (g.id = ${scope.id} or g.parent_goal_id = ${scope.id}))`
     : undefined;
-  const rows = await tx.select({ id: tasks.id, status: tasks.status, projectId: tasks.projectId, policyChecklist: tasks.policyChecklist }).from(tasks)
+  const rows = await tx.select({ id: tasks.id, groupId: tasks.groupId, status: tasks.status, projectId: tasks.projectId, policyChecklist: tasks.policyChecklist }).from(tasks)
     .where(and(eq(tasks.orgId, viewer.orgId), isNull(tasks.workflowPolicyId), taskOpenSql(), placement))
     .orderBy(asc(tasks.id)).for("update");
   for (const row of rows) {
@@ -105,6 +110,7 @@ export async function materializeScopePolicies(tx: Tx, viewer: Viewer, scope: { 
     if (!after || after.checklist.length <= row.policyChecklist.length) continue;
     const status = backToWorkTarget(catalogOf(viewer.catalogs, row.projectId));
     await tx.update(tasks).set({ status, approverId: null, updatedAt: now }).where(eq(tasks.id, row.id));
+    await reconcileGroup(tx, viewer, row.groupId, now);
     await recordActivity(tx, { orgId: viewer.orgId, taskId: row.id, actorId: viewer.userId }, [{ kind: "sent_back", before: { status: row.status }, after: { status }, note: "A newly attached mandatory policy must be checked and signed before review." }], now);
   }
 }

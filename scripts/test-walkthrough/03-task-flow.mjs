@@ -6,7 +6,7 @@
 // task get Not found.
 //
 // Usage: node scripts/test-walkthrough/03-task-flow.mjs [--base=http://localhost:3021]
-import { closePool, finish, openBrowser, openUpdateForm, query, sleep, step, stoppedOn, tidy } from "./lib.mjs";
+import { closePool, finish, openBrowser, openUpdateForm, pickUpdateStatus, query, sleep, step, stoppedOn, tidy } from "./lib.mjs";
 
 const TITLE = `Walkthrough rotate the API keys ${Date.now().toString().slice(-5)}`;
 const started = new Date();
@@ -17,7 +17,7 @@ async function updateProgress(browser, taskId, { progress, next, mark }) {
   await openUpdateForm(browser);
   await browser.type(`#progress-${taskId}`, progress);
   if (next) await browser.type(`#next-${taskId}`, next);
-  if (mark) await browser.select(`#status-${taskId}`, mark);
+  if (mark) await pickUpdateStatus(browser, taskId, mark);
   await browser.click("Save update", { exact: true, wait: 2500 });
 }
 
@@ -87,7 +87,7 @@ try {
 
   // --- 4. send for approval: Morgan by default -------------------------------------------------------------------
   await openUpdateForm(jordan);
-  await jordan.select(`#status-${created.id}`, "awaiting_approval");
+  await pickUpdateStatus(jordan, created.id, "awaiting_approval");
   await sleep(500);
   const approver = await jordan.evaluate(`document.querySelector("#approver-${created.id}")?.selectedOptions?.[0]?.textContent ?? null`);
   step("the approver defaults to the leader", typeof approver === "string" && approver.includes("Morgan"), String(approver));

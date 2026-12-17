@@ -1,10 +1,14 @@
 "use client";
 
-import { CheckCheck, CheckSquare, FolderInput, GitMerge, Group, ListChecks, Trash2, UserPlus, X } from "lucide-react";
+import { CheckCheck, CheckSquare, FolderInput, GitMerge, Group, Ungroup, ListChecks, Trash2, UserPlus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createContext, use, useCallback, useLayoutEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
-import { bulkAssign, bulkChangeStatus, bulkDelete, bulkMove } from "@/actions/tasks";
+import { useGroupSave } from "./group-save";
+import { groupTasks, removeFromGroups } from "@/actions/task-groups";
+import { groupLabel, toggleGroupSelection } from "@/lib/tasks/groups";
+import type { TaskGroupRef } from "@/lib/tasks/types";
+import { bulkAssign, bulkChangeStatus, bulkDelete, bulkMove, bulkSendLocal } from "@/actions/tasks";
 import { Field } from "@/components/field";
 import { GoalPicker } from "@/components/goals/goal-picker";
 import { NativeSelect } from "@/components/native-select";
@@ -36,11 +40,17 @@ import { useTaskFormOptions } from "./use-task-form-options";
 
 type Selection = {
   selected: ReadonlySet<string>;
+  groups: TaskGroupRef[];
+  taskGroups: ReadonlyMap<string, string>;
+  toggleGroup: (group: TaskGroupRef) => void;
+  unregisterGroup: (id: string) => void;
   toggle: (taskId: string) => void;
   clear: () => void;
   selectAll: () => void;
   /** Rows on the page right now, so "Select all" knows how many. */
-  register: (taskId: string) => () => void;
+  register: (taskId: string, local?: boolean, groupId?: string, contextOnly?: boolean) => () => void;
+  contextRows: ReadonlySet<string>;
+  locals: ReadonlySet<string>;
   shown: number;
   canDelete: boolean;
   /** The task ticked last: the desktop bar sits beside its row. */
@@ -63,7 +73,11 @@ type BulkOutcome = { done: number; failed: { id: string; title: string; error: s
  */
 export function SelectionProvider({ enabled = true, canDelete = false, bar = true, children }: { enabled?: boolean; canDelete?: boolean; bar?: boolean; children: ReactNode }) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const [groups, setGroups] = useState<TaskGroupRef[]>([]);
+  const [taskGroups, setTaskGroups] = useState<ReadonlyMap<string, string>>(() => new Map());
   const mounted = useRef(new Set<string>());
+  const [contextRows, setContextRows] = useState<ReadonlySet<string>>(() => new Set());
+  const [locals, setLocals] = useState<ReadonlySet<string>>(() => new Set());
   const [shown, setShown] = useState(0);
   const [anchor, setAnchor] = useState<string | null>(null);
   const toggle = useCallback((taskId: string) => {
@@ -75,13 +89,33 @@ export function SelectionProvider({ enabled = true, canDelete = false, bar = tru
       return next;
     });
   }, []);
-  const clear = useCallback(() => setSelected(new Set()), []);
-  const selectAll = useCallback(() => setSelected(new Set(mounted.current)), []);
-  const register = useCallback((taskId: string) => {
-    mounted.current.add(taskId);
+  const toggleGroup = useCallback((group: TaskGroupRef) => {
+    setAnchor(group.id);
+    setGroups((current) => toggleGroupSelection(current, group));
+  }, []);
+  const unregisterGroup = useCallback((id: string) => {
+    setGroups((current) => {
+      const removed = current.find((group) => group.id === id);
+      return removed ? toggleGroupSelection(current, removed) : current;
+    });
+  }, []);
+  const clear = useCallback(() => { setSelected(new Set()); setGroups([]); }, []);
+  // Context is individually selectable. A filtered bulk action must never pull it in implicitly.
+  const selectAll = useCallback(() => {
+    const matches = [...mounted.current];
+    setSelected((current) => new Set([...current, ...matches]));
+  }, []);
+  const register = useCallback((taskId: string, local = false, groupId?: string, contextOnly = false) => {
+    if (groupId) setTaskGroups((current) => new Map(current).set(taskId, groupId));
+    if (local) setLocals((current) => new Set([...current, taskId]));
+    if (contextOnly) setContextRows((current) => new Set(current).add(taskId));
+    else mounted.current.add(taskId);
     setShown(mounted.current.size);
     return () => {
       mounted.current.delete(taskId);
+      if (contextOnly) setContextRows((current) => { const next = new Set(current); next.delete(taskId); return next; });
+      if (groupId) setTaskGroups((current) => { const next = new Map(current); next.delete(taskId); return next; });
+      if (local) setLocals((current) => { const next = new Set(current); next.delete(taskId); return next; });
       setShown(mounted.current.size);
       // A row that left the page (completed and hidden, deleted) leaves the selection too.
       setSelected((current) => {
@@ -92,12 +126,12 @@ export function SelectionProvider({ enabled = true, canDelete = false, bar = tru
       });
     };
   }, []);
-  const value = useMemo<Selection>(() => ({ selected, toggle, clear, selectAll, register, shown, canDelete, anchor }), [selected, toggle, clear, selectAll, register, shown, canDelete, anchor]);
+  const value = useMemo<Selection>(() => ({ selected, toggle, clear, selectAll, register, shown, canDelete, anchor, locals, groups, taskGroups, contextRows, toggleGroup, unregisterGroup }), [selected, toggle, clear, selectAll, register, shown, canDelete, anchor, locals, groups, taskGroups, contextRows, toggleGroup, unregisterGroup]);
   if (!enabled) return <>{children}</>;
   return (
     <SelectionContext value={value}>
       {children}
-      {bar && selected.size > 0 ? <SelectionBar selection={value} /> : null}
+      {bar && (selected.size > 0 || groups.length > 0) ? <SelectionBar selection={value} /> : null}
     </SelectionContext>
   );
 }
@@ -118,7 +152,9 @@ const EDGE = 8;
 function SelectionBar({ selection }: { selection: Selection }) {
   const barRef = useRef<HTMLDivElement>(null);
   const placedOnce = useRef(false);
-  const anchorId = selection.anchor !== null && selection.selected.has(selection.anchor) ? selection.anchor : ([...selection.selected].at(-1) ?? null);
+  const [destination, ...sources] = selection.groups;
+  const anchorId = selection.anchor && (selection.selected.has(selection.anchor) || selection.groups.some((g) => g.id === selection.anchor))
+    ? selection.anchor : ([...selection.selected].at(-1) ?? selection.groups.at(-1)?.id ?? null);
   useLayoutEffect(() => {
     const bar = barRef.current;
     if (!bar || anchorId === null) return;
@@ -128,7 +164,7 @@ function SelectionBar({ selection }: { selection: Selection }) {
         bar.style.top = bar.style.left = bar.style.transition = "";
         return;
       }
-      const row = document.querySelector<HTMLElement>(`[data-task-row="${CSS.escape(anchorId)}"]`);
+      const row = document.querySelector<HTMLElement>(`[data-task-row="${CSS.escape(anchorId)}"], [data-group-header="${CSS.escape(anchorId)}"]`);
       if (!row) return;
       const rect = row.getBoundingClientRect();
       const list = row.closest("ul")?.getBoundingClientRect() ?? rect;
@@ -155,7 +191,7 @@ function SelectionBar({ selection }: { selection: Selection }) {
       window.removeEventListener("resize", follow);
       desktop.removeEventListener("change", follow);
     };
-  }, [anchorId, selection.selected.size]);
+  }, [anchorId, selection.selected.size, selection.groups.length]);
 
   const statuses = useStatusCatalog();
   const router = useRouter();
@@ -163,9 +199,33 @@ function SelectionBar({ selection }: { selection: Selection }) {
   const [dialog, setDialog] = useState<{ kind: "status"; status: TaskStatusDef } | { kind: "assign" } | { kind: "move" } | { kind: "group" } | { kind: "attach" } | { kind: "delete" } | null>(null);
   const ids = [...selection.selected];
   const count = ids.length;
+  const matchesSelected = ids.filter((id) => !selection.contextRows.has(id)).length;
+  const grouped = ids.flatMap((taskId) => {
+    const groupId = selection.taskGroups.get(taskId);
+    return groupId ? [{ taskId, groupId }] : [];
+  });
+  const outside = ids.filter((id) => !selection.groups.some((g) => g.id === selection.taskGroups.get(id)));
+  const addCount = sources.reduce((n, group) => n + group.size, outside.length);
+  const [confirmMerge, setConfirmMerge] = useState(false);
+  const groupSave = useGroupSave();
+  const removeGrouped = () => {
+    if (!groupSave || groupSave.change) return;
+    groupSave.save({ kind: "remove", members: grouped }, () => removeFromGroups({ members: grouped }));
+    selection.clear();
+  };
+  const addToGroup = () => {
+    if (!groupSave || groupSave.change) return;
+    groupSave.save({ kind: "add", group: destination, sources, taskIds: outside }, () =>
+      groupTasks({ destinationId: destination.id, sourceGroupIds: sources.map((g) => g.id), taskIds: outside, name: "" }));
+    setConfirmMerge(false);
+    selection.clear();
+  };
+  const countLabel = destination
+    ? `${selection.groups.length} ${selection.groups.length === 1 ? "group" : "groups"} · ${plural(outside.length)}`
+    : `${count} selected`;
 
   /** Runs a bulk action, tells the person what happened, refreshes, and keeps only what failed ticked. */
-  function run(action: () => Promise<ActionResult<BulkOutcome>>) {
+  function run(action: () => Promise<ActionResult<BulkOutcome>>, affected = ids) {
     startTransition(async () => {
       const result = await action();
       if (!result.ok) {
@@ -177,7 +237,7 @@ function SelectionBar({ selection }: { selection: Selection }) {
       else toast.success(result.message ?? "Done.");
       setDialog(null);
       router.refresh();
-      for (const taskId of ids) if (!failed.has(taskId)) selection.toggle(taskId);
+      for (const taskId of affected) if (!failed.has(taskId)) selection.toggle(taskId);
     });
   }
 
@@ -186,27 +246,40 @@ function SelectionBar({ selection }: { selection: Selection }) {
       <div
         ref={barRef}
         role="region"
-        aria-label={`${count} selected`}
+        aria-label={countLabel}
         data-selection-bar
         className="fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-40 flex flex-wrap items-center gap-1.5 rounded-xl border bg-card/95 px-3 py-2 shadow-lg backdrop-blur animate-in fade-in zoom-in-95 duration-200 md:inset-x-auto md:bottom-auto md:w-52 md:flex-col md:flex-nowrap md:items-stretch md:p-2 md:slide-in-from-left-2 md:[&>button]:justify-start"
       >
         <div className="flex items-center gap-1.5 md:justify-between md:pl-1">
           <span className="inline-flex items-center gap-1.5 pr-1 text-sm font-semibold whitespace-nowrap tabular-nums">
             <CheckSquare className="size-4 text-primary" aria-hidden />
-            {count} selected
+            {countLabel}
           </span>
           <Button variant="ghost" size="icon-sm" aria-label="Clear selection" onClick={selection.clear} disabled={pending} className="hidden md:inline-flex">
             <X aria-hidden />
           </Button>
         </div>
-        {selection.shown > count ? (
+        {destination ? (
+          <>
+            <span className="max-w-full truncate px-1 text-xs text-muted-foreground" title={groupLabel(destination)}>
+              Destination · {groupLabel(destination)}
+            </span>
+            <Button size="sm" disabled={pending || !groupSave || !!groupSave.change || addCount === 0} data-add-to-group onClick={() => sources.length ? setConfirmMerge(true) : addToGroup()}>
+              <Group aria-hidden />
+              <span className="truncate">{pending ? "Adding…" : "Add to this group"}</span>
+            </Button>
+            {!addCount ? <span className="px-1 text-xs text-muted-foreground">Select tasks or another group to add.</span> : null}
+          </>
+        ) : <>
+        {selection.shown > matchesSelected ? (
           // A real button, outlined in the site's blue with its own icon, so it doesn't read as a caption to the count.
           <Button variant="outline" size="sm" className="border-primary/40 text-primary hover:bg-primary/10 hover:text-primary" onClick={selection.selectAll} disabled={pending} data-select-all>
             <CheckCheck aria-hidden />
-            Select all {selection.shown}
+            Select all {selection.shown}{selection.contextRows.size ? " matching" : ""}
           </Button>
         ) : null}
         <span className="mx-1 hidden h-px bg-border md:my-0.5 md:block" aria-hidden />
+        {ids.some((id) => selection.locals.has(id)) ? <Button variant="outline" size="sm" disabled={pending} data-local-send onClick={() => { const localIds = ids.filter((id) => selection.locals.has(id)); run(() => bulkSendLocal({ taskIds: localIds }), localIds); }}>Send / publish local tasks</Button> : null}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="outline" size="sm" disabled={pending} data-bulk-status>
@@ -239,10 +312,17 @@ function SelectionBar({ selection }: { selection: Selection }) {
           <FolderInput aria-hidden />
           Move
         </Button>
-        <Button variant="outline" size="sm" disabled={pending || count < 2} title={count < 2 ? "Tick two or more tasks to group them together" : "Show these tasks together, inside one border, in every list"} onClick={() => setDialog({ kind: "group" })} data-bulk-group>
+        {grouped.length ? <>
+          <Button variant="outline" size="sm" disabled={pending || !groupSave || !!groupSave.change} onClick={removeGrouped} data-bulk-ungroup>
+            <Ungroup aria-hidden />
+            Remove from group
+          </Button>
+          {grouped.length < count ? <span className="px-1 text-xs text-muted-foreground">Only {plural(grouped.length)} in groups will be removed.</span> : null}
+          <span className="px-1 text-xs text-muted-foreground">To move tasks, tick the destination group’s checkbox.</span>
+        </> : <Button variant="outline" size="sm" disabled={pending || count < 2} title={count < 2 ? "Tick two or more tasks to group them together" : "Show these tasks together, inside one border, in every list"} onClick={() => setDialog({ kind: "group" })} data-bulk-group>
           <Group aria-hidden />
           Group together
-        </Button>
+        </Button>}
         <Button variant="outline" size="sm" disabled={pending} title="Attach these tasks under one task, as its sub-tasks" onClick={() => setDialog({ kind: "attach" })} data-bulk-attach>
           <GitMerge aria-hidden />
           Make sub-tasks of…
@@ -253,10 +333,16 @@ function SelectionBar({ selection }: { selection: Selection }) {
             Delete
           </Button>
         ) : null}
+        </>}
         <Button variant="ghost" size="icon-sm" aria-label="Clear selection" onClick={selection.clear} disabled={pending} className="ml-auto md:hidden">
           <X aria-hidden />
         </Button>
       </div>
+      {confirmMerge && destination ? <Shell
+        title={`Add ${plural(addCount)} to “${groupLabel(destination)}”?`}
+        description={`This moves all tasks from ${sources.map((group) => "“" + groupLabel(group) + "”").join(", ")}, including tasks outside this view. Empty groups will be removed. Tasks you can’t move stay where they are.`}
+        pending={pending} onClose={() => setConfirmMerge(false)} onApply={addToGroup} applyLabel="Add to group"
+      /> : null}
       {dialog?.kind === "status" ? <BulkStatusDialog status={dialog.status} count={count} pending={pending} onClose={() => setDialog(null)} onApply={(fields) => run(() => bulkChangeStatus({ taskIds: ids, status: dialog.status.key, ...fields }))} /> : null}
       {dialog?.kind === "assign" ? <BulkAssignDialog count={count} pending={pending} onClose={() => setDialog(null)} onApply={(fields) => run(() => bulkAssign({ taskIds: ids, ...fields }))} /> : null}
       {dialog?.kind === "move" ? <BulkMoveDialog count={count} pending={pending} onClose={() => setDialog(null)} onApply={(fields) => run(() => bulkMove({ taskIds: ids, ...fields }))} /> : null}

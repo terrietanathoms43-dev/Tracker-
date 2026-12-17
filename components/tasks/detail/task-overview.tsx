@@ -6,23 +6,23 @@ import { Markdown } from "@/components/markdown";
 import { RelativeTime } from "@/components/relative-time";
 import { StatusIcon } from "@/components/status-badge";
 import type { PendingDueChange } from "@/lib/dal/due-changes";
-import { describeRecurrence, formatTime } from "@/lib/recurrence";
+import { describeRecurrence } from "@/lib/recurrence";
 import { isClosedWithoutCompletion, statusDef, TONE_CLASSES, type StatusCatalog } from "@/lib/statuses";
 import { closerHeldMessage, closerReadyMessage } from "@/lib/tasks/closer";
 import { nameOf } from "@/lib/tasks/people";
 import { incompletePolicyCount } from "@/lib/tasks/policy-checklist";
-import type { EvidenceLink, GoalOption, Person, TaskAbilities, TaskDetail } from "@/lib/tasks/types";
+import type { EvidenceLink, GoalOption, TaskAbilities, TaskDetail } from "@/lib/tasks/types";
 import { PriorityGlyph } from "@/components/priority-glyph";
 import { TASK_PRIORITIES, TASK_PRIORITY_LABELS } from "@/lib/constants";
-import { AssigneeStack } from "../assignee-stack";
-import { DueLabel } from "../due-label";
 import { EvidenceChips } from "../evidence-chips";
 import { PolicyChecklist } from "../policy-checklist";
 import { ApprovalChain, ProposalStrip } from "../proposal-strip";
 import { LocalStrip } from "../send-local";
 import { GroupField } from "../task-group";
-import { AssigneesEditor, DescriptionEditor, GoalEditor, PickEditor, ProjectEditor, RecurrenceEditor, TimeEditor } from "./detail-editors";
-import { DueChangeEditor, PendingDueChangeCard } from "./due-change";
+import { DescriptionEditor, GoalEditor, PickEditor, ProjectEditor, RecurrenceEditor, TimeEditor } from "./detail-editors";
+import { PendingDueChangeCard } from "./due-change";
+import { EditProgressButton } from "./inline-update";
+import { AddLink } from "./add-link";
 import { ApprovalActions, UnblockButton } from "./resume-actions";
 
 // The task page's main card and its sidebar (2026-12-05 layout; the 2026-11-30 single card split in two): down the main
@@ -48,7 +48,8 @@ function StatusStrip({
 }) {
   const status = statusDef(statuses, detail.status);
   if (detail.proposalStatus === "local") {
-    return <LocalStrip taskId={detail.id} needsSignOff={detail.needsSignOff} chain={localChain} />;
+    // On a local task the edit right is the maker's alone, so it doubles as "your own local task".
+    return <LocalStrip taskId={detail.id} needsSignOff={detail.needsSignOff} chain={localChain} mine={abilities.edit} />;
   }
   if (detail.proposalStatus === "pending" || detail.proposalStatus === "declined") {
     return <ProposalStrip taskId={detail.id} status={detail.proposalStatus} steps={detail.approvals} canDecide={abilities.decideProposal} canResubmit={abilities.edit} version={detail.updatedAt} />;
@@ -150,6 +151,7 @@ export function TaskOverview({
   localChain = [],
   timeZone,
   now,
+  evidenceLimit,
 }: {
   detail: TaskDetail;
   links: EvidenceLink[];
@@ -160,9 +162,13 @@ export function TaskOverview({
   localChain?: string[];
   timeZone: string;
   now: Date;
+  /** How many links one "Add link" attaches (the workspace's limit). */
+  evidenceLimit?: number;
 }) {
   const status = statusDef(statuses, detail.status);
   const closed = status.closed;
+  // Evidence without an update (2026-12-15): added here, beside the links, not from the Update progress window.
+  const canAddEvidence = abilities.progress && (detail.proposalStatus === null || detail.proposalStatus === "approved");
   const guidelines = detail.policyChecklist.length > 0 || (!closed && detail.goalCloser && detail.goal !== null);
   return (
     <section aria-label="About this task" className={CARD} data-task-overview>
@@ -185,10 +191,15 @@ export function TaskOverview({
           <DescriptionEditor key={detail.description ?? ""} taskId={detail.id} description={detail.description} editable={abilities.edit} />
         </div>
 
-        {links.length > 0 ? (
+        {links.length > 0 || canAddEvidence ? (
           <div className="grid min-w-0 gap-1.5" data-task-evidence>
             <p className="text-[13px] font-medium text-muted-foreground">Evidence</p>
-            <EvidenceChips taskId={detail.id} links={links} removable={removableLinks} />
+            {links.length > 0 ? <EvidenceChips taskId={detail.id} links={links} removable={removableLinks} /> : null}
+            {canAddEvidence ? (
+              <div className="-ml-2 flex flex-wrap items-center">
+                <AddLink taskId={detail.id} max={evidenceLimit} />
+              </div>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -197,8 +208,9 @@ export function TaskOverview({
 }
 
 /**
- * The task page's sidebar (2026-12-05): where the work stands (next action, latest progress, who updated it last),
- * then the administrative facts and their controls: who it is assigned to, priority, due, project, goal and group,
+ * The task page's sidebar (2026-12-05): where the work stands (next action, latest progress, who updated it last, and
+ * the small Edit that opens Update progress), then the administrative facts and their controls: priority, due, project,
+ * goal and group (assignees are in the header beside the status since 2026-12-15),
  * then the rarer ones (repeat, approver, sign-off, created). Editors get inline controls; everyone else reads text.
  */
 export function TaskSidebar({
@@ -206,10 +218,10 @@ export function TaskSidebar({
   abilities,
   statuses,
   canGroup = false,
+  canUpdate = false,
   dueChange = null,
   viewerId,
   viewerIsAdmin = false,
-  people,
   projects,
   pinnedProjects,
   goals,
@@ -222,13 +234,13 @@ export function TaskSidebar({
   statuses: StatusCatalog;
   /** Whether the viewer may put this task in a group: an editor, on a live top-level task that is not a goal's closer. */
   canGroup?: boolean;
+  /** Whether the page has the Update progress area, which the Latest progress card's Edit opens. */
+  canUpdate?: boolean;
   /** A due-date change waiting for an admin (2026-11-24 log), shown with the due date and the buttons the viewer may press. */
   dueChange?: PendingDueChange | null;
   viewerId: string;
   /** An admin decides due-date changes, and an admin's own change takes effect at once. */
   viewerIsAdmin?: boolean;
-  /** Who the task may be assigned to. */
-  people: Person[];
   projects: { id: string; name: string }[];
   /** The viewer's pinned projects, first in the picker. */
   pinnedProjects: string[];
@@ -240,7 +252,6 @@ export function TaskSidebar({
   const edit = abilities.edit;
   const status = statusDef(statuses, detail.status);
   const closed = status.closed;
-  const live = detail.proposalStatus === null || detail.proposalStatus === "approved";
   const proposal = detail.proposalStatus === "pending" || detail.proposalStatus === "declined";
   const local = detail.proposalStatus === "local";
   // A sub-task lives where its parent lives (2026-11-08 log): its project and goal are read here, changed on the parent.
@@ -251,9 +262,10 @@ export function TaskSidebar({
   return (
     <>
       <section aria-labelledby="where-it-stands-heading" className={CARD} data-where-it-stands>
-        <h2 id="where-it-stands-heading" className={CARD_HEADING}>
-          Latest progress
-        </h2>
+        <div className={cn(CARD_HEADING, "flex items-center justify-between gap-2")}>
+          <h2 id="where-it-stands-heading">Latest progress</h2>
+          {canUpdate ? <EditProgressButton /> : null}
+        </div>
         <div className="grid min-w-0 gap-3 px-4 py-3">
           <div className="grid gap-0.5">
             <p className="text-[12px] font-medium text-muted-foreground">Next action</p>
@@ -263,14 +275,18 @@ export function TaskSidebar({
               <p className="text-[13px] text-muted-foreground">
                 {local
                   ? detail.needsSignOff
-                    ? "Work starts once it is sent for sign-off and signed."
-                    : "Work starts once it is published."
+                    ? edit
+                      ? "Work starts once it is sent for sign-off and signed."
+                      : "Work starts once its maker sends it for sign-off and it is signed."
+                    : edit
+                      ? "Work starts once it is published."
+                      : "Work starts once its maker publishes it."
                   : proposal
                     ? "Work starts once the proposal is signed off."
                     : closed
                       ? "Nothing left to do."
                       : abilities.progress
-                        ? "No next action yet. Leave one with Update progress so you know where to pick up."
+                        ? "No next action yet. Leave one with Edit so you know where to pick up."
                         : "No next action recorded yet."}
               </p>
             )}
@@ -301,18 +317,6 @@ export function TaskSidebar({
         </h2>
         {/* Small type, controls included: every button, input and select in the facts is the compact size. */}
         <dl className="grid min-w-0 divide-y px-4 py-1 text-[13px] [&_button]:h-8 [&_button]:text-[13px] [&_input]:h-8 [&_input]:text-[13px] [&_select]:h-8 [&_select]:text-[13px]" data-task-facts>
-          <Fact label="Assigned to">
-            {edit ? (
-              <AssigneesEditor key={JSON.stringify(detail.assignees)} taskId={detail.id} assignees={detail.assignees} people={people} viewerId={viewerId} className="w-full" />
-            ) : detail.assignees.length > 0 ? (
-              <AssigneeStack assignees={detail.assignees} names />
-            ) : (
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-5 rounded-full border border-dashed" aria-hidden />
-                Unassigned
-              </span>
-            )}
-          </Fact>
           <Fact label="Priority">
             {edit ? (
               <PickEditor
@@ -333,32 +337,16 @@ export function TaskSidebar({
               </span>
             )}
           </Fact>
-          <Fact label="Due">
-            <div className="grid min-w-0 gap-2">
-              {edit ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <DueChangeEditor
-                    key={detail.dueDate ?? ""}
-                    taskId={detail.id}
-                    due={detail.dueDate}
-                    today={today}
-                    immediate={viewerIsAdmin || !live}
-                    waiting={dueChange !== null}
-                    repeats={detail.recurrence !== null}
-                  />
-                  {detail.dueDate ? <TimeEditor taskId={detail.id} time={detail.dueTime} /> : null}
-                </div>
-              ) : detail.dueDate ? (
-                <span>
-                  <DueLabel due={detail.dueDate} today={today} status={status} />
-                  {detail.dueTime ? ` · ${formatTime(detail.dueTime)}` : ""}
-                </span>
-              ) : (
-                <span className="text-muted-foreground">No due date</span>
-              )}
-              {dueChange !== null ? <PendingDueChangeCard change={dueChange} today={today} canDecide={viewerIsAdmin} canWithdraw={edit || dueChange.requestedBy.id === viewerId} /> : null}
-            </div>
-          </Fact>
+          {/* The date itself is in the key controls strip under the title (2026-12-15); here the time of day and a change
+              waiting for an admin. */}
+          {(edit && detail.dueDate) || dueChange !== null ? (
+            <Fact label={dueChange !== null && !(edit && detail.dueDate) ? "Due date change" : "Due time"}>
+              <div className="grid min-w-0 gap-2">
+                {edit && detail.dueDate ? <TimeEditor taskId={detail.id} time={detail.dueTime} /> : null}
+                {dueChange !== null ? <PendingDueChangeCard change={dueChange} today={today} canDecide={viewerIsAdmin} canWithdraw={edit || dueChange.requestedBy.id === viewerId} /> : null}
+              </div>
+            </Fact>
+          ) : null}
           <Fact label="Project">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               {canPlace ? (

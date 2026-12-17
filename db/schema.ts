@@ -2,6 +2,7 @@ import { relations } from "drizzle-orm";
 import {
   bigint,
   boolean,
+  customType,
   date,
   doublePrecision,
   index,
@@ -283,6 +284,8 @@ export const projects = pgTable(
     targetDate: day("target_date"),
     /** New tasks in this project wait for the sign-off chain in approval_steps (unless the creator is in approval_bypass). */
     requiresApproval: boolean("requires_approval").notNull().default(false),
+    /** Optional rule (2026-12-11, the gear's Task rules): on, a task must be In progress before it can be completed or sent for approval. Off by default. */
+    requireStarted: boolean("require_started").notNull().default(false),
     /** Code red (2026-12-01 log): while set, the project is in incident mode. `strict` freezes unflagged tasks; `flexible` only greys them. */
     codeRedMode: codeRedModeEnum("code_red_mode"),
     codeRedNote: text("code_red_note"),
@@ -476,6 +479,9 @@ export const workflowPolicies = pgTable(
     ownerKind: text("owner_kind").$type<PolicyOwnerKind>().notNull(),
     ownerId: text("owner_id").notNull(),
     templates: jsonb("templates").$type<PolicyTemplate[]>().notNull().default([]),
+    description: text("description").notNull().default(""),
+    signoff: text("signoff").$type<import("@/lib/tasks/workflow-policies").PolicySignoff>().notNull().default("signed"),
+    retiredAt: tstz("retired_at"),
     createdBy: text("created_by").notNull().references(() => users.id),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -507,8 +513,7 @@ export const workflowPolicyAttachments = pgTable(
 
 /**
  * Tasks grouped together (docs/PLAN.md, 2026-11-11 log): equals, not parent and child. A task is in at most one
- * group (`tasks.group_id`), and every list draws the members it shows side by side inside one border. A group of
- * fewer than two live tasks is not drawn and is removed the next time its membership changes.
+ * group (`tasks.group_id`). A group keeps its identity until its last task leaves.
  */
 export const taskGroups = pgTable(
   "task_groups",
@@ -519,6 +524,8 @@ export const taskGroups = pgTable(
       .references(() => organizations.id, { onDelete: "cascade" }),
     /** Optional: what the tasks have in common ("Login revamp"). Without one the lists say "Group". */
     name: text("name"),
+    /** List placement only. A task's own status governs its workflow and reporting. */
+    listStatus: jsonb("list_status").$type<import("@/lib/tasks/types").GroupListStatus>(),
     createdBy: text("created_by")
       .notNull()
       .references(() => users.id),
@@ -704,6 +711,39 @@ export const taskLinks = pgTable(
   (t) => [index("task_links_task_idx").on(t.taskId)],
 );
 
+/** Raw bytes (Postgres bytea), read and written as Node Buffers. */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
+
+/**
+ * Images pasted or attached to a comment (2026-12-14, `app/api/attachments`). The browser compresses each one to
+ * LIMITS.attachmentBytes before upload, and the bytes live here, so backups and the staging copy carry them and no
+ * file service is needed. `update_id` is null between the upload and the post; an image never posted is deleted
+ * after a day (`lib/dal/attachments.ts`). Served only to people who can read the task.
+ */
+export const taskAttachments = pgTable(
+  "task_attachments",
+  {
+    id: id(),
+    orgId: text("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    taskId: text("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    updateId: text("update_id").references(() => taskUpdates.id, { onDelete: "cascade" }),
+    uploadedBy: text("uploaded_by")
+      .notNull()
+      .references(() => users.id),
+    contentType: text("content_type").notNull(),
+    byteSize: integer("byte_size").notNull(),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    data: bytea("data").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("task_attachments_task_idx").on(t.taskId, t.updateId)],
+);
+
 /** Append-only audit trail: who changed what, when. Never updated or deleted. */
 export const taskActivity = pgTable(
   "task_activity",
@@ -725,6 +765,28 @@ export const taskActivity = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("task_activity_task_idx").on(t.taskId, t.createdAt.desc()), index("task_activity_org_idx").on(t.orgId, t.createdAt.desc())],
+);
+
+/**
+ * When each person last opened each task (2026-12-14, the owner's ticket): the lists' "Recently viewed" grouping and
+ * the ⌘K palette's Recent list, the same on every device. One row per person and task, kept to their newest
+ * `TASK_VIEWS_KEPT` per workspace (lib/dal/task-views.ts).
+ */
+export const taskViews = pgTable(
+  "task_views",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    taskId: text("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    orgId: text("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    viewedAt: timestamp("viewed_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.taskId] }), index("task_views_recent_idx").on(t.userId, t.orgId, t.viewedAt)],
 );
 
 /**
