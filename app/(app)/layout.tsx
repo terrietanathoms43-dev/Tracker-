@@ -49,7 +49,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                 </Suspense>
               </div>
             </div>
-            <div className="mt-2 grid gap-2">
+            <div className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-2">
               <Suspense fallback={<Skeleton className="h-9 w-full" />}>
                 <SidebarProjectScope />
               </Suspense>
