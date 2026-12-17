@@ -715,13 +715,10 @@ export const taskLinks = pgTable(
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 
 /**
- * Images pasted or attached to a comment or a task's description (2026-12-14, `app/api/attachments`). The browser
- * compresses each one to LIMITS.attachmentBytes before upload, and the bytes live here, so backups and the staging
- * copy carry them and no file service is needed. `kind` names what carries the image: "comment" rows are claimed by
- * their comment's `update_id`, "task" rows sit in the description markdown and are claimed by `task_id` alone.
- * `update_id` is null between the upload and the post, `task_id` null for a description image pasted before the
- * task exists; an unposted one is deleted after a day (`lib/dal/attachments.ts`). Served only to people who can
- * read the task.
+ * Images pasted or attached to a comment (2026-12-14, `app/api/attachments`). The browser compresses each one to
+ * LIMITS.attachmentBytes before upload, and the bytes live here, so backups and the staging copy carry them and no
+ * file service is needed. `update_id` is null between the upload and the post; an image never posted is deleted
+ * after a day (`lib/dal/attachments.ts`). Served only to people who can read the task.
  */
 export const taskAttachments = pgTable(
   "task_attachments",
@@ -730,8 +727,9 @@ export const taskAttachments = pgTable(
     orgId: text("org_id")
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
-    taskId: text("task_id").references(() => tasks.id, { onDelete: "cascade" }),
-    kind: text("kind").notNull().default("comment"),
+    taskId: text("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
     updateId: text("update_id").references(() => taskUpdates.id, { onDelete: "cascade" }),
     uploadedBy: text("uploaded_by")
       .notNull()

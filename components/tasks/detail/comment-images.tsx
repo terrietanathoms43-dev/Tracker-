@@ -3,11 +3,12 @@
 import { ExternalLink } from "lucide-react";
 import { useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { attachmentSrc } from "@/lib/attachments/refs";
 import type { HistoryItem } from "@/lib/tasks/types";
 
 // The images pasted into a comment (2026-12-14): small previews under the text; one opens full size in a dialog,
 // with a way out to a tab of its own. The browser keeps each image once loaded (it never changes).
+
+export const attachmentSrc = (id: string) => `/api/attachments/${id}`;
 
 export function CommentImages({ images, author }: { images: HistoryItem["images"]; author: string }) {
   const [open, setOpen] = useState<string | null>(null);
