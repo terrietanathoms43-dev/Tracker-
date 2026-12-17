@@ -25,7 +25,7 @@ import { pinnedProjectIds } from "@/lib/dal/projects";
 import { scopedProject } from "@/lib/project-scope-server";
 import { activePlanning, getTask, listLinks, taskPeople, tasksForGroup, tasksForParent } from "@/lib/dal/tasks";
 import { limitOf } from "@/lib/limits";
-import { canApproveTask, canEditTask, canGroupTask, canManagePlanning, canReadTask, canRejectTask, canUpdateProgress, isAdmin, isWorker } from "@/lib/permissions";
+import { canApproveTask, canDeleteTask, canEditTask, canGroupTask, canManagePlanning, canReadTask, canRejectTask, canUpdateProgress, isAdmin, isWorker } from "@/lib/permissions";
 import { describeRecurrence } from "@/lib/recurrence";
 import { catalogOf, statusDef } from "@/lib/statuses";
 import { defaultApproverFor } from "@/lib/tasks/approver";
@@ -212,6 +212,7 @@ export default async function TaskPage(props: PageProps<"/tasks/[id]">) {
             today={today}
             timeZone={viewer.timezone}
             now={now}
+            canDelete={!lockedOut && !detail.goalCloser && !codeRedFrozen(detail, viewer) && canDeleteTask(viewer, scope)}
           />
         </aside>
         {/* One column, never wider than the page gives it (grid-cols-1 is minmax(0, 1fr)): what a card cannot wrap, a

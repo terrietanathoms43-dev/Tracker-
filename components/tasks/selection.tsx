@@ -29,6 +29,7 @@ import { LIMITS } from "@/lib/limits";
 import { nameOf } from "@/lib/tasks/people";
 import { AssigneePicker } from "./assignee-picker";
 import { GroupTogetherDialog } from "./task-group";
+import { deleteWithUndo } from "./pending-delete";
 import { useTaskFormOptions } from "./use-task-form-options";
 
 // Several tasks at once (docs/PLAN.md, 2026-11-04 log): tick rows, and a bar at the foot of the screen sets a
@@ -357,9 +358,26 @@ function SelectionBar({ selection }: { selection: Selection }) {
           }}
         />
       ) : null}
-      {dialog?.kind === "delete" ? <BulkDeleteDialog count={count} pending={pending} onClose={() => setDialog(null)} onApply={() => run(() => bulkDelete({ taskIds: ids }))} /> : null}
+      {dialog?.kind === "delete" ? (
+        <BulkDeleteDialog
+          count={count}
+          pending={pending}
+          onClose={() => setDialog(null)}
+          onApply={() => {
+            // Delete with Undo (components/tasks/pending-delete.ts): the rows fold away now, the server hears of it later.
+            const taskIds = [...ids];
+            setDialog(null);
+            deleteWithUndo({ ids: taskIds, message: `Deleted ${plural(taskIds.length)}`, send: () => bulkDelete({ taskIds }) });
+            selection.clear();
+          }}
+        />
+      ) : null}
     </>
   );
+}
+
+function BulkDeleteDialog({ count, pending, onClose, onApply }: { count: number; pending: boolean; onClose: () => void; onApply: () => void }) {
+  return <Shell title={`Delete ${plural(count)}?`} description="Each task and all of its progress updates, comments and history will be removed. You can undo it for 30 seconds." onClose={onClose} onApply={onApply} pending={pending} applyLabel={`Delete ${count === 1 ? "it" : "all"}`} destructive />;
 }
 
 const plural = (n: number) => `${n} ${n === 1 ? "task" : "tasks"}`;
@@ -535,6 +553,3 @@ function BulkMoveDialog({ count, pending, onClose, onApply }: { count: number; p
   );
 }
 
-function BulkDeleteDialog({ count, pending, onClose, onApply }: { count: number; pending: boolean; onClose: () => void; onApply: () => void }) {
-  return <Shell title={`Delete ${plural(count)}?`} description="Each task and all of its progress updates, comments and history will be removed permanently." onClose={onClose} onApply={onApply} pending={pending} applyLabel={`Delete ${count === 1 ? "it" : "all"}`} destructive />;
-}

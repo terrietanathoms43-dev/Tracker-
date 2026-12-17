@@ -37,7 +37,7 @@ export function LocalTasksSection({
     <SelectionProvider bar={false}>
       <section aria-labelledby="local-tasks-heading" className="min-w-0" data-local-section>
         <LocalHeader items={items} total={total} description={description} />
-        <div className="overflow-hidden rounded-lg border border-dashed bg-card">
+        <div className="overflow-hidden rounded-lg border border-local-edge/40 bg-card">
           <TaskList page={{ items, nextCursor: null }} today={today} showReason={false} />
           {seeAllHref && total > items.length ? (
             <Link href={seeAllHref} className="flex items-center justify-center gap-1.5 border-t px-4 py-2.5 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
@@ -84,7 +84,7 @@ function LocalHeader({ items, total, description }: { items: TaskListItem[]; tot
       <div className="flex min-w-0 flex-col gap-0.5">
         <div className="flex items-baseline gap-2">
           <h2 id="local-tasks-heading" className="inline-flex items-center gap-1.5 text-base font-semibold">
-            <Lock className="size-4 text-muted-foreground" aria-hidden />
+            <Lock className="size-4 text-local-fg" aria-hidden />
             Local
           </h2>
           <span className="text-[13px] text-muted-foreground tabular-nums" aria-label={`${total} tasks`}>

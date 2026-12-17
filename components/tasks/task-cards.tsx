@@ -8,6 +8,7 @@ import { ClipboardCheck, CornerDownRight, GitMerge, Group } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { KanbanItem, KanbanItemHandle } from "@/components/kanban";
+import { useHiddenTaskIds } from "@/components/tasks/pending-delete";
 import { PriorityGlyph } from "@/components/priority-glyph";
 import { TASK_PRIORITY_LABELS } from "@/lib/constants";
 import { groupLabel } from "@/lib/tasks/groups";
@@ -44,6 +45,8 @@ export function TaskCard({
    const statuses = useStatusCatalog(task.project?.id);
    const [sheetOpen, setSheetOpen] = useState(false);
    const { handlers, swallowClick } = useLongPress(() => setSheetOpen(true));
+   // A card deleted with Undo still waiting (components/tasks/pending-delete.ts) leaves the column at once.
+   if (useHiddenTaskIds().has(task.id) && !overlay) return null;
    return (
       <KanbanItem value={task.id} disabled={readOnly}>
          <KanbanItemHandle
