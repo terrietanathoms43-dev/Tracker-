@@ -294,6 +294,30 @@
    ::selection {
       background: var(--selection);
    }
+   /* The hand says clickable. Tailwind v4's preflight gives controls cursor: default, so it is set once here rather
+      than cursor-pointer per component; explicit utilities (cursor-default rows, cursor-not-allowed on disabled
+      controls) still win over the base layer. */
+   :is(
+      button,
+      select,
+      summary,
+      [role="button"],
+      [role="option"],
+      [role="menuitem"],
+      [role="menuitemcheckbox"],
+      [role="menuitemradio"],
+      [role="switch"],
+      [role="tab"],
+      [role="radio"],
+      [role="checkbox"],
+      [type="checkbox"],
+      [type="radio"],
+      [type="range"],
+      [type="file"],
+      [type="color"]
+   ):not(:disabled):not([disabled]):not([aria-disabled="true"]):not([data-disabled]):not([data-disabled="true"]) {
+      cursor: pointer;
+   }
    /* Visible focus everywhere; shadcn controls replace this with their own ring. */
    :focus-visible {
       outline: 2px solid var(--ring);
