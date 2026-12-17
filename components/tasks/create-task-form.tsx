@@ -2,9 +2,10 @@
 
 import { ClipboardCheck, Lock, MessageSquareText } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { createTask } from "@/actions/tasks";
+import { ImagePickButton, PendingImages, useImageDrafts } from "@/components/attachments/image-drafts";
 import { Field } from "@/components/field";
 import { GoalPicker } from "@/components/goals/goal-picker";
 import { ProjectPicker } from "@/components/projects/project-picker";
@@ -48,6 +49,8 @@ export function CreateTaskForm({ defaults = {}, onDone, onCancel }: { defaults?:
   const [recurrence, setRecurrence] = useState<Recurrence | null>(null);
   const [nextAction, setNextAction] = useState("");
   const [description, setDescription] = useState(defaults.description ?? "");
+  const descField = useRef<HTMLTextAreaElement | null>(null);
+  const drafts = useImageDrafts({ value: description, setValue: setDescription, field: descField });
   const [policyText, setPolicyText] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const [pending, startTransition] = useTransition();
@@ -126,16 +129,36 @@ export function CreateTaskForm({ defaults = {}, onDone, onCancel }: { defaults?:
         </p>
       ) : null}
       <Field id="task-description" label="What needs doing?" error={error("description")} count={{ value: description, max: LIMITS.taskDescription }}>
-        <Textarea
-          id="task-description"
-          value={description}
-          onChange={(event) => setDescription(event.target.value)}
-          placeholder="Describe the task. This is its description; the title is taken from the start of it."
-          rows={4}
-          maxLength={LIMITS.taskDescription}
-          autoFocus
-          aria-invalid={error("description") ? true : undefined}
-        />
+        <div
+          className="grid gap-2"
+          onDragOver={(event) => {
+            if (!event.dataTransfer.types.includes("Files")) return;
+            event.preventDefault();
+          }}
+          onDrop={(event) => {
+            if (!event.dataTransfer.types.includes("Files")) return;
+            event.preventDefault();
+            drafts.addFiles(drafts.imageFiles(event.dataTransfer.files));
+          }}
+        >
+          <Textarea
+            ref={descField}
+            id="task-description"
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            onPaste={drafts.onPaste}
+            placeholder="Describe the task. This is its description; the title is taken from the start of it."
+            rows={4}
+            maxLength={LIMITS.taskDescription}
+            autoFocus
+            aria-invalid={error("description") ? true : undefined}
+          />
+          <PendingImages images={drafts.images} onDrop={drafts.drop} />
+          <div className="flex items-start justify-between gap-3">
+            {drafts.error ? <p className="text-[13px] text-destructive">{drafts.error}</p> : <p className="text-[12px] text-muted-foreground">Paste or drop a screenshot to attach it.</p>}
+            <ImagePickButton onPick={drafts.addFiles} disabled={drafts.images.length >= LIMITS.attachmentsPerTask} />
+          </div>
+        </div>
       </Field>
       <Field
         id="task-title"
@@ -228,7 +251,7 @@ export function CreateTaskForm({ defaults = {}, onDone, onCancel }: { defaults?:
             Cancel
           </Button>
         ) : null}
-        <Button type="submit" disabled={pending || !nameable}>
+        <Button type="submit" disabled={pending || drafts.uploading || !nameable}>
           {pending ? (proposes ? "Proposing…" : "Creating…") : proposes ? "Propose task" : local ? "Create local task" : fromComment ? "Create sub-task" : "Create task"}
         </Button>
       </div>
