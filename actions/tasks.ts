@@ -50,7 +50,7 @@ import { projectScopeFor } from "@/lib/project-scope-server";
 import { describeRecurrence, nextAfterFinishing, normalizeRecurrence, sameRecurrence, type Recurrence } from "@/lib/recurrence";
 import { defaultApproverFor } from "@/lib/tasks/approver";
 import { imagesNote } from "@/lib/attachments/note";
-import { claimAttachments, settleTaskImages } from "@/lib/dal/attachments";
+import { claimAttachments } from "@/lib/dal/attachments";
 import { CODE_RED_FROZEN_MESSAGE, codeRedFrozen } from "@/lib/tasks/code-red";
 import { listNames, sameIds } from "@/lib/tasks/assignees";
 import { titleFromText } from "@/lib/tasks/title-from";
@@ -514,12 +514,6 @@ export async function createTask(input: z.input<typeof createSchema>): Promise<A
         })
         .returning({ id: tasks.id });
       if (data.recurrence !== null) await tx.update(tasks).set({ seriesId: created.id }).where(eq(tasks.id, created.id));
-      // Images referenced in the description (pasted drafts, or a comment's pictures carried over) get claimed
-      // onto the new task; copied images rewrite their refs (lib/dal/attachments.ts settleTaskImages).
-      if (data.description !== "") {
-        const settled = await settleTaskImages(tx, viewer, created.id, data.description, now);
-        if (settled !== data.description) await tx.update(tasks).set({ description: settled }).where(eq(tasks.id, created.id));
-      }
       // New work under an achieved goal makes it active again (lib/dal/goal-achievement.ts); local work waits until it is live.
       const reopened = placement.goalId !== null && !local ? await reopenGoalForNewWork(tx, viewer, placement.goalId, now) : null;
       await applyAssignment(tx, created.id, viewer.userId, [], assignment, now);
@@ -680,10 +674,7 @@ export async function editTask(input: z.input<typeof editSchema>): Promise<Actio
         const value = data.value === "" ? null : data.value;
         const before = task[data.field] ?? null;
         if (before === value) return false;
-        // A description save claims pasted image drafts, copies referenced images this viewer can read, and drops
-        // the task's own images the new text no longer names.
-        patch =
-          data.field === "description" ? { description: (await settleTaskImages(tx, viewer, task.id, data.value, now)) || null } : { [data.field]: value };
+        patch = { [data.field]: value };
         if (data.field === "priority") draft = { kind: "priority_changed", before: { priority: before }, after: { priority: value } };
         else draft = { kind: "edited", before: { [data.field]: short(before) }, after: { [data.field]: short(value) } };
       }

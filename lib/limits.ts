@@ -14,8 +14,6 @@ export const LIMITS = {
   attachmentBytes: 400 * 1024,
   /** Images one comment may carry. */
   attachmentsPerComment: 6,
-  /** Image refs one task description claims or copies per save (2026-12-15). */
-  attachmentsPerTask: 6,
   /** The longest side the browser scales a pasted image down to before compressing it. */
   attachmentEdge: 2_560,
   blockedReason: 500,
