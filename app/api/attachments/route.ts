@@ -1,7 +1,7 @@
 import { appOrigin } from "@/lib/app-url";
 import { GuardError, guardMessage } from "@/lib/action-result";
 import { sniffImage } from "@/lib/attachments/image";
-import { storeAttachment } from "@/lib/dal/attachments";
+import { storeAttachment, storeDraftAttachment } from "@/lib/dal/attachments";
 import { LIMITS } from "@/lib/limits";
 import { log } from "@/lib/log";
 import { rateLimitHit } from "@/lib/rate-limit";
@@ -24,7 +24,8 @@ export async function POST(request: Request) {
   const form = await request.formData().catch(() => null);
   const file = form?.get("file");
   const taskId = form?.get("taskId");
-  if (!(file instanceof File) || typeof taskId !== "string" || !ID.test(taskId)) return reply({ error: "Attach one image to a task." }, 400);
+  const draft = form?.get("for") === "task";
+  if (!(file instanceof File) || (!draft && (typeof taskId !== "string" || !ID.test(taskId)))) return reply({ error: "Attach one image to a task." }, 400);
   if (file.size > LIMITS.attachmentBytes) return reply({ error: `Images can be ${Math.round(LIMITS.attachmentBytes / 1024)} KB at most after compressing.` }, 413);
 
   const bytes = Buffer.from(await file.arrayBuffer());
@@ -32,8 +33,9 @@ export async function POST(request: Request) {
   if (image === null) return reply({ error: "Only PNG, JPEG, WebP and GIF images can be attached." }, 415);
 
   try {
-    const stored = await storeAttachment(viewer, taskId, image, bytes);
-    log.info("tasks.attachment_uploaded", { orgId: viewer.orgId, taskId, bytes: bytes.length, by: viewer.userId });
+    // `for=task` is a description image pasted before the task exists: a draft the create/edit save claims.
+    const stored = draft ? await storeDraftAttachment(viewer, image, bytes) : await storeAttachment(viewer, taskId as string, image, bytes);
+    log.info("tasks.attachment_uploaded", { orgId: viewer.orgId, taskId: typeof taskId === "string" ? taskId : null, draft, bytes: bytes.length, by: viewer.userId });
     return reply(stored, 201);
   } catch (error) {
     if (error instanceof GuardError) return reply({ error: guardMessage(error) }, error.code === "not_found" ? 404 : 403);

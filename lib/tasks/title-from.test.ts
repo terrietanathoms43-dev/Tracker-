@@ -84,3 +84,11 @@ describe("titleFromComment", () => {
     expect(titleFromComment("", 200)).toBe("");
   });
 });
+
+describe("titleFromText with image refs", () => {
+  it("skips a line that is only image refs and never puts one in the title", () => {
+    expect(titleFromText("![](/api/attachments/abc)\nThe real title")).toBe("The real title");
+    expect(titleFromText("See this ![shot](/api/attachments/abc) here")).toBe("See this here");
+    expect(titleFromText("![](/api/attachments/abc)")).toBe("");
+  });
+});
