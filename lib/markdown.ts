@@ -7,7 +7,12 @@
 // bullet and numbered lists (with [ ] / [x] boxes), quotes (>), fenced code (```), rules (---), and inline **bold**,
 // *italic* / _italic_, ~~struck~~, `code`, [text](url), bare http(s) links and /tasks/<id> paths.
 
-export type Inline = { t: "text"; text: string } | { t: "code"; text: string } | { t: "strong" | "em" | "del"; children: Inline[] } | { t: "link"; href: string; children: Inline[] };
+export type Inline =
+  | { t: "text"; text: string }
+  | { t: "code"; text: string }
+  | { t: "strong" | "em" | "del"; children: Inline[] }
+  | { t: "link"; href: string; children: Inline[] }
+  | { t: "img"; href: string; alt: string };
 
 export type ListItem = { checked: boolean | null; children: Inline[] };
 
@@ -28,7 +33,7 @@ export function safeHref(raw: string): string | null {
 
 // One pass over a line's inline marks, longest-standing first: code spans, links, bare addresses, then the emphasis.
 const INLINE =
-  /(`+)([^`\n]|[^`\n][\s\S]*?[^`])\1(?!`)|\[([^\]\n]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<]*[^\s<.,:;"')\]!?])|(?<![\w/])(\/tasks\/[A-Za-z0-9_-]+)|\*\*(?!\s)([\s\S]+?)(?<!\s)\*\*|__(?!\s)([\s\S]+?)(?<!\s)__|~~(?!\s)([\s\S]+?)(?<!\s)~~|\*(?![\s*])([\s\S]+?)(?<![\s*])\*|(?<![\w])_(?![\s_])([\s\S]+?)(?<![\s_])_(?!\w)/gu;
+  /(`+)([^`\n]|[^`\n][\s\S]*?[^`])\1(?!`)|!\[([^\]\n]*)\]\(([^)\s]+)\)|\[([^\]\n]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<]*[^\s<.,:;"')\]!?])|(?<![\w/])(\/tasks\/[A-Za-z0-9_-]+)|\*\*(?!\s)([\s\S]+?)(?<!\s)\*\*|__(?!\s)([\s\S]+?)(?<!\s)__|~~(?!\s)([\s\S]+?)(?<!\s)~~|\*(?![\s*])([\s\S]+?)(?<![\s*])\*|(?<![\w])_(?![\s_])([\s\S]+?)(?<![\s_])_(?!\w)/gu;
 
 /** The inline marks of one stretch of text. */
 export function parseInline(text: string): Inline[] {
@@ -42,9 +47,13 @@ export function parseInline(text: string): Inline[] {
   for (const match of text.matchAll(INLINE)) {
     push({ t: "text", text: text.slice(at, match.index) });
     at = match.index + match[0].length;
-    const [whole, , code, linkText, linkHref, bare, taskPath, strong, strong2, del, em, em2] = match;
+    const [whole, , code, imgAlt, imgSrc, linkText, linkHref, bare, taskPath, strong, strong2, del, em, em2] = match;
     if (code !== undefined) push({ t: "code", text: code });
-    else if (linkText !== undefined && linkHref !== undefined) {
+    else if (imgAlt !== undefined && imgSrc !== undefined) {
+      const href = safeHref(imgSrc);
+      if (href) push({ t: "img", href, alt: imgAlt });
+      else push({ t: "text", text: whole });
+    } else if (linkText !== undefined && linkHref !== undefined) {
       const href = safeHref(linkHref);
       if (href) push({ t: "link", href, children: parseInline(linkText) });
       else push({ t: "text", text: whole });
@@ -160,7 +169,7 @@ export function parseMarkdown(text: string): Block[] {
   return blocks;
 }
 
-const inlineText = (nodes: Inline[]): string => nodes.map((node) => (node.t === "text" || node.t === "code" ? node.text : inlineText(node.children))).join("");
+const inlineText = (nodes: Inline[]): string => nodes.map((node) => (node.t === "text" || node.t === "code" ? node.text : node.t === "img" ? node.alt : inlineText(node.children))).join("");
 
 /**
  * The text without its marks, on one line: what a title shows (2026-12-05). "## **Fix** the `login` [page](…)"

@@ -12,7 +12,10 @@ const SENTENCE_MIN = 12;
 /** A list marker, a checkbox or a heading mark in front of the first line: "- ", "* ", "• ", "1. ", "[ ] ", "## ". */
 const LEADING_MARK = /^(?:[-*•–—]\s+|\d{1,3}[.)]\s+|\[[ xX]?\]\s+|#{1,6}\s+)+/u;
 
-const tidy = (line: string) => line.replace(LEADING_MARK, "").replace(/\s+/gu, " ").trim();
+/** An image ref is not words: a line of only ![…](…) has no title in it. */
+const IMAGE_REF = /!\[[^\]\n]*\]\([^)\s]+\)/gu;
+
+const tidy = (line: string) => line.replace(IMAGE_REF, "").replace(LEADING_MARK, "").replace(/\s+/gu, " ").trim();
 
 /**
  * A short title for `text`: the first line that says anything, without a list marker. A line that fits is the
