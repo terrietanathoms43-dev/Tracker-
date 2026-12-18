@@ -23,8 +23,8 @@ import type { HistoryFilter, HistoryItem, HistoryPage } from "@/lib/tasks/types"
 import { toastResult } from "@/lib/toast-result";
 import { useTaskActions } from "../task-actions";
 import { CommentForm } from "./comment-form";
-import { attachmentSrc, CommentImages } from "./comment-images";
-import { imagesNote } from "@/lib/attachments/note";
+import { imageRef } from "@/lib/attachments/refs";
+import { CommentImages } from "./comment-images";
 
 // Comments and history on the task page, newest first, 20 at a time. A comment is open until someone resolves
 // it, and a task with an open comment can't be completed (docs/PLAN.md, 2026-10-30 log). "Make a task" on a
@@ -57,7 +57,9 @@ function MakeTaskButton({ task, item }: { task: HistoryTask; item: HistoryItem }
       onClick={() =>
         openCreate({
           title: item.body ? titleFromComment(item.body, LIMITS.taskTitle) : `Follow up on the screenshot from ${nameOf(item.actor)}`,
-          description: `From a comment by ${nameOf(item.actor)} on “${task.title}” (/tasks/${task.id}#comment-${item.id}):\n\n${item.body ?? ""}${item.images.length ? `\n\n${imagesNote(item.images.length)}: ${item.images.map((image) => attachmentSrc(image.id)).join(" ")}` : ""}`,
+          // The comment's images go in as markdown refs: they draw in the description, and createTask copies the
+          // rows onto the new task so the pictures travel with it.
+          description: `From a comment by ${nameOf(item.actor)} on “${task.title}” (/tasks/${task.id}#comment-${item.id}):\n\n${item.body ?? ""}${item.images.length ? `\n\n${item.images.map((image) => imageRef(image.id)).join("\n")}` : ""}`,
           parentId: task.id,
           projectId: task.projectId ?? "",
           goalId: task.goalId ?? "",
