@@ -147,62 +147,77 @@ export function CreateTaskForm({ defaults = {}, onDone, onCancel }: { defaults?:
         <Input id="task-title" value={title} onChange={(event) => setTitle(event.target.value)} placeholder={derivedTitle || "Taken from the description"} maxLength={LIMITS.taskTitle} aria-invalid={error("title") ? true : undefined} />
       </Field>
 
-      <div className="grid items-start gap-4 sm:grid-cols-2">
+      <div className="grid items-start gap-4">
         <Field id="task-assignees" label="Assigned to" error={error("assigneeIds")}>
           <AssigneePicker id="task-assignees" value={value} onChange={setAssignment} options={options ? { people: options.people, viewerId: options.viewerId } : null} assumeMe={assignment === null} />
         </Field>
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-          <Field id="task-due" label="Due" error={error("dueDate")}>
-            <Input id="task-due" type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
-          </Field>
-          <Field id="task-time" label="Time" hint="Optional.">
-            <Input id="task-time" type="time" value={dueTime} className="w-32" onChange={(event) => setDueTime(event.target.value)} />
-          </Field>
+        <div className="flex flex-wrap items-start gap-2">
+          <div className="min-w-40 flex-1">
+            <Field id="task-due" label="Due" error={error("dueDate")}>
+              <Input id="task-due" type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
+            </Field>
+          </div>
+          <div className="shrink-0">
+            <Field id="task-time" label="Time" hint="Optional.">
+              <Input id="task-time" type="time" value={dueTime} className="w-40" onChange={(event) => setDueTime(event.target.value)} />
+            </Field>
+          </div>
         </div>
-        {!subTask && (loading || options.projects.length > 0 || projectId) ? (
-          <Field id="task-project" label="Project" error={error("projectId")}>
-            <ProjectPicker
-              id="task-project"
-              value={projectId}
-              options={options?.projects ?? null}
-              pinned={options?.pinnedProjects ?? []}
-              noneLabel="No project (standalone task)"
-              invalid={Boolean(error("projectId"))}
-              onChange={(next) => {
-                setProjectId(next);
-                // A goal from another project can't follow the task.
-                if (goalId && !goals.some((goal) => goal.id === goalId && goal.projectId === next)) setGoalId("");
-              }}
-            />
-          </Field>
-        ) : null}
-        {!subTask && (loading || goals.length > 0 || goalId) ? (
-          <Field id="task-goal" label="Goal" hint={projectId ? undefined : "Picking a goal puts the task in that goal's project."} error={error("goalId")}>
-            <GoalPicker
-              id="task-goal"
-              value={goalId}
-              goals={options?.goals ?? null}
-              projects={options?.projects ?? []}
-              projectId={projectId}
-              invalid={Boolean(error("goalId"))}
-              onChange={(next) => {
-                setGoalId(next);
-                const goal = goals.find((each) => each.id === next);
-                if (goal) setProjectId(goal.projectId);
-              }}
-            />
-          </Field>
-        ) : null}
+        <div className="flex flex-wrap items-start gap-4">
+          {!subTask && (loading || options.projects.length > 0 || projectId) ? (
+            <div className="min-w-40 flex-1">
+              <Field id="task-project" label="Project" error={error("projectId")}>
+                <ProjectPicker
+                  id="task-project"
+                  value={projectId}
+                  options={options?.projects ?? null}
+                  pinned={options?.pinnedProjects ?? []}
+                  noneLabel="No project (standalone task)"
+                  invalid={Boolean(error("projectId"))}
+                  onChange={(next) => {
+                    setProjectId(next);
+                    // A goal from another project can't follow the task.
+                    if (goalId && !goals.some((goal) => goal.id === goalId && goal.projectId === next)) setGoalId("");
+                  }}
+                />
+              </Field>
+            </div>
+          ) : null}
+          {!subTask && (loading || goals.length > 0 || goalId) ? (
+            <div className="min-w-40 flex-1">
+              <Field id="task-goal" label="Goal" hint={projectId ? undefined : "Picking a goal puts the task in that goal's project."} error={error("goalId")}>
+                <GoalPicker
+                  id="task-goal"
+                  value={goalId}
+                  goals={options?.goals ?? null}
+                  projects={options?.projects ?? []}
+                  projectId={projectId}
+                  invalid={Boolean(error("goalId"))}
+                  onChange={(next) => {
+                    setGoalId(next);
+                    const goal = goals.find((each) => each.id === next);
+                    if (goal) setProjectId(goal.projectId);
+                  }}
+                />
+              </Field>
+            </div>
+          ) : null}
+        </div>
       </div>
 
-      <div className="grid gap-2">
-        <span className="text-base leading-none font-medium">Priority</span>
-        <Segmented className="w-fit" label="Priority" value={priority} onChange={setPriority} options={[...TASK_PRIORITIES].map((value) => ({ value, label: TASK_PRIORITY_LABELS[value] }))} />
+      <div className="flex flex-wrap items-start gap-4">
+        <div className="grid gap-2">
+          <span className="text-base leading-none font-medium">Priority</span>
+          <Segmented className="w-fit" label="Priority" value={priority} onChange={setPriority} options={[...TASK_PRIORITIES].map((value) => ({ value, label: TASK_PRIORITY_LABELS[value] }))} />
+        </div>
+        {fromComment === null ? (
+          <div className="min-w-36 flex-1">
+            <Field id="repeat-unit" label="Repeat" hint="Completing a repeating task makes the next one, due on the next scheduled day." error={error("recurrence")}>
+              <RecurrencePicker value={recurrence} onChange={setRecurrence} anchor={dueDate || null} />
+            </Field>
+          </div>
+        ) : null}
       </div>
-
-      {fromComment === null ? <Field id="repeat-unit" label="Repeat" hint="Completing a repeating task makes the next one, due on the next scheduled day." error={error("recurrence")}>
-        <RecurrencePicker value={recurrence} onChange={setRecurrence} anchor={dueDate || null} />
-      </Field> : null}
 
       <Field id="task-next" label="First next action" hint="Optional: the very next step, so whoever picks it up knows where to start." count={{ value: nextAction, max: LIMITS.nextAction }}>
         <Input id="task-next" value={nextAction} onChange={(event) => setNextAction(event.target.value)} placeholder="e.g. Reproduce it on staging" maxLength={LIMITS.nextAction} />
