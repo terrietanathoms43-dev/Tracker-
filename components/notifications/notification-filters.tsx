@@ -1,16 +1,17 @@
 "use client";
 
 import { cn } from "cn";
-import { Check, ChevronsUpDown, ListFilter } from "lucide-react";
+import { Check, ChevronsUpDown, ListFilter, Minus } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Command, CommandGroup, CommandItem, CommandList, CommandSeparator } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { NOTIFICATION_GROUP_LABELS } from "@/lib/constants";
 
-// The global inbox's narrowing (2026-12-18): one scope picker — each workspace heading holds "Everything in it",
-// "No project" and its projects — plus an event-type list, all checkbox lists like the Overview's activity filter.
-// Every ticked leaf adds rows (a project pick already implies its workspace, so no dead combinations), carried in
+// The global inbox's narrowing (2026-12-18): one scope picker — each workspace heading is a tri-state checkbox
+// ("everything in it" when ticked, a dash when only some of its leaves are), the children under it a checkbox list
+// like the pickers (trailing tick, "No project" first). Every ticked leaf adds rows (a project pick already implies
+// its workspace, so no dead combinations); unticking a leaf under a ticked workspace excludes just it. Carried in
 // the URL (?workspace=…&project=…&type=…, comma-joined, "none" an empty pick, "none:<orgId>" a workspace's
 // no-project notices) so a filtered view is a linkable place. No params means the pre-feature behaviour: the
 // current workspace, or just the sidebar picker's project.
@@ -51,6 +52,26 @@ function scopeDescription(workspaces: ScopeWorkspace[], picked: ScopeSelection):
   return parts.join(" · ");
 }
 
+/** The tick the pickers use (goal picker, ⌘K): a plain check that fades in, not a filled box. */
+function RowTick({ on }: { on: boolean }) {
+  return <Check className={cn("size-4 shrink-0 text-primary", on ? "opacity-100" : "opacity-0")} aria-hidden />;
+}
+
+/** The workspace heading's tri-state box: tick = whole workspace, dash = some of its leaves, empty = none. */
+function OrgBox({ state }: { state: "checked" | "partial" | "empty" }) {
+  return (
+    <span
+      className={cn(
+        "flex size-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors",
+        state === "empty" ? "border-input" : "border-primary text-primary",
+      )}
+      aria-hidden
+    >
+      {state === "checked" ? <Check className="size-3" /> : state === "partial" ? <Minus className="size-3" /> : null}
+    </span>
+  );
+}
+
 function ScopeFilter({ workspaces, value, defaults }: { workspaces: ScopeWorkspace[]; value: ScopeSelection; defaults: ScopeSelection }) {
   const router = useRouter();
   const params = useSearchParams();
@@ -70,8 +91,32 @@ function ScopeFilter({ workspaces, value, defaults }: { workspaces: ScopeWorkspa
     const search = query.toString();
     startTransition(() => router.replace(search === "" ? "/notifications" : `/notifications?${search}`));
   };
-  const toggle = (key: keyof ScopeSelection, id: string) =>
-    apply({ ...picked, [key]: picked[key].includes(id) ? picked[key].filter((each) => each !== id) : [...picked[key], id] });
+
+  /** Ticking a workspace covers its leaves, so their own picks are cleared; unticking leaves nothing behind. */
+  const toggleOrg = (org: ScopeWorkspace) =>
+    apply(
+      picked.orgs.includes(org.orgId)
+        ? { ...picked, orgs: picked.orgs.filter((id) => id !== org.orgId) }
+        : {
+            orgs: [...picked.orgs, org.orgId],
+            projects: picked.projects.filter((id) => !org.projects.some((project) => project.id === id)),
+            noProjectOrgs: picked.noProjectOrgs.filter((id) => id !== org.orgId),
+          },
+    );
+
+  /** Unticking a covered leaf drops the workspace to just its other leaves — everything stays live. */
+  const toggleLeaf = (org: ScopeWorkspace, kind: "projects" | "noProjectOrgs", id: string) => {
+    if (picked.orgs.includes(org.orgId)) {
+      apply({
+        orgs: picked.orgs.filter((each) => each !== org.orgId),
+        projects: kind === "projects" ? org.projects.map((project) => project.id).filter((each) => each !== id) : org.projects.map((project) => project.id),
+        noProjectOrgs: kind === "noProjectOrgs" ? [] : [org.orgId],
+      });
+      return;
+    }
+    apply({ ...picked, [kind]: picked[kind].includes(id) ? picked[kind].filter((each) => each !== id) : [...picked[kind], id] });
+  };
+
   const changed = !sameScope(picked, defaults);
   const multiWorkspace = workspaces.length > 1;
 
@@ -93,27 +138,43 @@ function ScopeFilter({ workspaces, value, defaults }: { workspaces: ScopeWorkspa
       <PopoverContent align="start" className="w-72 p-0">
         <Command loop>
           <CommandList>
-            {workspaces.map((org) => (
-              <CommandGroup key={org.orgId} heading={multiWorkspace ? org.name : undefined}>
-                {(
-                  [
-                    { key: "orgs", id: org.orgId, label: `Everything in ${org.name}` },
-                    { key: "noProjectOrgs", id: org.orgId, label: "No project" },
-                    ...org.projects.map((project) => ({ key: "projects" as const, id: project.id, label: project.name })),
-                  ] as const
-                ).map((item) => {
-                  const checked = picked[item.key].includes(item.id);
-                  return (
-                    <CommandItem key={`${item.key}:${item.id}`} value={`${item.label} ${org.name}`} onSelect={() => toggle(item.key, item.id)} aria-selected={checked} data-picked={checked ? "true" : undefined}>
-                      <span className={cn("flex size-4 shrink-0 items-center justify-center rounded-[4px] border", checked ? "border-primary bg-primary text-primary-foreground" : "border-input")} aria-hidden>
-                        {checked ? <Check className="size-3" /> : null}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+            {workspaces.map((org) => {
+              const orgOn = picked.orgs.includes(org.orgId);
+              const someOn = !orgOn && (org.projects.some((project) => picked.projects.includes(project.id)) || picked.noProjectOrgs.includes(org.orgId));
+              return (
+                <CommandGroup
+                  key={org.orgId}
+                  heading={
+                    multiWorkspace ? (
+                      <button type="button" onClick={() => toggleOrg(org)} className="flex w-full cursor-pointer items-center gap-2 rounded-sm py-0.5 text-left text-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" aria-pressed={orgOn}>
+                        <OrgBox state={orgOn ? "checked" : someOn ? "partial" : "empty"} />
+                        <span className="min-w-0 flex-1 truncate">{org.name}</span>
+                      </button>
+                    ) : undefined
+                  }
+                >
+                  {multiWorkspace ? null : (
+                    <CommandItem value={`Everything in ${org.name}`} onSelect={() => toggleOrg(org)} aria-selected={orgOn} data-picked={orgOn ? "true" : undefined}>
+                      <span className="min-w-0 flex-1 truncate font-medium">Everything in {org.name}</span>
+                      <RowTick on={orgOn} />
                     </CommandItem>
-                  );
-                })}
-              </CommandGroup>
-            ))}
+                  )}
+                  <CommandItem value={`No project ${org.name}`} onSelect={() => toggleLeaf(org, "noProjectOrgs", org.orgId)} aria-selected={orgOn || picked.noProjectOrgs.includes(org.orgId)} data-picked={orgOn || picked.noProjectOrgs.includes(org.orgId) ? "true" : undefined}>
+                    <span className="min-w-0 flex-1 truncate text-muted-foreground">No project</span>
+                    <RowTick on={orgOn || picked.noProjectOrgs.includes(org.orgId)} />
+                  </CommandItem>
+                  {org.projects.map((project) => {
+                    const on = orgOn || picked.projects.includes(project.id);
+                    return (
+                      <CommandItem key={project.id} value={`${project.name} ${org.name}`} onSelect={() => toggleLeaf(org, "projects", project.id)} aria-selected={on} data-picked={on ? "true" : undefined}>
+                        <span className="min-w-0 flex-1 truncate">{project.name}</span>
+                        <RowTick on={on} />
+                      </CommandItem>
+                    );
+                  })}
+                </CommandGroup>
+              );
+            })}
             <CommandSeparator />
             <CommandGroup>
               <CommandItem value="Select all" onSelect={() => apply({ orgs: workspaces.map((org) => org.orgId), projects: [], noProjectOrgs: [] })}>
@@ -181,10 +242,8 @@ function TypeFilter({ value }: { value: string[] | null }) {
                 const checked = picked === null || picked.includes(option.value);
                 return (
                   <CommandItem key={option.value} value={option.label} onSelect={() => toggle(option.value)} aria-selected={checked} data-picked={checked ? "true" : undefined}>
-                    <span className={cn("flex size-4 shrink-0 items-center justify-center rounded-[4px] border", checked ? "border-primary bg-primary text-primary-foreground" : "border-input")} aria-hidden>
-                      {checked ? <Check className="size-3" /> : null}
-                    </span>
                     <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                    <RowTick on={checked} />
                   </CommandItem>
                 );
               })}
