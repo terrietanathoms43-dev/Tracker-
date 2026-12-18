@@ -10,11 +10,11 @@ import { NOTIFICATION_GROUP_LABELS } from "@/lib/constants";
 
 // The global inbox's narrowing (2026-12-18): one scope picker — each workspace heading is a tri-state checkbox
 // ("everything in it" when ticked, a dash when only some of its leaves are), the children under it a checkbox list
-// like the pickers (trailing tick, "No project" first). Every ticked leaf adds rows (a project pick already implies
-// its workspace, so no dead combinations); unticking a leaf under a ticked workspace excludes just it. Carried in
-// the URL (?workspace=…&project=…&type=…, comma-joined, "none" an empty pick, "none:<orgId>" a workspace's
-// no-project notices) so a filtered view is a linkable place. No params means the pre-feature behaviour: the
-// current workspace, or just the sidebar picker's project.
+// ("No project" first). Ticking stays local while the dropdown is open and the URL is written when it closes, so
+// the popover never closes itself. Every ticked leaf adds rows (a project pick already implies its workspace, so
+// no dead combinations); unticking a leaf under a ticked workspace excludes just it. Params: ?workspace=…
+// &project=…&type=…, comma-joined, "none" an empty pick, "none:<orgId>" a workspace's no-project notices. No
+// params means the pre-feature behaviour: the current workspace, or just the sidebar picker's project.
 
 export type ScopeWorkspace = {
   orgId: string;
@@ -28,6 +28,22 @@ export type ScopeSelection = { orgs: string[]; projects: string[]; noProjectOrgs
 function sameScope(a: ScopeSelection, b: ScopeSelection): boolean {
   const same = (xs: string[], ys: string[]) => xs.length === ys.length && xs.every((x) => ys.includes(x));
   return same(a.orgs, b.orgs) && same(a.projects, b.projects) && same(a.noProjectOrgs, b.noProjectOrgs);
+}
+
+/** Leaves that together cover a workspace fold into the workspace pick — same coverage, one entry. */
+function normalize(selection: ScopeSelection, workspaces: ScopeWorkspace[]): ScopeSelection {
+  const orgs = [...selection.orgs];
+  let projects = [...selection.projects];
+  let noProjectOrgs = [...selection.noProjectOrgs];
+  for (const org of workspaces) {
+    if (orgs.includes(org.orgId)) continue;
+    if (org.projects.every((project) => projects.includes(project.id)) && noProjectOrgs.includes(org.orgId)) {
+      orgs.push(org.orgId);
+      projects = projects.filter((id) => !org.projects.some((project) => project.id === id));
+      noProjectOrgs = noProjectOrgs.filter((id) => id !== org.orgId);
+    }
+  }
+  return { orgs, projects, noProjectOrgs };
 }
 
 function scopeDescription(workspaces: ScopeWorkspace[], picked: ScopeSelection): string {
@@ -52,9 +68,19 @@ function scopeDescription(workspaces: ScopeWorkspace[], picked: ScopeSelection):
   return parts.join(" · ");
 }
 
-/** The tick the pickers use (goal picker, ⌘K): a plain check that fades in, not a filled box. */
-function RowTick({ on }: { on: boolean }) {
-  return <Check className={cn("size-4 shrink-0 text-primary", on ? "opacity-100" : "opacity-0")} aria-hidden />;
+/** A leading checkbox: the tick gets a soft primary wash behind it, not a solid fill. */
+function PickBox({ on }: { on: boolean }) {
+  return (
+    <span
+      className={cn(
+        "flex size-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors",
+        on ? "border-primary bg-primary/15 text-primary" : "border-input",
+      )}
+      aria-hidden
+    >
+      {on ? <Check className="size-3" /> : null}
+    </span>
+  );
 }
 
 /** The workspace heading's tri-state box: tick = whole workspace, dash = some of its leaves, empty = none. */
@@ -63,7 +89,7 @@ function OrgBox({ state }: { state: "checked" | "partial" | "empty" }) {
     <span
       className={cn(
         "flex size-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors",
-        state === "empty" ? "border-input" : "border-primary text-primary",
+        state === "empty" ? "border-input" : "border-primary bg-primary/15 text-primary",
       )}
       aria-hidden
     >
@@ -75,12 +101,15 @@ function OrgBox({ state }: { state: "checked" | "partial" | "empty" }) {
 function ScopeFilter({ workspaces, value, defaults }: { workspaces: ScopeWorkspace[]; value: ScopeSelection; defaults: ScopeSelection }) {
   const router = useRouter();
   const params = useSearchParams();
+  const [open, setOpen] = useState(false);
   // Remounted by the caller's key when the URL selection moves (back/forward), so this never goes stale.
-  const [picked, setPicked] = useState<ScopeSelection>(value);
+  const [picked, setPickedRaw] = useState<ScopeSelection>(value);
+  const setPicked = (next: ScopeSelection) => setPickedRaw(normalize(next, workspaces));
   const [pending, startTransition] = useTransition();
 
-  const apply = (next: ScopeSelection) => {
-    setPicked(next);
+  // Ticks are local until the dropdown closes, then the URL is written once — the popover never closes itself.
+  const commit = (next: ScopeSelection) => {
+    if (sameScope(next, value)) return;
     const query = new URLSearchParams(params.toString());
     if (next.orgs.length === defaults.orgs.length && next.orgs.every((id) => defaults.orgs.includes(id))) query.delete("workspace");
     else query.set("workspace", next.orgs.length === 0 ? "none" : next.orgs.join(","));
@@ -94,7 +123,7 @@ function ScopeFilter({ workspaces, value, defaults }: { workspaces: ScopeWorkspa
 
   /** Ticking a workspace covers its leaves, so their own picks are cleared; unticking leaves nothing behind. */
   const toggleOrg = (org: ScopeWorkspace) =>
-    apply(
+    setPicked(
       picked.orgs.includes(org.orgId)
         ? { ...picked, orgs: picked.orgs.filter((id) => id !== org.orgId) }
         : {
@@ -107,21 +136,27 @@ function ScopeFilter({ workspaces, value, defaults }: { workspaces: ScopeWorkspa
   /** Unticking a covered leaf drops the workspace to just its other leaves — everything stays live. */
   const toggleLeaf = (org: ScopeWorkspace, kind: "projects" | "noProjectOrgs", id: string) => {
     if (picked.orgs.includes(org.orgId)) {
-      apply({
+      setPicked({
         orgs: picked.orgs.filter((each) => each !== org.orgId),
         projects: kind === "projects" ? org.projects.map((project) => project.id).filter((each) => each !== id) : org.projects.map((project) => project.id),
         noProjectOrgs: kind === "noProjectOrgs" ? [] : [org.orgId],
       });
       return;
     }
-    apply({ ...picked, [kind]: picked[kind].includes(id) ? picked[kind].filter((each) => each !== id) : [...picked[kind], id] });
+    setPicked({ ...picked, [kind]: picked[kind].includes(id) ? picked[kind].filter((each) => each !== id) : [...picked[kind], id] });
   };
 
   const changed = !sameScope(picked, defaults);
   const multiWorkspace = workspaces.length > 1;
 
   return (
-    <Popover>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) commit(picked);
+      }}
+    >
       <PopoverTrigger
         aria-label="Workspaces and projects shown"
         className={cn(
@@ -155,20 +190,20 @@ function ScopeFilter({ workspaces, value, defaults }: { workspaces: ScopeWorkspa
                 >
                   {multiWorkspace ? null : (
                     <CommandItem value={`Everything in ${org.name}`} onSelect={() => toggleOrg(org)} aria-selected={orgOn} data-picked={orgOn ? "true" : undefined}>
+                      <PickBox on={orgOn} />
                       <span className="min-w-0 flex-1 truncate font-medium">Everything in {org.name}</span>
-                      <RowTick on={orgOn} />
                     </CommandItem>
                   )}
                   <CommandItem value={`No project ${org.name}`} onSelect={() => toggleLeaf(org, "noProjectOrgs", org.orgId)} aria-selected={orgOn || picked.noProjectOrgs.includes(org.orgId)} data-picked={orgOn || picked.noProjectOrgs.includes(org.orgId) ? "true" : undefined}>
+                    <PickBox on={orgOn || picked.noProjectOrgs.includes(org.orgId)} />
                     <span className="min-w-0 flex-1 truncate text-muted-foreground">No project</span>
-                    <RowTick on={orgOn || picked.noProjectOrgs.includes(org.orgId)} />
                   </CommandItem>
                   {org.projects.map((project) => {
                     const on = orgOn || picked.projects.includes(project.id);
                     return (
                       <CommandItem key={project.id} value={`${project.name} ${org.name}`} onSelect={() => toggleLeaf(org, "projects", project.id)} aria-selected={on} data-picked={on ? "true" : undefined}>
+                        <PickBox on={on} />
                         <span className="min-w-0 flex-1 truncate">{project.name}</span>
-                        <RowTick on={on} />
                       </CommandItem>
                     );
                   })}
@@ -177,10 +212,10 @@ function ScopeFilter({ workspaces, value, defaults }: { workspaces: ScopeWorkspa
             })}
             <CommandSeparator />
             <CommandGroup>
-              <CommandItem value="Select all" onSelect={() => apply({ orgs: workspaces.map((org) => org.orgId), projects: [], noProjectOrgs: [] })}>
+              <CommandItem value="Select all" onSelect={() => setPicked({ orgs: workspaces.map((org) => org.orgId), projects: [], noProjectOrgs: [] })}>
                 Select all
               </CommandItem>
-              <CommandItem value="Back to the defaults" onSelect={() => apply(defaults)}>
+              <CommandItem value="Back to the defaults" onSelect={() => setPicked(defaults)}>
                 Back to the defaults
               </CommandItem>
             </CommandGroup>
@@ -204,11 +239,14 @@ function typeDescription(picked: string[] | null): string {
 function TypeFilter({ value }: { value: string[] | null }) {
   const router = useRouter();
   const params = useSearchParams();
+  const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<string[] | null>(value);
   const [pending, startTransition] = useTransition();
   const allValues = TYPE_OPTIONS.map((option) => option.value);
-  const apply = (next: string[] | null) => {
-    setPicked(next);
+
+  // Ticks are local until the dropdown closes, then the URL is written once — the popover never closes itself.
+  const commit = (next: string[] | null) => {
+    if (next === value || (next !== null && value !== null && next.length === value.length && next.every((each) => value.includes(each)))) return;
     const query = new URLSearchParams(params.toString());
     if (next === null) query.delete("type");
     else query.set("type", next.length === 0 ? "none" : next.join(","));
@@ -216,11 +254,17 @@ function TypeFilter({ value }: { value: string[] | null }) {
     startTransition(() => router.replace(search === "" ? "/notifications" : `/notifications?${search}`));
   };
   const toggle = (key: string) =>
-    apply(picked === null ? allValues.filter((each) => each !== key) : picked.includes(key) ? picked.filter((each) => each !== key) : [...picked, key]);
+    setPicked(picked === null ? allValues.filter((each) => each !== key) : picked.includes(key) ? picked.filter((each) => each !== key) : [...picked, key]);
   const changed = picked !== null;
 
   return (
-    <Popover>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) commit(picked);
+      }}
+    >
       <PopoverTrigger
         aria-label="Types shown"
         className={cn(
@@ -242,15 +286,15 @@ function TypeFilter({ value }: { value: string[] | null }) {
                 const checked = picked === null || picked.includes(option.value);
                 return (
                   <CommandItem key={option.value} value={option.label} onSelect={() => toggle(option.value)} aria-selected={checked} data-picked={checked ? "true" : undefined}>
+                    <PickBox on={checked} />
                     <span className="min-w-0 flex-1 truncate">{option.label}</span>
-                    <RowTick on={checked} />
                   </CommandItem>
                 );
               })}
             </CommandGroup>
             <CommandSeparator />
             <CommandGroup>
-              <CommandItem value="Select all" onSelect={() => apply(null)}>
+              <CommandItem value="Select all" onSelect={() => setPicked(null)}>
                 Select all
               </CommandItem>
             </CommandGroup>
