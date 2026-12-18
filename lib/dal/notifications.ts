@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { notificationPreferences, notifications, organizations, projects } from "@/db/schema";
 import { DEFAULT_PREFERENCES, NOTIFICATION_KIND_GROUP, type NotificationKind, type Preferences } from "@/lib/constants";
@@ -21,22 +21,31 @@ export type NotificationItem = {
 
 /** Narrowings the /notifications filter bar can ask for, all inside the viewer's own workspaces. */
 export type NotificationFilters = {
-  /** One workspace, or every workspace the viewer belongs to when omitted. */
-  orgId?: string;
-  /** One project, or the literal "none" for notices about no project. */
-  projectId?: string;
-  /** Event group ("approval", "comment", …) or the raw kind "goal_achieved". */
-  type?: string;
+  /** Whole workspaces to show — unions with the project picks below, so no pick can be dead. Omitted = none. */
+  orgIds?: string[];
+  /** Projects to show (a pick already carries its own workspace). Omitted = none. */
+  projectIds?: string[];
+  /** Orgs whose notices about no project to show. Omitted = none. */
+  noProjectOrgIds?: string[];
+  /** Event groups ("approval", "comment", …) and/or the raw kind "goal_achieved". Omitted = all; [] = nothing. */
+  types?: string[];
 };
 
 function filtersWhere(viewer: Viewer, orgIds: string[], filters: NotificationFilters): SQL[] {
   const where: SQL[] = [eq(notifications.userId, viewer.userId), inArray(notifications.orgId, orgIds.length === 0 ? [""] : orgIds)];
-  if (filters.orgId && orgIds.includes(filters.orgId)) where.push(eq(notifications.orgId, filters.orgId));
-  if (filters.projectId === "none") where.push(isNull(notifications.projectId));
-  else if (filters.projectId) where.push(eq(notifications.projectId, filters.projectId));
-  if (filters.type) {
+  const scopes: SQL[] = [];
+  const orgPick = (filters.orgIds ?? []).filter((id) => orgIds.includes(id));
+  if (orgPick.length > 0) scopes.push(inArray(notifications.orgId, orgPick));
+  if ((filters.projectIds ?? []).length > 0) scopes.push(inArray(notifications.projectId, filters.projectIds!));
+  const noProjectPick = (filters.noProjectOrgIds ?? []).filter((id) => orgIds.includes(id));
+  if (noProjectPick.length > 0) scopes.push(and(isNull(notifications.projectId), inArray(notifications.orgId, noProjectPick))!);
+  if (filters.orgIds !== undefined || filters.projectIds !== undefined || filters.noProjectOrgIds !== undefined) {
+    where.push(or(...scopes) ?? sql`false`);
+  }
+  if (filters.types) {
+    const wanted = new Set(filters.types);
     const kinds = (Object.entries(NOTIFICATION_KIND_GROUP) as [NotificationKind, string | null][])
-      .filter(([kind, group]) => (filters.type === "goal_achieved" ? kind === "goal_achieved" : group === filters.type))
+      .filter(([kind, group]) => (kind === "goal_achieved" ? wanted.has("goal_achieved") : group !== null && wanted.has(group)))
       .map(([kind]) => kind);
     where.push(kinds.length === 0 ? sql`false` : inArray(notifications.kind, kinds));
   }
@@ -58,8 +67,8 @@ const selectColumns = {
 };
 
 /**
- * The viewer's notifications across every workspace they belong to, newest first — a workspace or
- * project filter narrows it, never the other way around.
+ * The viewer's notifications across every workspace they belong to, newest first — each scope pick
+ * (workspace, project, a workspace's no-project notices) adds its rows: union, never intersection.
  */
 export async function listNotifications(viewer: Viewer, orgIds: string[], filters: NotificationFilters = {}, limit = 100): Promise<NotificationItem[]> {
   const rows = await db
@@ -78,11 +87,12 @@ export async function listNotifications(viewer: Viewer, orgIds: string[], filter
 }
 
 /** The projects the viewer's notifications actually point into, for the filter bar — never wider than the rows themselves. */
-export async function notificationProjects(viewer: Viewer, orgIds: string[]): Promise<{ id: string; name: string; orgId: string }[]> {
+export async function notificationProjects(viewer: Viewer, orgIds: string[]): Promise<{ id: string; name: string; orgId: string; orgName: string }[]> {
   return db
-    .selectDistinct({ id: projects.id, name: projects.name, orgId: projects.orgId })
+    .selectDistinct({ id: projects.id, name: projects.name, orgId: projects.orgId, orgName: organizations.name })
     .from(notifications)
     .innerJoin(projects, eq(projects.id, notifications.projectId))
+    .innerJoin(organizations, eq(organizations.id, projects.orgId))
     .where(and(eq(notifications.userId, viewer.userId), inArray(notifications.orgId, orgIds.length === 0 ? [""] : orgIds)))
     .orderBy(projects.name);
 }
