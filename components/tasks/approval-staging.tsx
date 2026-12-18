@@ -80,12 +80,13 @@ function ProposalCard({ item, pending, onApprove }: { item: ProposalListItem; pe
   );
 }
 
-export function ApprovalStaging({ tasks, proposals = [], hideWhenEmpty = false }: { tasks: ApprovalStagingTask[]; proposals?: ProposalListItem[]; hideWhenEmpty?: boolean }) {
+export function ApprovalStaging({ tasks, proposals = [], hideWhenEmpty = false, limit }: { tasks: ApprovalStagingTask[]; proposals?: ProposalListItem[]; hideWhenEmpty?: boolean; limit?: number }) {
   const [sendingBack, setSendingBack] = useState<ApprovalStagingTask | null>(null);
   const [approving, setApproving] = useState<ApprovalStagingTask | null>(null);
   const [note, setNote] = useState("");
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [folded, setFolded] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   const catalogs = useStatusCatalogs();
   const [, startTransition] = useTransition();
 
@@ -132,6 +133,10 @@ export function ApprovalStaging({ tasks, proposals = [], hideWhenEmpty = false }
   };
 
   const count = tasks.length + proposals.length;
+  // A `limit` keeps the first few rows (My Work: ~5); "Show all" expands the rest in place.
+  const capped = limit !== undefined && !showAll && count > limit;
+  const shownProposals = capped ? proposals.slice(0, limit) : proposals;
+  const shownTasks = capped ? tasks.slice(0, Math.max(0, limit - shownProposals.length)) : tasks;
   if (count === 0) {
     if (hideWhenEmpty) return null;
     return (
@@ -166,10 +171,10 @@ export function ApprovalStaging({ tasks, proposals = [], hideWhenEmpty = false }
       {/* The same glide as the List's sections: height to nothing and a fade; inert while folded. */}
       <div className={cn("grid transition-[grid-template-rows,opacity] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none", folded ? "grid-rows-[0fr] opacity-0 duration-300" : "grid-rows-[1fr] duration-[450ms]")} inert={folded || undefined}>
         <div className="min-h-0 divide-y overflow-hidden">
-          {proposals.map((item) => (
+          {shownProposals.map((item) => (
             <ProposalCard key={item.id} item={item} pending={pendingId === item.id} onApprove={() => handleApproveProposal(item)} />
           ))}
-          {tasks.map((task) => {
+          {shownTasks.map((task) => {
             const isPending = pendingId === task.id;
             const held = task.openComments > 0;
             const missingPolicies = incompletePolicyCount(task.policyChecklist);
@@ -281,6 +286,16 @@ export function ApprovalStaging({ tasks, proposals = [], hideWhenEmpty = false }
         </div>
             );
           })}
+          {capped ? (
+            <button
+              type="button"
+              onClick={() => setShowAll(true)}
+              className="flex w-full items-center justify-center gap-1.5 px-4 py-2.5 text-[13px] font-medium text-muted-foreground transition-colors outline-none hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            >
+              <ChevronDown className="size-4" aria-hidden />
+              Show all {count} waiting
+            </button>
+          ) : null}
         </div>
       </div>
 
