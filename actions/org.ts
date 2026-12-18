@@ -80,6 +80,20 @@ export async function switchOrganization(input: z.input<typeof switchSchema>): P
   redirect("/home");
 }
 
+/**
+ * The global inbox's cross-workspace open (2026-12-18): same membership check as the switcher, but no
+ * redirect — the caller pushes the notification's own href once the cookie lands.
+ */
+export async function switchOrganizationQuiet(input: z.input<typeof switchSchema>): Promise<ActionResult> {
+  return runAction("org.switch_quiet", switchSchema, input, async ({ orgId }) => {
+    const user = await requireUser();
+    if ((await findMembership(db, orgId, user.id)) === null) throw new GuardError("not_found");
+    await setActiveOrgCookie(orgId);
+    log.info("org.switched", { orgId, userId: user.id });
+    return ok(undefined);
+  });
+}
+
 const deleteSchema = z.object({ confirmName: cappedText(LIMITS.workspaceName) });
 
 /** Deletes the active workspace and everything in it (cascades). The admin must type its name to confirm. */
