@@ -55,9 +55,9 @@ export async function SidebarMainNav() {
 }
 
 export async function SidebarNotifications() {
-  const { viewer } = await context();
+  const { viewer, orgs } = await context();
   if (viewer === null) return null;
-  return <NotificationBell unread={await unreadCount(viewer)} />;
+  return <NotificationBell unread={await unreadCount(viewer, orgs.map((org) => org.orgId))} />;
 }
 
 export async function SidebarAccount() {
@@ -67,7 +67,7 @@ export async function SidebarAccount() {
 
 export async function MobileTopBar() {
   const { viewer, user, orgs } = await context();
-  const [unread, options, pinned, scope] = viewer ? await Promise.all([unreadCount(viewer), projectOptions(viewer, { activeOnly: false }), pinnedProjectIds(viewer), scopedProject(viewer)]) : [0, [], [], null];
+  const [unread, options, pinned, scope] = viewer ? await Promise.all([unreadCount(viewer, orgs.map((org) => org.orgId)), projectOptions(viewer, { activeOnly: false }), pinnedProjectIds(viewer), scopedProject(viewer)]) : [0, [], [], null];
   return (
     <>
       <OrgSwitcher orgs={orgs} activeOrgId={viewer?.orgId ?? null} compact />

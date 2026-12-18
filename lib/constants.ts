@@ -211,6 +211,39 @@ export const NOTIFICATION_KINDS = [
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
+/** The preference group each kind follows; a kind without one is always told in the app (and never emailed). */
+export const NOTIFICATION_KIND_GROUP: Record<NotificationKind, PreferenceGroup | null> = {
+  assigned: "assignment",
+  handover: "handover",
+  approval_requested: "approval",
+  approval_decided: "approval",
+  blocked: "blocked",
+  proposal_waiting: "proposal",
+  proposal_decided: "proposal",
+  commented: "comment",
+  comment_resolved: "comment",
+  mentioned: "comment",
+  goal_achieved: null,
+  reopened: "status",
+  due_change_requested: "approval",
+  due_change_decided: "approval",
+  status_changed: "status",
+  progress: "progress",
+};
+
+/** Short labels for the filter on /notifications (the settings matrix spells each group out as a sentence). */
+export const NOTIFICATION_GROUP_LABELS: Record<PreferenceGroup | "goal_achieved", string> = {
+  assignment: "Assignments",
+  handover: "Handovers",
+  approval: "Approvals",
+  blocked: "Blocked",
+  proposal: "Proposals",
+  comment: "Comments",
+  status: "Status changes",
+  progress: "Progress posts",
+  goal_achieved: "Goals",
+};
+
 // Every notification event belongs to a group, and each group has an in-app and an email switch
 // (2026-12-11): `inApp*` gates the bell row (and with it device push and the chime), `email*` the email.
 export const PREFERENCE_GROUPS = ["assignment", "handover", "approval", "blocked", "proposal", "comment", "status", "progress"] as const;

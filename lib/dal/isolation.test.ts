@@ -193,10 +193,11 @@ describe.skipIf(!enabled)("workspace isolation (database)", () => {
     // nor his demo notifications.
     const forged = viewer(jordanId, other.orgId, "member", OTHER_ORG.timezone);
     expect(await dal.getTask(forged, demo.taskIds[0])).toBeNull();
-    expect(await dal.listNotifications(forged)).toEqual([]);
-    expect(await dal.unreadCount(forged)).toBe(0);
+    // Notifications are listed across the caller's real memberships; a forged viewer has none to offer.
+    expect(await dal.listNotifications(forged, [])).toEqual([]);
+    expect(await dal.unreadCount(forged, [])).toBe(0);
     const jordan = viewer(jordanId, demo.orgId, "member", TEST_ORG.timezone);
-    expect((await dal.listNotifications(jordan)).length).toBeGreaterThan(0);
+    expect((await dal.listNotifications(jordan, [demo.orgId])).length).toBeGreaterThan(0);
   });
 
   it("pages the shared list within its workspace, keeps locals private, and excludes them from scope reports", async () => {

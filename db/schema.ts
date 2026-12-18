@@ -836,6 +836,8 @@ export const notifications = pgTable(
     orgId: text("org_id")
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
+    /** The project the notice is about, when it has one — resolved from the href's task or goal (2026-12-18). */
+    projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
     kind: text("kind").notNull(),
     title: text("title").notNull(),
     body: text("body"),

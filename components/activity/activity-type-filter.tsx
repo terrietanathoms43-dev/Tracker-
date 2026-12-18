@@ -54,7 +54,7 @@ export function ActivityTypeFilter({ value, className }: { value: ActivityType[]
                 const on = picked.includes(type.key);
                 return (
                   <CommandItem key={type.key} value={type.label} onSelect={() => toggle(type.key)} aria-selected={on} data-picked={on ? "true" : undefined} data-activity-type={type.key}>
-                    <span className={cn("flex size-4 shrink-0 items-center justify-center rounded-[4px] border", on ? "border-primary bg-primary text-primary-foreground" : "border-input")} aria-hidden>
+                    <span className={cn("flex size-4 shrink-0 items-center justify-center rounded-[4px] border", on ? "border-primary bg-primary/15 text-primary" : "border-input")} aria-hidden>
                       {on ? <Check className="size-3" /> : null}
                     </span>
                     <span className="min-w-0 flex-1 truncate">{type.label}</span>
