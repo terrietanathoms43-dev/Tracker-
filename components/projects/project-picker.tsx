@@ -79,7 +79,7 @@ function Row({
   return (
     <CommandItem ref={rowRef} style={style} value={`${prefix}${item.id}`} onSelect={() => onPick(item.id)} data-project-item={item.id} className="group/row gap-2 pr-1">
       {handle ?? <FolderKanban className="size-4 shrink-0 text-muted-foreground" aria-hidden />}
-      <span className="min-w-0 flex-1 truncate">{item.name}</span>
+      <span title={item.name} className="min-w-0 flex-1 truncate">{item.name}</span>
       {status ? <span className="shrink-0 text-[12px] text-muted-foreground">{status}</span> : null}
       <Check className={cn("size-4 shrink-0", selected ? "opacity-100" : "opacity-0")} aria-hidden />
       {onTogglePin ? (
@@ -242,7 +242,7 @@ export function ProjectPicker({
         ) : (
           <>
             <FolderKanban className={cn("size-4 shrink-0", chosen ? "text-primary" : "text-muted-foreground")} aria-hidden />
-            <span className={cn("min-w-0 flex-1 truncate", muted && "text-muted-foreground", options === null && value === "" && "text-muted-foreground")}>{text}</span>
+            <span title={text} className={cn("min-w-0 flex-1 truncate", muted && "text-muted-foreground", options === null && value === "" && "text-muted-foreground")}>{text}</span>
             <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           </>
         )}
