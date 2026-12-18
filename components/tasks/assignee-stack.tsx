@@ -63,7 +63,7 @@ export function AssigneesInline({ assignees, className }: { assignees: Assignees
     return (
       <span className={cn("inline-flex min-w-0 items-center gap-1.5", className)}>
         <UserAvatar name={person.name} email={person.email} image={person.image} size="sm" className="size-6" />
-        <span className="truncate text-foreground">{nameOf(person)}</span>
+        <span className="truncate text-foreground" title={nameOf(person)}>{nameOf(person)}</span>
       </span>
     );
   }
