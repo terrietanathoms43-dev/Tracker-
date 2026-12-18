@@ -15,6 +15,6 @@ export async function GET() {
     userId: viewer.userId,
     orgId: viewer.orgId,
     unread,
-    items: items.map(({ id, title, href, readAt, orgId: itemOrgId }) => ({ id, title, href: safePath(href), readAt, orgId: itemOrgId })),
+    items: items.map(({ id, title, body, href, readAt, orgId: itemOrgId }) => ({ id, title, body, href: safePath(href), readAt, orgId: itemOrgId })),
   }, { headers });
 }

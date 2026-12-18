@@ -1,6 +1,7 @@
 import { cn } from "cn";
 import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
+import { AttachmentImage } from "@/components/attachments/attachment-image";
 import { parseMarkdown, type Block, type Inline } from "@/lib/markdown";
 
 // Formatted text from what someone typed (lib/markdown.ts, 2026-12-05): a task's description and its comments. Every
@@ -34,6 +35,16 @@ function renderInline(nodes: Inline[], key = "", text?: RenderText): ReactNode[]
         return <em key={k}>{renderInline(node.children, `${k}.`, text)}</em>;
       case "del":
         return <del key={k}>{renderInline(node.children, `${k}.`, text)}</del>;
+      case "img": {
+        // Only the app's own attachment route may draw — anything else is a link, never a remote fetch.
+        const attachment = /^\/api\/attachments\/([A-Za-z0-9-]{1,64})$/u.exec(node.href)?.[1];
+        if (attachment) return <AttachmentImage key={k} id={attachment} alt={node.alt} />;
+        return (
+          <a key={k} href={node.href} target="_blank" rel="noopener noreferrer nofollow" className={LINK}>
+            {node.alt === "" ? node.href : node.alt}
+          </a>
+        );
+      }
       case "link":
         return node.href.startsWith("/") ? (
           <Link key={k} href={node.href} prefetch={false} className={LINK}>

@@ -187,8 +187,9 @@ export function TaskHeader({
   }, [updating]);
 
   const status = currentStatus;
-  // The key controls strip's wash: the status's own colour; a proposal is amber, a local task plain.
-  const tone = local ? null : proposal ? "amber" : status.tone;
+  // The key controls strip's wash: the status's own colour; a proposal is amber, a local task teal (2026-12-17: the
+  // local-task colour, --color-local-* in globals.css, the same as its rows in every list).
+  const tone = local ? "teal" : proposal ? "amber" : status.tone;
   return (
     <header className="mb-5 min-w-0">
       <BackLink href={back.href} label={back.label} />
@@ -255,9 +256,10 @@ export function TaskHeader({
           >
             <KeyControl label="Status">
               {local ? (
-                <span className="inline-flex h-9 items-center gap-2 rounded-md bg-muted px-3 text-[14px] font-medium whitespace-nowrap text-muted-foreground" data-local-chip>
+                <span className="inline-flex h-9 items-center gap-2 rounded-md bg-local-bg px-3 text-[14px] font-medium whitespace-nowrap text-local-fg" data-local-chip>
                   <Lock className="size-4" aria-hidden />
-                  {PROPOSAL_STATUS_LABELS.local} · {abilities.edit ? "only you can change it" : "shared by link"}
+                  {/* Just the word in its third of the strip (2026-12-17); the teal notice below says who can change it. */}
+                  {PROPOSAL_STATUS_LABELS.local}
                 </span>
               ) : proposal ? (
                 <span className="inline-flex h-9 items-center gap-2 rounded-md bg-status-amber-bg px-3 text-[14px] font-medium whitespace-nowrap text-status-amber-fg">
