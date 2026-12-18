@@ -21,7 +21,7 @@ export function StatusBadge({ status, className, size = "sm", trailing }: { stat
       )}
     >
       {createElement(iconFor(status.icon), { className: size === "lg" ? "size-4 shrink-0" : "size-3.5", "aria-hidden": true })}
-      {size === "lg" ? <span className="min-w-0 truncate">{status.label}</span> : status.label}
+      {size === "lg" ? <span className="min-w-0 truncate" title={status.label}>{status.label}</span> : status.label}
       {trailing}
     </span>
   );

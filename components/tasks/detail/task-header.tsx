@@ -107,9 +107,9 @@ function TitleEditor({ detail, editable }: { detail: TaskDetail; editable: boole
  */
 function KeyControl({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-w-0 items-center gap-3 px-4 py-2.5 sm:flex-1 sm:basis-0 sm:flex-col sm:items-start sm:gap-1 sm:px-3.5">
+    <div className="flex min-w-0 items-center gap-3 px-4 py-2.5 sm:min-w-56 sm:flex-1 sm:basis-0 sm:flex-col sm:items-start sm:gap-1 sm:px-3.5">
       <span className="shrink-0 text-[13px] font-semibold text-foreground">{label}</span>
-      <div className="flex min-h-9 min-w-0 items-center">{children}</div>
+      <div className="flex min-h-9 min-w-0 items-center sm:w-full">{children}</div>
     </div>
   );
 }
@@ -240,7 +240,7 @@ export function TaskHeader({
       <Collapse open={!updating} appear={false}>
         <div className="pt-4">
           <div
-            className="flex flex-col rounded-xl border sm:flex-row sm:items-stretch"
+            className="flex flex-col rounded-xl border sm:flex-row sm:flex-wrap sm:items-stretch"
             style={
               tone
                 ? {
