@@ -7,7 +7,6 @@ import { ChevronDown, Pencil } from "lucide-react";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Collapse } from "@/components/ui/collapse";
 import { editTask, setAssignees } from "@/actions/tasks";
-import { ImagePickButton, PendingImages, useImageDrafts } from "@/components/attachments/image-drafts";
 import { CharacterCounter } from "@/components/character-counter";
 import { Markdown } from "@/components/markdown";
 import { GoalPicker } from "@/components/goals/goal-picker";
@@ -36,7 +35,6 @@ export function DescriptionEditor({ taskId, description, editable }: { taskId: s
   const [value, setValue] = useState(description ?? "");
   const [pending, startTransition] = useTransition();
   const field = useRef<HTMLTextAreaElement | null>(null);
-  const drafts = useImageDrafts({ value, setValue, field });
   const cancel = () => {
     setValue(description ?? "");
     setEditing(false);
@@ -68,18 +66,8 @@ export function DescriptionEditor({ taskId, description, editable }: { taskId: s
       <Collapse open={editing} exit="squeeze">
         <form
           className="grid gap-2"
-          onDragOver={(event) => {
-            if (!event.dataTransfer.types.includes("Files")) return;
-            event.preventDefault();
-          }}
-          onDrop={(event) => {
-            if (!event.dataTransfer.types.includes("Files")) return;
-            event.preventDefault();
-            drafts.addFiles(drafts.imageFiles(event.dataTransfer.files));
-          }}
           onSubmit={(event) => {
             event.preventDefault();
-            if (drafts.uploading) return;
             startTransition(async () => {
               if (toastResult(await editTask({ taskId, field: "description", value }))) setEditing(false);
             });
@@ -90,7 +78,6 @@ export function DescriptionEditor({ taskId, description, editable }: { taskId: s
             aria-label="Description"
             value={value}
             onChange={(event) => setValue(event.target.value)}
-            onPaste={drafts.onPaste}
             rows={4}
             maxLength={LIMITS.taskDescription}
             onKeyDown={(event) => {
@@ -98,13 +85,9 @@ export function DescriptionEditor({ taskId, description, editable }: { taskId: s
               if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) event.currentTarget.form?.requestSubmit();
             }}
           />
-          <PendingImages images={drafts.images} onDrop={drafts.drop} />
           <div className="flex items-start justify-between gap-3">
-            {drafts.error ? <p className="text-[13px] text-destructive">{drafts.error}</p> : <p className="text-[12px] text-muted-foreground">Markdown works: **bold**, *italic*, `code`, lists, links. Paste or drop a screenshot to attach it.</p>}
-            <div className="flex shrink-0 items-center gap-2">
-              <ImagePickButton onPick={drafts.addFiles} disabled={drafts.images.length >= LIMITS.attachmentsPerTask} />
-              <CharacterCounter value={value} max={LIMITS.taskDescription} />
-            </div>
+            <p className="text-[12px] text-muted-foreground">Markdown works: **bold**, *italic*, `code`, lists, links.</p>
+            <CharacterCounter value={value} max={LIMITS.taskDescription} />
           </div>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" size="sm" onClick={cancel}>
