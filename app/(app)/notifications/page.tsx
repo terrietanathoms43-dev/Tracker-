@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/page-header";
 import { RelativeTime } from "@/components/relative-time";
 import { Button } from "@/components/ui/button";
 import { listNotifications, notificationProjects, type NotificationFilters as FilterSpec, type NotificationItem } from "@/lib/dal/notifications";
+import { projectScopeFor } from "@/lib/project-scope-server";
 import { safePath } from "@/lib/safe-path";
 import { dayKey } from "@/lib/time";
 import { requireViewerContext } from "@/lib/viewer";
@@ -26,21 +27,46 @@ function groupByDay(items: NotificationItem[], now: Date, timeZone: string): { l
 }
 
 /**
- * The global inbox (2026-12-18): every workspace the viewer belongs to, merged newest-first, narrowed by
- * workspace, project or type through the URL so a filtered view is a shareable place. A row from another
- * workspace confirms the switch before it opens (the row itself carries that flow).
+ * The global inbox (2026-12-18): every workspace the viewer belongs to, narrowed by one scope pick — whole
+ * workspaces, single projects, a workspace's no-project notices — and by type, all through the URL
+ * (comma-joined, "none" an empty pick, "none:<orgId>" a workspace's unprojected notices) so a filtered view is
+ * a shareable place. With no params it reads the way it did before the inbox went global: the current
+ * workspace, or just the sidebar picker's project. A row from another workspace confirms the switch before it
+ * opens (the row itself carries that flow).
  */
 export default async function NotificationsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { viewer, orgs } = await requireViewerContext();
   const params = await searchParams;
-  const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
-  const filters: FilterSpec = { orgId: first(params.workspace), projectId: first(params.project), type: first(params.type) };
+  const list = (key: string): string[] | undefined => {
+    const raw = params[key];
+    if (raw === undefined) return undefined;
+    const parts = (Array.isArray(raw) ? raw : [raw])
+      .flatMap((value) => value.split(","))
+      .map((value) => value.trim())
+      .filter((value) => value !== "");
+    return parts.length === 0 || parts.includes("none") ? [] : [...new Set(parts)];
+  };
+  const pickedWorkspaces = list("workspace");
+  const pickedProjectsAndNone = list("project");
+  const pickedTypes = list("type");
+  const pickedProjects = (pickedProjectsAndNone ?? []).filter((value) => !value.startsWith("none:"));
+  const pickedNoProjectOrgs = (pickedProjectsAndNone ?? []).filter((value) => value.startsWith("none:")).map((value) => value.slice("none:".length));
+  // The sidebar pick is the default view only — once a scope is picked in the URL, it's out of play.
+  const scope = await projectScopeFor(viewer);
+  const defaults = { orgs: scope === "" ? [viewer.orgId] : [], projects: scope === "" ? [] : [scope], noProjectOrgs: [] as string[] };
+  const scopedView = pickedWorkspaces === undefined && pickedProjectsAndNone === undefined;
+  const filters: FilterSpec = {
+    orgIds: scopedView ? defaults.orgs : (pickedWorkspaces ?? []),
+    projectIds: scopedView ? defaults.projects : pickedProjects,
+    noProjectOrgIds: scopedView ? defaults.noProjectOrgs : pickedNoProjectOrgs,
+    types: pickedTypes,
+  };
   const orgIds = orgs.map((org) => org.orgId);
   const [items, projects] = await Promise.all([listNotifications(viewer, orgIds, filters), notificationProjects(viewer, orgIds)]);
   const now = new Date();
   const unread = items.filter((item) => item.readAt === null).length;
   const multiWorkspace = orgs.length > 1;
-  const orgNameOf = new Map(orgs.map((org) => [org.orgId, org.name]));
+  const narrowed = !scopedView || scope !== "" || pickedTypes !== undefined;
 
   return (
     <div className="max-w-3xl">
@@ -60,11 +86,14 @@ export default async function NotificationsPage({ searchParams }: { searchParams
       />
       <div className="mb-4">
         <NotificationFilters
-          workspaces={orgs.map((org) => ({ value: org.orgId, label: org.name }))}
-          projects={projects.map((project) => ({
-            value: project.id,
-            label: multiWorkspace ? `${project.name} · ${orgNameOf.get(project.orgId) ?? ""}` : project.name,
+          workspaces={orgs.map((org) => ({
+            orgId: org.orgId,
+            name: org.name,
+            projects: projects.filter((project) => project.orgId === org.orgId).map((project) => ({ id: project.id, name: project.name })),
           }))}
+          scope={{ orgs: filters.orgIds ?? [], projects: filters.projectIds ?? [], noProjectOrgs: filters.noProjectOrgIds ?? [] }}
+          scopeDefaults={defaults}
+          type={filters.types ?? null}
         />
       </div>
       {items.length === 0 ? (
@@ -72,7 +101,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
           icon={Bell}
           title="You're all caught up."
           description={
-            filters.orgId || filters.projectId || filters.type
+            narrowed
               ? "Nothing matches this filter — widen it, or mark it the other way."
               : "Assignments, handovers, approvals, blockers and decisions on your requests show up here, from every workspace you're in."
           }
