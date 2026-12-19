@@ -1,9 +1,9 @@
 "use client";
 
 import { cn } from "cn";
-import { ChevronDown, ClipboardCheck, Trash2, CornerDownRight, GitMerge, Lock, MessageSquareText, Repeat, Siren, XCircle } from "lucide-react";
-import Link from "next/link";
-import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { ChevronDown, ChevronRight, ChevronUp, ClipboardCheck, CornerDownRight, GitMerge, Lock, MessageSquareText, Repeat, Siren, Trash2, XCircle } from "lucide-react";
+import { use, useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { TaskLink, TaskPanelHref, useOpenTask } from "./task-link";
 import { PriorityGlyph } from "@/components/priority-glyph";
 import { StatusIcon } from "@/components/status-badge";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -66,6 +66,7 @@ export function TaskRow({
   readOnly = false,
   nested = false,
   inGroup = false,
+  compact = false,
   badge = task.listMeta?.badge ? <span className="inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-md border px-1.5 text-[11px]">{task.listMeta.badge}</span> : undefined,
   context = task.listMeta?.context,
   note = task.listMeta?.note,
@@ -80,6 +81,8 @@ export function TaskRow({
   readOnly?: boolean;
   nested?: boolean;
   inGroup?: boolean;
+  /** A narrow embedded list needs to stack its metadata even on wide screens. */
+  compact?: boolean;
   badge?: ReactNode;
   context?: ReactNode;
   note?: ReactNode;
@@ -91,6 +94,8 @@ export function TaskRow({
   folded?: boolean;
 }) {
   const statuses = useStatusCatalog(task.project?.id);
+  const panel = use(TaskPanelHref);
+  const openTask = useOpenTask();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [open, setOpen] = useState(false);
   // The details mount on the first open and stay, so opening and closing both glide (the same 0fr/1fr grid glide as
@@ -128,6 +133,20 @@ export function TaskRow({
   const urgent = task.priority === "urgent" && !statusDef(statuses, task.status).closed;
   // What a screen reader hears for the row's controls: a goal's closer with its goal, never the bare title.
   const label = taskLabel(task);
+  const metadata = <>
+    {task.repeats ? <Repeat className="hidden size-3.5 shrink-0 text-muted-foreground sm:block" aria-label={task.repeats} role="img" /> : null}
+    <DueLabel due={task.dueDate} today={today} status={statusDef(statuses, task.status)} className="relative shrink-0" />
+    {!compact && trailing}
+    {urgent ? (
+      <span className="relative inline-flex shrink-0 items-center gap-0.5 rounded-md bg-status-red-bg px-1 py-0.5 text-[11px] font-semibold text-priority-urgent sm:px-1.5" data-urgent-chip>
+        <PriorityGlyph priority="urgent" className="size-3.5" />
+        <span className="hidden sm:inline" aria-hidden>Urgent</span>
+      </span>
+    ) : (
+      <PriorityGlyph priority={task.priority} className="relative" />
+    )}
+    <AssigneeStack assignees={task.assignees} className="relative" />
+  </>;
 
   return (
     <li
@@ -156,8 +175,16 @@ export function TaskRow({
     >
       <div className="min-h-0 overflow-hidden">
       <div
-        className={cn("flex cursor-pointer items-center gap-3 px-3 py-2.5 transition-colors hover:bg-accent/60 sm:px-4", open && "bg-accent/40", nested && "bg-muted/20 pl-8 sm:pl-11")}
+        className={cn("flex cursor-pointer items-center transition-colors hover:bg-accent/60", open && "bg-accent/40",
+          compact ? "gap-1 px-2 py-3" : "gap-3 px-3 py-2.5 sm:px-4", nested && "bg-muted/20", nested && (compact ? "pl-4" : "pl-8 sm:pl-11"))}
         onClick={(event) => {
+          if (panel) {
+            // The mobile tray itself is a dialog. Only skip controls inside the row and its portaled menus.
+            if (!event.currentTarget.contains(event.target as Node) || (event.target as HTMLElement).closest("a,button,input,[data-no-expand]")) return;
+            swallowClick(event);
+            if (!event.defaultPrevented) openTask(task.id);
+            return;
+          }
           if (interactive(event)) return;
           swallowClick(event);
           setOpen((value) => !value);
@@ -192,16 +219,17 @@ export function TaskRow({
         ) : (
           <StatusIcon status={statusDef(statuses, task.status)} />
         )}
-        <div className={cn("flex min-w-0 flex-1", context ? "flex-wrap items-baseline gap-x-3 gap-y-0.5" : "flex-col gap-0.5 md:flex-row md:items-baseline md:gap-3")}>
-          <Link
+        <div className={cn("flex min-w-0 flex-1", compact ? "flex-wrap items-center gap-x-1.5 gap-y-1 pl-1.5" : context ? "flex-wrap items-baseline gap-x-3 gap-y-0.5" : "flex-col gap-0.5 md:flex-row md:items-baseline md:gap-3")}>
+          <TaskLink
             href={`/tasks/${task.id}`}
             prefetch={false}
             data-task-link
             onClick={swallowClick}
-            className={cn("truncate text-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring md:max-w-[55%] md:shrink-0", context && "max-w-full", closedWithoutCompleting && "text-muted-foreground line-through")}
+            className={cn("text-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring",
+              compact ? "line-clamp-2 w-full wrap-anywhere" : "truncate md:max-w-[55%] md:shrink-0", context && "max-w-full", closedWithoutCompleting && "text-muted-foreground line-through")}
           >
             {task.title}
-          </Link>
+          </TaskLink>
           {context ? <span className="min-w-0 max-w-full text-[13px] text-muted-foreground [overflow-wrap:anywhere]" data-task-context>{context}</span> : null}
           {task.codeRed ? (
             <span className="inline-flex h-5 shrink-0 items-center gap-1 rounded-md bg-status-red-bg px-1.5 text-[11px] font-medium text-status-red-fg" title="Flagged as the critical work while its project is under code red" data-code-red-chip>
@@ -209,12 +237,12 @@ export function TaskRow({
               <span className="sr-only sm:not-sr-only">Code red</span>
             </span>
           ) : null}
-          {task.goalCloser && task.goal ? <CloserChip goal={task.goal} onClick={swallowClick} className="self-start md:max-w-[45%] md:shrink md:self-auto" /> : null}
+          {task.goalCloser && task.goal ? <CloserChip goal={task.goal} onClick={swallowClick} className={compact ? "max-w-full" : "self-start md:max-w-[45%] md:shrink md:self-auto"} /> : null}
           {task.subTasks > 0 ? (
-            <Link href={`/tasks/${task.id}#sub-tasks`} prefetch={false} onClick={swallowClick} className="inline-flex h-5 shrink-0 items-center gap-1 rounded-md border px-1.5 text-[11px] font-medium text-muted-foreground hover:text-foreground" data-sub-tasks-chip>
+            <TaskLink href={`/tasks/${task.id}#sub-tasks`} prefetch={false} onClick={swallowClick} className="inline-flex h-5 shrink-0 items-center gap-1 rounded-md border px-1.5 text-[11px] font-medium text-muted-foreground hover:text-foreground" data-sub-tasks-chip>
               <GitMerge className="size-3" aria-hidden />
               {describeSubTasks(task.subTasks)}
-            </Link>
+            </TaskLink>
           ) : null}
           {subTasksFold ? (
             <button
@@ -234,10 +262,10 @@ export function TaskRow({
             </button>
           ) : null}
           {task.parent !== null && !nested ? (
-            <Link href={`/tasks/${task.parent.id}`} prefetch={false} onClick={swallowClick} className="inline-flex h-5 min-w-0 max-w-[40%] shrink items-center gap-1 rounded-md border px-1.5 text-[11px] font-medium text-muted-foreground hover:text-foreground" data-part-of-chip title={`Part of ${task.parent.title}`}>
+            <TaskLink href={`/tasks/${task.parent.id}`} prefetch={false} onClick={swallowClick} className="inline-flex h-5 min-w-0 max-w-[40%] shrink items-center gap-1 rounded-md border px-1.5 text-[11px] font-medium text-muted-foreground hover:text-foreground" data-part-of-chip title={`Part of ${task.parent.title}`}>
               <CornerDownRight className="size-3 shrink-0" aria-hidden />
               <span className="truncate">Part of {task.parent.title}</span>
-            </Link>
+            </TaskLink>
           ) : null}
           {task.group !== null && !inGroup ? <GroupChip taskId={task.id} group={task.group} onClick={swallowClick} /> : null}
           {task.fromComment ? (
@@ -247,7 +275,7 @@ export function TaskRow({
             </span>
           ) : null}
           {badge}
-          {task.nextAction || reason || task.proposal === "pending" || task.proposal === "declined" || local ? (
+          {(!compact && task.nextAction) || reason || task.proposal === "pending" || task.proposal === "declined" || local ? (
             <span className="flex min-w-0 items-center gap-1.5">
               {reason ? <ReasonChip reason={reason} className="sm:hidden" /> : null}
               {local ? (
@@ -269,23 +297,15 @@ export function TaskRow({
               {task.nextAction ? <span className="truncate text-[13px] text-muted-foreground md:text-sm">{task.nextAction}</span> : null}
             </span>
           ) : null}
+          {compact && <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1">
+            {task.project && <span className="max-w-full truncate text-xs text-muted-foreground">{task.project.name}</span>}
+            {metadata}
+          </div>}
         </div>
         {reason ? <ReasonChip reason={reason} className="relative hidden sm:inline-flex" /> : null}
-        {task.repeats ? <Repeat className="hidden size-3.5 shrink-0 text-muted-foreground sm:block" aria-label={task.repeats} role="img" /> : null}
-        <DueLabel due={task.dueDate} today={today} status={statusDef(statuses, task.status)} className="relative shrink-0" />
-        {trailing}
-        {urgent ? (
-          <span className="relative inline-flex shrink-0 items-center gap-0.5 rounded-md bg-status-red-bg px-1 py-0.5 text-[11px] font-semibold text-priority-urgent sm:px-1.5" data-urgent-chip>
-            <PriorityGlyph priority="urgent" className="size-3.5" />
-            {/* A phone keeps the title's room: the red pill and the row's red edge say it there. */}
-            <span className="hidden sm:inline" aria-hidden>Urgent</span>
-          </span>
-        ) : (
-          <PriorityGlyph priority={task.priority} className="relative" />
-        )}
-        <AssigneeStack assignees={task.assignees} className="relative" />
-        {actionsOff ? null : <TaskMenu task={task} className="hidden opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 md:grid" />}
-        {actionsOff || !task.canDelete ? null : (
+        {compact ? trailing : metadata}
+        {actionsOff ? null : <TaskMenu task={task} className={compact ? "grid" : "hidden opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 md:grid"} />}
+        {compact || actionsOff || !task.canDelete ? null : (
           // Asks first, then the toast's Undo can bring it back for 30 seconds (2026-12-17). Desktop shows it on hover beside the
           // chevron; phones keep it in the long-press sheet, so lists never carry a red icon on every row.
           <button
@@ -307,7 +327,8 @@ export function TaskRow({
           onClick={() => setOpen((value) => !value)}
           className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} aria-hidden />
+          {compact ? (open ? <ChevronUp className="size-4" /> : <ChevronRight className="size-4" />)
+            : <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} aria-hidden />}
         </button>
         {confirmDelete ? <DeleteDialog task={task} onClose={() => setConfirmDelete(false)} /> : null}
         <TaskActionSheet task={task} open={sheetOpen} onOpenChange={setSheetOpen} readOnly={actionsOff} />
@@ -324,26 +345,27 @@ export function TaskRow({
       >
       <div className="min-h-0 overflow-hidden">
       {everOpened ? (
-        <div className="border-t bg-muted/30 px-4 py-3 sm:px-5 sm:pl-12" data-task-details={open || undefined}>
+        <div className={cn("border-t bg-muted/30 px-4 py-3", compact ? "wrap-anywhere" : "sm:px-5 sm:pl-12")} data-task-details={open || undefined}>
           {task.description ? <p className="max-w-prose text-sm leading-relaxed whitespace-pre-line">{task.description}</p> : <p className="text-sm text-muted-foreground">No description.</p>}
-          <dl className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <dl className={cn("mt-3 grid gap-3", compact ? "grid-cols-2" : "sm:grid-cols-2 lg:grid-cols-4")}>
+            {compact && task.nextAction && <Fact label="Next action">{task.nextAction}</Fact>}
             <Fact label="Assigned to">{describeAssignees(task.assignees)}</Fact>
             <Fact label="Where">
               {task.parent !== null ? (
                 <span className="block">
                   Part of{" "}
-                  <Link href={`/tasks/${task.parent.id}`} prefetch={false} className="text-link underline-offset-4 hover:underline">
+                  <TaskLink href={`/tasks/${task.parent.id}`} prefetch={false} className="text-link underline-offset-4 hover:underline">
                     {task.parent.title}
-                  </Link>
+                  </TaskLink>
                 </span>
               ) : null}
               {where || (task.parent === null ? "Standalone task" : null)}
               {task.group !== null ? (
                 <span className="block text-muted-foreground">
                   Grouped:{" "}
-                  <Link href={`/tasks/${task.id}#group`} prefetch={false} className="text-link underline-offset-4 hover:underline">
+                  <TaskLink href={`/tasks/${task.id}#group`} prefetch={false} className="text-link underline-offset-4 hover:underline">
                     {groupLabel(task.group)}
-                  </Link>{" "}
+                  </TaskLink>{" "}
                   ({task.group.size} tasks)
                 </span>
               ) : null}
@@ -372,9 +394,9 @@ export function TaskRow({
             </Fact>
           </dl>
           <div className="mt-3 flex flex-wrap items-center gap-3">
-            <Link href={`/tasks/${task.id}`} prefetch={false} className="inline-block text-[13px] font-medium text-link underline-offset-4 hover:underline">
+            <TaskLink href={`/tasks/${task.id}`} prefetch={false} className="inline-block text-[13px] font-medium text-link underline-offset-4 hover:underline">
               Open the task
-            </Link>
+            </TaskLink>
             {local && !readOnly ? <SendLocalButton taskId={task.id} needsSignOff={task.needsSignOff} variant="outline" /> : null}
           </div>
         </div>

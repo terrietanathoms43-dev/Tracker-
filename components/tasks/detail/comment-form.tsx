@@ -5,7 +5,7 @@ import { ImagePlus, Link2Icon, Loader2, X } from "lucide-react";
 import { addComment } from "@/actions/tasks";
 import { CharacterCounter } from "@/components/character-counter";
 import { useTaskFormOptions } from "@/components/tasks/use-task-form-options";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { MentionAvatar } from "@/components/user-avatar";
 import { Button } from "@/components/ui/button";
 import {
   Mention,
@@ -40,8 +40,10 @@ type Pending = { key: string; preview: string; id?: string; error?: string };
 
 const imageFiles = (files: FileList | null | undefined) => [...(files ?? [])].filter((file) => file.type.startsWith("image/"));
 
-/** "Add a comment": a question or a note for the people on the task, without changing where it stands. */
-export function CommentForm({ taskId, links }: { taskId: string; links: LinkOption[] }) {
+/** Both the task page and the chat panel post to the same workspace-visible thread. */
+export function CommentForm({ taskId, links, inChat, onPosted }: {
+  taskId: string; links: LinkOption[]; inChat?: boolean; onPosted?: () => void;
+}) {
   const [body, setBody] = useState("");
   const [mentionValues, setMentionValues] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -140,6 +142,7 @@ export function CommentForm({ taskId, links }: { taskId: string; links: LinkOpti
         previews.current.delete(image.preview);
       });
       setImages([]);
+      onPosted?.();
     });
   }
 
@@ -170,6 +173,7 @@ export function CommentForm({ taskId, links }: { taskId: string; links: LinkOpti
       <Mention triggers={triggers} onValueChange={setMentionValues}>
         <MentionInput
           aria-label="Add a comment"
+          aria-describedby={inChat ? "chat-comment-visibility" : undefined}
           placeholder="Add a comment…  Type @ to tag people, + to reference a link"
           value={body}
           onChange={(event) => setBody(event.target.value)}
@@ -207,10 +211,7 @@ export function CommentForm({ taskId, links }: { taskId: string; links: LinkOpti
                     ))
                   : (state.items as PersonOption[]).map((item) => (
                       <MentionItem key={item.value} value={item.value} label={item.label}>
-                        <Avatar className="size-5">
-                          {item.image ? <AvatarImage src={item.image} alt="" /> : null}
-                          <AvatarFallback>{item.label[0]}</AvatarFallback>
-                        </Avatar>
+                        <MentionAvatar label={item.label} image={item.image} />
                         {item.label}
                       </MentionItem>
                     ))}
@@ -237,7 +238,12 @@ export function CommentForm({ taskId, links }: { taskId: string; links: LinkOpti
       ) : null}
       {images.find((image) => image.error) ? <p className="text-[13px] text-destructive" data-comment-image-error>{images.find((image) => image.error)!.error}</p> : null}
       <div className="flex items-start justify-between gap-3">
-        {error ? (
+        {inChat ? (
+          <div className="self-center text-[13px]">
+            <p id="chat-comment-visibility" className="text-muted-foreground">Task comments are visible to the whole workspace.</p>
+            {error && <p role="alert" className="text-destructive">{error}</p>}
+          </div>
+        ) : error ? (
           <p className="text-[13px] text-destructive">{error}</p>
         ) : (
           <p className="text-[12px] text-muted-foreground" data-comment-tip>

@@ -2,7 +2,7 @@
 
 import { cn } from "cn";
 import { ChevronDown, Group, MoreHorizontal, Pencil, Ungroup } from "lucide-react";
-import Link from "next/link";
+import { TaskLink } from "@/components/tasks/task-link";
 import { useEffect, useState, useTransition, type MouseEventHandler, type ReactNode } from "react";
 import { dissolveGroup, groupTasks, renameGroup, setGroupStatus } from "@/actions/task-groups";
 import { StatusBadge } from "@/components/status-badge";
@@ -248,7 +248,7 @@ export function TaskGroupBlock({ group, shown, readOnly = false, fold, children 
  */
 export function GroupChip({ taskId, group, onClick, className }: { taskId: string; group: TaskGroupRef; onClick?: MouseEventHandler<HTMLAnchorElement>; className?: string }) {
   return (
-    <Link
+    <TaskLink
       href={`/tasks/${taskId}#group`}
       prefetch={false}
       onClick={onClick}
@@ -259,7 +259,7 @@ export function GroupChip({ taskId, group, onClick, className }: { taskId: strin
       <Group className="size-3 shrink-0 text-primary" aria-hidden />
       <span className="truncate">{groupLabel(group)}</span>
       <span className="shrink-0 tabular-nums">· {group.size}</span>
-    </Link>
+    </TaskLink>
   );
 }
 

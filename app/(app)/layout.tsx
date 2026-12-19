@@ -1,5 +1,6 @@
 import { Suspense, type ReactNode } from "react";
 import { LiveNotificationAlerts } from "@/components/shell/live-notification-alerts";
+import { ChatProvider } from "@/components/chat/chat-session";
 import { NavMotion } from "@/components/shell/nav-motion";
 import { RouteFreshness } from "@/components/shell/route-freshness";
 import { SidebarSearch } from "@/components/shell/search-button";
@@ -7,6 +8,7 @@ import { ShortcutsHelp } from "@/components/shell/shortcuts-help";
 import { SidebarCollapseButton, SidebarExpandButton } from "@/components/shell/sidebar-toggle";
 import {
   AccountSkeleton,
+  ChatSession,
   MobileTabs,
   MobileTopBar,
   NavSkeleton,
@@ -30,13 +32,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 export default function AppLayout({ children }: { children: ReactNode }) {
   return (
     <TaskActionsProvider>
-      <div className="flex min-h-dvh flex-col">
+      <ChatProvider>
+        <Suspense fallback={null}><ChatSession /></Suspense>
         {/* The code-red strip sits above the whole shell and publishes its height as --code-red-h (2026-12-01 log):
             the sidebar, its expand button and the mobile top bar all start at that offset. */}
         <Suspense fallback={null}>
           <ShellCodeRed />
         </Suspense>
-        <div className="flex min-w-0 flex-1">
+        <div className="app-frame flex min-w-0 flex-1">
         {/* Minimizing: the aside's width closes to 0 while the panel inside slides out to the left (lib/sidebar.ts). */}
         <aside className="sticky top-[var(--code-red-h,0px)] hidden h-[calc(100dvh_-_var(--code-red-h,0px))] w-60 shrink-0 overflow-hidden transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none md:block sidebar-collapsed:w-0">
           <div className="flex h-full w-60 flex-col border-r bg-sidebar transition-[translate,visibility] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none sidebar-collapsed:invisible sidebar-collapsed:-translate-x-full">
@@ -93,14 +96,14 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             </div>
           </main>
 
-          <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 backdrop-blur md:hidden">
+          <div className="task-tabs fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 backdrop-blur md:hidden">
             <Suspense fallback={<TabsSkeleton />}>
               <MobileTabs />
             </Suspense>
           </div>
         </div>
         </div>
-      </div>
+      </ChatProvider>
       <LiveNotificationAlerts />
       <ShortcutsHelp />
       <FloatingNotepad />

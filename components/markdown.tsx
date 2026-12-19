@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import Link from "next/link";
+import { TaskLink } from "@/components/tasks/task-link";
 import { Fragment, type ReactNode } from "react";
 import { AttachmentImage } from "@/components/attachments/attachment-image";
 import { parseMarkdown, type Block, type Inline } from "@/lib/markdown";
@@ -47,9 +47,9 @@ function renderInline(nodes: Inline[], key = "", text?: RenderText): ReactNode[]
       }
       case "link":
         return node.href.startsWith("/") ? (
-          <Link key={k} href={node.href} prefetch={false} className={LINK}>
+          <TaskLink key={k} href={node.href} prefetch={false} className={LINK}>
             {renderInline(node.children, `${k}.`, text)}
-          </Link>
+          </TaskLink>
         ) : (
           <a key={k} href={node.href} target="_blank" rel="noopener noreferrer nofollow" className={LINK}>
             {renderInline(node.children, `${k}.`, text)}

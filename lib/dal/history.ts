@@ -11,6 +11,24 @@ import type { HistoryFilter, HistoryPage } from "@/lib/tasks/types";
 
 export const HISTORY_PAGE = 20;
 
+// The history and direct-chat cards read the same references from task_updates u and tasks t.
+export const commentReferences = sql`
+  case when u.mentions is not null then (
+    select json_agg(json_build_object('id', mu.id, 'name', mu.name, 'email', mu.email, 'image', mu.image))
+    from users mu
+    where mu.id = any(u.mentions)
+  ) end as mentions,
+  case when u.link_mentions is not null then (
+    select json_agg(json_build_object('id', ml.id, 'label', ml.label, 'url', ml.url))
+    from task_links ml
+    where ml.task_id = t.id and ml.id = any(u.link_mentions)
+  ) end as link_mentions,
+  case when u.kind = 'comment' then (
+    select json_agg(json_build_object('id', ia.id, 'width', ia.width, 'height', ia.height) order by ia.created_at, ia.id)
+    from task_attachments ia
+    where ia.update_id = u.id and ia.org_id = t.org_id
+  ) end as images`;
+
 /**
  * Progress updates, comments and audit events of one task, newest first, 20 at a time. The `progress_updated`,
  * `commented`, `comment_resolved` and `comment_reopened` audit rows are left out because the update or the comment
@@ -42,21 +60,7 @@ export async function listHistory(viewer: Viewer, taskId: string, cursor: string
                from tasks lt
                where lt.source_comment_id = u.id and lt.org_id = t.org_id and (lt.proposal_status is null or lt.proposal_status = 'approved')
              ) end as linked,
-             case when u.mentions is not null then (
-               select json_agg(json_build_object('id', mu.id, 'name', mu.name, 'email', mu.email, 'image', mu.image))
-               from users mu
-               where mu.id = any(u.mentions)
-             ) end as mentions,
-             case when u.link_mentions is not null then (
-               select json_agg(json_build_object('id', ml.id, 'label', ml.label, 'url', ml.url))
-               from task_links ml
-               where ml.id = any(u.link_mentions)
-             ) end as link_mentions,
-             case when u.kind = 'comment' then (
-               select json_agg(json_build_object('id', ia.id, 'width', ia.width, 'height', ia.height) order by ia.created_at, ia.id)
-               from task_attachments ia
-               where ia.update_id = u.id and ia.org_id = t.org_id
-             ) end as images
+             ${commentReferences}
       from task_updates u join tasks t on t.id = u.task_id
       where u.task_id = ${taskId} and t.org_id = ${viewer.orgId}
       union all

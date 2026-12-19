@@ -1,6 +1,36 @@
 import { describe, expect, it } from "vitest";
+import { chatTargets, chatTaskText, parseChatTags } from "../chat-tasks";
 import { titleFromComment } from "./comment-tasks";
 import { TITLE_SNIPPET_MAX, titleCoversText, titleFromText } from "./title-from";
+
+describe("tasks from chat", () => {
+  const targets = chatTargets(
+    [{ id: "sam", name: "Sam Dev", email: null, image: null }],
+    [{ id: "p", name: "Incident tooling" }],
+  );
+  it("resolves the due day at send time, strips task controls and keeps mentions unique", () => {
+    const body = "@task @sam, Check the logs @tomorrow @3:15pm #incident-tooling @sam";
+    const tags = parseChatTags(body, targets, "2026-12-31");
+    expect(tags).toMatchObject({ makeTask: true, projectId: "p", people: ["sam"], dueDate: "2027-01-01", dueTime: "15:15" });
+    expect(chatTaskText({ body, tags, task: null, quote: null }).title).toBe("Check the logs");
+  });
+
+  it("leaves ordinary chat text alone and only creates for a standalone @task", () => {
+    const body = "Is that task ready? dev@task.com @tasks @2027-02-30";
+    const tags = parseChatTags(body, targets, "2026-12-19");
+    expect(tags).toMatchObject({ makeTask: false, projectId: null, tokens: [] });
+    expect(chatTaskText({ body, tags, task: null, quote: null }).description).toBe(body);
+  });
+
+  it("quotes the original author and adds one clickable link to the referenced task", () => {
+    const task = { id: "t", title: "Ship the release" };
+    const quote = { id: 7, author: "Sam Dev", body: "Did we test this?", task };
+    expect(chatTaskText({ body: "Follow up", quote, task, tags: null })).toEqual({
+      title: "Follow up",
+      description: "Follow up\n\nFrom Sam Dev\n> Did we test this?\n\nRelated task [Ship the release](/tasks/t)",
+    });
+  });
+});
 
 // The title a task gets from the text typed into the add bar (docs/PLAN.md, 2026-11-11 log).
 

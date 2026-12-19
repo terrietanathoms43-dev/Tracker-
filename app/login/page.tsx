@@ -42,7 +42,7 @@ function GoogleMark() {
 
 async function LoginForms({ searchParams }: Pick<PageProps<"/login">, "searchParams">) {
   const query = await searchParams;
-  const redirectTo = safePath(query.callbackUrl);
+  const redirectTo = safePath(query.callbackUrl, "/");
   if ((await getSessionUser()) !== null) redirect(redirectTo);
 
   // Better Auth appends its own ?error= to ours, so the last value is the specific one.
