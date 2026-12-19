@@ -70,7 +70,7 @@ function ListRoot({ data, today, readOnly = false, canDelete = false, selectable
   </Context>;
 }
 
-export function Toolbar({ order, showOrder = true }: { order: TaskSort; showOrder?: boolean }) {
+export function Toolbar({ order, showOrder = true, children }: { order: TaskSort; showOrder?: boolean; children?: ReactNode }) {
   const list = useList();
   const router = useRouter();
   const pathname = usePathname();
@@ -83,6 +83,7 @@ export function Toolbar({ order, showOrder = true }: { order: TaskSort; showOrde
     </label> : null}
     <Button variant="ghost" size="sm" onClick={() => list.setFold(true)}><ChevronsDownUp aria-hidden />Collapse all</Button>
     <Button variant="ghost" size="sm" onClick={() => list.setFold(false)}><ChevronsUpDown aria-hidden />Expand all</Button>
+    {children && <div className="ml-auto">{children}</div>}
   </div>;
 }
 
@@ -160,8 +161,9 @@ export function Groups({ exclude = [], only }: { exclude?: string[]; only?: stri
 }
 
 /** Shared by embedded lists, previews, and the full section page. */
-export function Rows({ page, today, showReason = true, readOnly = false, plain = false, fold }: {
+export function Rows({ page, today, showReason = true, readOnly = false, plain = false, fold, compact, renderAction }: {
   page: TaskPage | { items: TaskListItem[]; nextCursor: null }; today: string; showReason?: boolean; readOnly?: boolean; plain?: boolean;
+  compact?: boolean; renderAction?: (task: TaskListItem) => ReactNode;
   fold?: Fold; query?: Record<string, string>; sections?: string; timeZone?: string;
 }) {
   const list = use(Context);
@@ -180,6 +182,7 @@ export function Rows({ page, today, showReason = true, readOnly = false, plain =
   const folded = foldState.sequence === (signal?.sequence ?? 0) ? foldState.keys : signal?.closed ? keys.split(",") : [];
   const toggle = (key: string) => setFoldState({ sequence: signal?.sequence ?? 0, keys: folded.includes(key) ? folded.filter((id) => id !== key) : [...folded, key] });
   const row = ({ task, nested }: { task: TaskListItem; nested: boolean }, inGroup = plain) => <TaskRow key={task.id} task={task} today={today} showReason={showReason} readOnly={readOnly} nested={nested} inGroup={inGroup}
+    compact={compact} trailing={renderAction?.(task)}
     folded={nested && task.parent !== null && folded.includes(task.parent.id)} subTasksFold={parentKeys.includes(task.id) ? { folded: folded.includes(task.id), toggle: () => toggle(task.id) } : undefined} />;
   return <ul className="divide-y">{entries.map((entry) => entry.type === "row" ? row(entry.row) : <TaskGroupBlock key={entry.group.id} group={entry.group} shown={entry.shown} readOnly={readOnly} fold={{ folded: folded.includes(entry.group.id), toggle: () => toggle(entry.group.id) }}>{entry.rows.map((item) => row(item, true))}</TaskGroupBlock>)}</ul>;
 }

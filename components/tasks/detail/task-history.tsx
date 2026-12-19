@@ -3,7 +3,7 @@
 import { cn } from "cn";
 import { Markdown } from "@/components/markdown";
 import { ArrowRight, AtSign, Check, CheckCircle2, ChevronsUpDown, Hourglass, Link2, ListPlus, RotateCcw } from "lucide-react";
-import Link from "next/link";
+import { TaskLink } from "@/components/tasks/task-link";
 import { Fragment, useEffect, useState, useTransition, type ReactNode } from "react";
 import { assignComment, loadHistory, setCommentResolved } from "@/actions/tasks";
 import { StatusIcon } from "@/components/status-badge";
@@ -144,9 +144,10 @@ function TagCommentButton({ taskId, item }: { taskId: string; item: HistoryItem 
 }
 
 /** Resolve / Reopen on one comment, for people who may work on the task. */
-function ResolveButton({ taskId, item }: { taskId: string; item: HistoryItem }) {
+export function ResolveButton({ taskId, commentId, author, resolved, onSaved }: {
+  taskId: string; commentId: string; author: string; resolved: boolean; onSaved?: (resolved: boolean) => void;
+}) {
   const [pending, startTransition] = useTransition();
-  const resolved = item.resolved !== null;
   return (
     <Button
       type="button"
@@ -154,19 +155,11 @@ function ResolveButton({ taskId, item }: { taskId: string; item: HistoryItem }) 
       variant={resolved ? "ghost" : "outline"}
       className={cn("h-7 shrink-0 text-[13px]", resolved && "text-muted-foreground")}
       disabled={pending}
-      aria-label={`${resolved ? "Reopen" : "Resolve"} the comment by ${nameOf(item.actor)}`}
-      onClick={() =>
-        startTransition(
-          async () =>
-            void toastResult(
-              await setCommentResolved({
-                taskId,
-                commentId: item.id,
-                resolved: !resolved,
-              }),
-            ),
-        )
-      }
+      aria-label={`${resolved ? "Reopen" : "Resolve"} the comment by ${author}`}
+      onClick={() => startTransition(async () => {
+        const result = await setCommentResolved({ taskId, commentId, resolved: !resolved });
+        if (toastResult(result)) onSaved?.(!resolved);
+      })}
     >
       {resolved ? <RotateCcw aria-hidden /> : <CheckCircle2 aria-hidden />}
       {pending ? "Saving…" : resolved ? "Reopen" : "Resolve"}
@@ -179,7 +172,7 @@ function MadeTaskChip({ made }: { made: HistoryItem["tasks"][number] }) {
   const catalogs = useStatusCatalogs();
   const def = statusDef(catalogOf(catalogs, made.projectId), made.status);
   return (
-    <Link
+    <TaskLink
       href={`/tasks/${made.id}`}
       prefetch={false}
       className="inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-md border bg-background px-2 text-[12px] font-medium hover:bg-accent sm:max-w-64"
@@ -189,7 +182,7 @@ function MadeTaskChip({ made }: { made: HistoryItem["tasks"][number] }) {
       <StatusIcon status={def} />
       <span className={cn("min-w-0 truncate", def.closed && def.kind !== "completed" && "text-muted-foreground line-through")}>{made.title}</span>
       <span className="shrink-0 font-normal text-muted-foreground">· {def.label}</span>
-    </Link>
+    </TaskLink>
   );
 }
 
@@ -207,7 +200,7 @@ const mentionChip = "bg-primary/10 text-primary rounded-sm font-medium";
 // can split it (a "+https://…" link stays one chip), and drawn back as its chip wherever the placeholder lands.
 const TOKEN = /\uE000(\d+)\uE001/gu;
 
-function CommentBody({ body, item, className }: { body: string; item: HistoryItem; className?: string }) {
+export function CommentBody({ body, item, className }: { body: string; item: Pick<HistoryItem, "mentions" | "links">; className?: string }) {
   const tokens = new Map<string, string | null>();
   for (const person of item.mentions) tokens.set(`@${nameOf(person)}`, null);
   for (const link of item.links) tokens.set(`+${link.label ?? link.url}`, link.url);
@@ -246,7 +239,7 @@ function CommentBody({ body, item, className }: { body: string; item: HistoryIte
   return <Markdown text={text} className={className} renderText={renderText} />;
 }
 
-function Entry({ task, item, canResolve }: { task: HistoryTask; item: HistoryItem; canResolve: boolean }) {
+function Entry({ task, item, canResolve, inChat }: { task: HistoryTask; item: HistoryItem; canResolve: boolean; inChat: boolean }) {
   const catalogs = useStatusCatalogs();
   const taskId = task.id;
   const comment = item.type === "comment";
@@ -333,7 +326,10 @@ function Entry({ task, item, canResolve }: { task: HistoryTask; item: HistoryIte
                     <MadeTaskChip key={made.id} made={made} />
                   ))}
                   {/* One sub-task per comment: once it has one, the chip above is the way to it (2026-12-06). */}
-                  {canResolve && !resolved && item.tasks.length === 0 ? task.commentSubtaskBlock === null ? <MakeTaskButton task={task} item={item} /> : <span className="text-xs text-muted-foreground" title={task.commentSubtaskBlock}>{task.commentSubtaskBlock}</span> : null}
+                  {canResolve && !resolved && item.tasks.length === 0 && (
+                    task.commentSubtaskBlock === null ? <MakeTaskButton task={task} item={item} />
+                      : !inChat && <span className="text-xs text-muted-foreground" title={task.commentSubtaskBlock}>{task.commentSubtaskBlock}</span>
+                  )}
                   {canResolve && !resolved ? <TagCommentButton taskId={taskId} item={item} /> : null}
                   {waitingFor.length > 0 ? (
                     <span
@@ -345,7 +341,7 @@ function Entry({ task, item, canResolve }: { task: HistoryTask; item: HistoryIte
                       <span className="truncate">{waitsForLabel(waitingFor.map((made) => made.title))}</span>
                     </span>
                   ) : canResolve ? (
-                    <ResolveButton taskId={taskId} item={item} />
+                    <ResolveButton taskId={taskId} commentId={item.id} author={nameOf(item.actor)} resolved={resolved} />
                   ) : null}
                 </span>
               ) : null}
@@ -385,6 +381,7 @@ export function TaskHistory({
   canComment,
   openComments,
   links,
+  inChat = false,
 }: {
   task: HistoryTask;
   /** The first page the server rendered, of `initialFilter`'s entries. */
@@ -395,6 +392,8 @@ export function TaskHistory({
   openComments: number;
   /** The task's evidence links; the comment box's + trigger offers them. */
   links: { id: string; label: string | null; url: string }[];
+  /** The chat sheet already shows the open count in its fixed header. */
+  inChat?: boolean;
 }) {
   const taskId = task.id;
   const [show, setShow] = useState<HistoryFilter>(initialFilter);
@@ -433,11 +432,13 @@ export function TaskHistory({
   useEffect(() => {
     function showComments() {
       setShow("comments");
-      document.getElementById("history-heading")?.scrollIntoView({ block: "start", behavior: "smooth" });
+      const heading = document.getElementById("history-heading");
+      if (inChat) heading?.focus({ preventScroll: true });
+      heading?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
     }
     window.addEventListener(SHOW_COMMENTS_EVENT, showComments);
     return () => window.removeEventListener(SHOW_COMMENTS_EVENT, showComments);
-  }, []);
+  }, [inChat]);
 
   // The section streams in and a browser kept on Updates hides comments, so poll: when the comment shows,
   // scroll to it; if it never does, switch to Comments and keep looking a while longer.
@@ -471,13 +472,13 @@ export function TaskHistory({
     });
 
   return (
-    <section aria-labelledby="history-heading" className="min-w-0 rounded-xl border bg-card" data-history>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b px-5 py-3 md:px-6">
+    <section aria-labelledby="history-heading" className={cn("min-w-0 bg-card", inChat ? "min-h-full border-t wrap-anywhere" : "rounded-xl border")} data-history>
+      <div className={cn("flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b px-5 py-3", !inChat && "md:px-6")}>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h2 id="history-heading" className="scroll-mt-20 text-base font-semibold">
-            Comments/Updates
+          <h2 id="history-heading" tabIndex={inChat ? -1 : undefined} className={cn("text-base font-semibold", inChat ? "scroll-mt-4" : "scroll-mt-20")}>
+            {inChat ? "Comments & history" : "Comments/Updates"}
           </h2>
-          {openComments > 0 ? (
+          {!inChat && openComments > 0 ? (
             <span className="rounded-md bg-status-amber-bg px-2 py-0.5 text-[13px] font-medium text-status-amber-fg tabular-nums">
               {openComments === 1 ? "1 open comment" : `${openComments} open comments`}
             </span>
@@ -506,8 +507,8 @@ export function TaskHistory({
         </div>
       </div>
       {canComment ? (
-        <div className="border-b px-5 py-4 md:px-6">
-          <CommentForm taskId={taskId} links={links} />
+        <div className={cn("border-b px-5 py-4", !inChat && "md:px-6")}>
+          <CommentForm taskId={taskId} links={links} inChat={inChat} onPosted={inChat && show === "updates" ? () => setShow("comments") : undefined} />
         </div>
       ) : null}
       {pages === null ? (
@@ -517,7 +518,7 @@ export function TaskHistory({
       ) : items.length === 0 ? (
         <p className="px-5 py-4 text-base text-muted-foreground md:px-6">{FILTERS.find((filter) => filter.value === show)?.empty}</p>
       ) : (
-        <ol className="px-5 py-2 md:px-6">
+        <ol className={cn("py-2", inChat ? "px-4" : "px-5 md:px-6")}>
           {items.map((item, index) => (
             <Fragment key={item.id}>
               {index === 0 || items[index - 1].day !== item.day ? (
@@ -525,7 +526,7 @@ export function TaskHistory({
                   <p className="text-[13px] font-medium text-muted-foreground">{item.dayLabel}</p>
                 </li>
               ) : null}
-              <Entry task={task} item={item} canResolve={canComment} />
+              <Entry task={task} item={item} canResolve={canComment} inChat={inChat} />
             </Fragment>
           ))}
         </ol>

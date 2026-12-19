@@ -133,6 +133,7 @@ export type TaskFormOptions = {
  */
 export type CreateDefaults = {
   projectId?: string;
+  fixedProject?: boolean;
   goalId?: string;
   title?: string;
   /** "Make a task" from a comment (2026-11-07 log) hands over the comment, quoted, with a link back. */

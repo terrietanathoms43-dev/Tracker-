@@ -32,7 +32,7 @@ const THEMES = [
  * User settings, workspace, theme and sign out (Reports is in the main navigation). `variant="avatar"` is the phone top bar's compact
  * trigger; without a workspace only the theme and sign out remain.
  */
-export function UserMenu({ user, variant = "full", hasWorkspace = true }: { user: MenuUser; variant?: "full" | "avatar"; hasWorkspace?: boolean }) {
+export function UserMenu({ user, variant = "full", hasWorkspace = true }: { user: MenuUser; variant?: "full" | "avatar" | "rail"; hasWorkspace?: boolean }) {
   const { theme, setTheme } = useTheme();
   const [signingOut, startSignOut] = useTransition();
   const [agentOrigin, setAgentOrigin] = useState<string | null>(null);
@@ -45,10 +45,11 @@ export function UserMenu({ user, variant = "full", hasWorkspace = true }: { user
         className={cn(
           "flex min-w-0 items-center gap-2.5 rounded-md text-left outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring",
           variant === "full" ? "h-12 w-full px-2" : "size-9 justify-center rounded-full",
+          variant === "rail" && "size-10",
         )}
         aria-label="Account menu"
       >
-        <UserAvatar name={user.name} email={user.email} image={user.image} size={variant === "full" ? "default" : "sm"} />
+        <UserAvatar name={user.name} email={user.email} image={user.image} size={variant === "avatar" ? "sm" : "default"} />
         {variant === "full" ? (
           <>
             <span className="min-w-0 flex-1">
@@ -61,11 +62,11 @@ export function UserMenu({ user, variant = "full", hasWorkspace = true }: { user
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align={variant === "full" ? "start" : "end"}
-        side={variant === "full" ? "top" : "bottom"}
+        side={variant === "avatar" ? "bottom" : "top"}
         className="w-60"
         onCloseAutoFocus={(event) => { if (agentOrigin) event.preventDefault(); }}
       >
-        {variant === "avatar" ? (
+        {variant !== "full" ? (
           <>
             <DropdownMenuLabel className="font-normal">
               <span className="block truncate text-base font-medium">{user.name ?? user.email}</span>

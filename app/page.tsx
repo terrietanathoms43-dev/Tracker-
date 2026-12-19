@@ -5,7 +5,8 @@ import { Suspense } from "react";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { APP_NAME, APP_TAGLINE } from "@/lib/constants";
-import { getSessionUser } from "@/lib/viewer";
+import { canChat } from "@/lib/permissions";
+import { getSessionUser, getViewer } from "@/lib/viewer";
 //Anything I want
 const POINTS = [
   {
@@ -25,9 +26,12 @@ const POINTS = [
   },
 ];
 
-/** Signed-in visitors go straight to their home. */
+/** Chat is the front door for workers. Explicit task links and /home still open Task View. */
 async function SignedInRedirect() {
-  if ((await getSessionUser()) !== null) redirect("/home");
+  if ((await getSessionUser()) !== null) {
+    const viewer = await getViewer();
+    redirect(viewer && canChat(viewer) ? "/chat" : "/home");
+  }
   return null;
 }
 

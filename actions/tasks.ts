@@ -14,6 +14,8 @@ import { assignedNotice, chainForPlacement, startChain } from "@/lib/approvals/c
 import { describeRegate, regateMovedTask } from "@/lib/approvals/move";
 import { submitLocalTask } from "@/lib/approvals/submit";
 import { recordActivity } from "@/lib/dal/activity";
+import { chatCards, tagsForPost } from "@/lib/dal/chat";
+import { chatViewer, commentReply, commentReplyTarget, conversion, markConverted, prepareConversion, shareComment } from "@/lib/dal/chat-tasks";
 import { applyAssignment, snapshotAssignment, validateAssignment } from "@/lib/dal/assignments";
 import { describeLinked, findSourceComment, lockSourceComment, openTasksFromComment, syncLinkedWork, type LinkedOutcome } from "@/lib/dal/comment-tasks";
 import { findGoal } from "@/lib/dal/goals";
@@ -438,6 +440,113 @@ const createSchema = z.object({
 /** What a task with neither a title nor a description hears. */
 const NOTHING_TO_ADD = "Say what needs doing.";
 
+async function insertTask(tx: Tx, viewer: Viewer, data: z.infer<typeof createSchema>, title: string, notices: Notice[]) {
+  const now = new Date();
+  const assignment = await validateAssignment(tx, viewer.orgId, data.assigneeIds);
+  // Made from a comment: a comment of this workspace, on a task the viewer may read, still open. Both are locked
+  // (the task first), so the comment cannot be resolved by hand between this check and the commit.
+  const source = data.sourceCommentId ? await lockSourceComment(tx, viewer.orgId, data.sourceCommentId) : null;
+  if (data.sourceCommentId && (source === null || !canReadTask(viewer, source.commented.scope))) throw new GuardError("not_found", "That comment doesn't exist any more, or you can't see it.");
+  if (source !== null && source.comment.resolvedAt !== null) throw new GuardError("conflict", "That comment is already resolved. Reopen it first to make a task from it.");
+  // Derive the parent server-side from the locked source comment, even when older clients omit parentId.
+  const parentId = commentSubtaskParentId(source?.comment.taskId ?? null, data.parentId);
+  if (parentId === null) throw new GuardError("conflict", "A comment sub-task must belong to the task the comment is on.");
+  if (source !== null) {
+    const blocked = commentSubtaskBlockedReason({
+      editable: canEditTask(viewer, source.commented.scope) && canUpdateProgress(viewer, source.commented.scope),
+      live: isLive(source.commented.task),
+      nested: source.commented.task.parentTaskId !== null,
+      closed: isClosedFor(viewer.catalogs, source.commented.task),
+      locked: false,
+      frozen: codeRedFrozen(source.commented.task, viewer),
+    });
+    if (blocked !== null) throw new GuardError("conflict", blocked);
+    await assertNotEditLocked(tx, viewer, source.commented.task.id);
+    if (data.recurrence !== null) throw new GuardError("conflict", "Comment sub-tasks cannot repeat independently of their source comment.");
+  }
+  // Reuse the already locked source parent; the same placement is mandatory.
+  const parent = source?.commented ?? (parentId ? await lockTask(tx, viewer.orgId, parentId) : null);
+  if (parentId && parent === null) throw new GuardError("not_found", "That parent task does not exist, or you cannot see it.");
+  if (parent !== null) {
+    if (!canEditTask(viewer, parent.scope)) throw new GuardError("forbidden", "You need to be able to edit a task to add sub-tasks to it.");
+    if (!isLive(parent.task)) throw new GuardError("forbidden", "Only a live task can have sub-tasks: send it on first.");
+    if (parent.task.parentTaskId !== null) throw new GuardError("forbidden", "That task is a sub-task itself: add to its parent instead (one level only).");
+  }
+  const placement = parent !== null ? { projectId: parent.task.projectId, goalId: parent.task.goalId } : await resolvePlacement(tx, viewer.orgId, data);
+  const chain = parent !== null ? null : await chainForPlacement(tx, viewer, placement);
+  // A worker's task under a sign-off rule starts local; a stakeholder's goes to the chain straight away.
+  const local = chain !== null && isWorker(viewer);
+  const proposal = chain !== null && !local;
+  const [created] = await tx
+    .insert(tasks)
+    .values({
+      orgId: viewer.orgId,
+      projectId: placement.projectId,
+      goalId: placement.goalId,
+      parentTaskId: parent?.task.id ?? null,
+      sourceCommentId: source?.comment.id ?? null,
+      title,
+      description: data.description || null,
+      createdBy: viewer.userId,
+      priority: data.priority,
+      dueDate: data.dueDate || null,
+      dueTime: data.dueTime || null,
+      recurrence: data.recurrence,
+      policyChecklist: createPolicyChecklist(data.policyItems),
+      proposalStatus: local ? "local" : proposal ? "pending" : null,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning({ id: tasks.id });
+  if (data.recurrence !== null) await tx.update(tasks).set({ seriesId: created.id }).where(eq(tasks.id, created.id));
+  // New work under an achieved goal makes it active again (lib/dal/goal-achievement.ts); local work waits until it is live.
+  const reopened = placement.goalId !== null && !local ? await reopenGoalForNewWork(tx, viewer, placement.goalId, now) : null;
+  await applyAssignment(tx, created.id, viewer.userId, [], assignment, now);
+  await attachTaskPolicies(tx, viewer.orgId, created.id, data.policyIds, viewer.userId, now);
+  const drafts: ActivityDraft[] = [{ kind: "created", after: { title, proposal, local, ...(source !== null ? { fromCommentId: source.comment.id, fromTaskId: source.commented.task.id } : {}) } }];
+  if (parent !== null) {
+    drafts.push({ kind: "attached", after: { parentId: parent.task.id, parentTitle: parent.task.title } });
+    await tx.update(tasks).set({ updatedAt: now }).where(eq(tasks.id, parent.task.id));
+  }
+  // The comment's task changed too: its comment now waits for a task.
+  if (source !== null && source.commented.task.id !== parent?.task.id) await tx.update(tasks).set({ updatedAt: now }).where(eq(tasks.id, source.commented.task.id));
+  // Assigning work to yourself alone is not news worth a history line.
+  const justMe = sameIds(assignment, [viewer.userId]);
+  if (!justMe && assignment.length > 0) drafts.push({ kind: "assigned", after: await snapshotAssignment(tx, assignment) });
+  await recordActivity(tx, { orgId: viewer.orgId, taskId: created.id, actorId: viewer.userId }, drafts, now);
+  // The parent's history says so too, once the sub-task is live (a local task or a proposal is nobody else's news yet).
+  if (parent !== null && !local && !proposal) await recordOnParent(tx, viewer, parent.task.id, "added", { id: created.id, title }, now);
+  if (chain === null) notices.push(...assignedNotice(viewer, { id: created.id, title, nextAction: data.nextAction || null }, assignment, true));
+  else if (proposal) notices.push(...(await startChain(tx, viewer, { id: created.id, title }, chain, now)));
+  if (data.nextAction) await tx.update(tasks).set({ nextAction: data.nextAction }).where(eq(tasks.id, created.id));
+  return { id: created.id, title, proposal, local, reopened, fromComment: source !== null };
+}
+
+// The posted message, its conversion marker, and the new task commit together. Only the description references
+// existing work. There is no parent, group or source-comment relationship.
+export async function createChatTask(input: z.input<typeof conversion>) {
+  return runAction("chat.create-task", conversion, input, async (data) => {
+    const viewer = await chatViewer(data);
+    if (!canCreateTask(viewer)) throw new GuardError("forbidden");
+    const tags = "body" in data.source ? await tagsForPost(viewer, data.room, data.source.body) : null;
+    const notices: Notice[] = [];
+    const result = await db.transaction(async (tx) => {
+      const { messageId, fields, room } = await prepareConversion(tx, viewer, data, tags);
+      const parsed = createSchema.safeParse(fields);
+      if (!parsed.success) throw new GuardError("conflict", "Check the task text, people and due date.");
+      if (!parsed.data.title) throw new GuardError("conflict", "Write what needs doing after @task.");
+      const created = await insertTask(tx, viewer, parsed.data, parsed.data.title, notices);
+      await markConverted(tx, viewer, messageId, created.id);
+      const card = "messageId" in data.source ? (await chatCards(tx, viewer, room, [created.id])).get(created.id) : undefined;
+      return { messageId, card, local: created.local };
+    });
+    await dispatch(notices);
+    refresh();
+    return ok(result, result.local ? "Saved as a local task. Send it for sign-off to share it." : "Task created.");
+  });
+}
+
+
 /**
  * Creates a task. It needs words: a description, a title, or both. The add bar sends what was typed as the
  * description and no title, and the title is then the start of that text (2026-11-11 log); a title that is given
@@ -454,88 +563,8 @@ export async function createTask(input: z.input<typeof createSchema>): Promise<A
     const title = data.title || titleFromText(data.description);
     if (title === "") return fail(NOTHING_TO_ADD, { description: [NOTHING_TO_ADD] });
     if (data.recurrence !== null && data.dueDate === "") return fail("A repeating task needs a first due date.", { dueDate: ["Pick the first day it is due."] });
-    const now = new Date();
     const notices: Notice[] = [];
-    const outcome = await db.transaction(async (tx) => {
-      const assignment = await validateAssignment(tx, viewer.orgId, data.assigneeIds);
-      // Made from a comment: a comment of this workspace, on a task the viewer may read, still open. Both are locked
-      // (the task first), so the comment cannot be resolved by hand between this check and the commit.
-      const source = data.sourceCommentId ? await lockSourceComment(tx, viewer.orgId, data.sourceCommentId) : null;
-      if (data.sourceCommentId && (source === null || !canReadTask(viewer, source.commented.scope))) throw new GuardError("not_found", "That comment doesn't exist any more, or you can't see it.");
-      if (source !== null && source.comment.resolvedAt !== null) throw new GuardError("conflict", "That comment is already resolved. Reopen it first to make a task from it.");
-      // Derive the parent server-side from the locked source comment, even when older clients omit parentId.
-      const parentId = commentSubtaskParentId(source?.comment.taskId ?? null, data.parentId);
-      if (parentId === null) throw new GuardError("conflict", "A comment sub-task must belong to the task the comment is on.");
-      if (source !== null) {
-        const blocked = commentSubtaskBlockedReason({
-          editable: canEditTask(viewer, source.commented.scope) && canUpdateProgress(viewer, source.commented.scope),
-          live: isLive(source.commented.task),
-          nested: source.commented.task.parentTaskId !== null,
-          closed: isClosedFor(viewer.catalogs, source.commented.task),
-          locked: false,
-          frozen: codeRedFrozen(source.commented.task, viewer),
-        });
-        if (blocked !== null) throw new GuardError("conflict", blocked);
-        await assertNotEditLocked(tx, viewer, source.commented.task.id);
-        if (data.recurrence !== null) throw new GuardError("conflict", "Comment sub-tasks cannot repeat independently of their source comment.");
-      }
-      // Reuse the already locked source parent; the same placement is mandatory.
-      const parent = source?.commented ?? (parentId ? await lockTask(tx, viewer.orgId, parentId) : null);
-      if (parentId && parent === null) throw new GuardError("not_found", "That parent task does not exist, or you cannot see it.");
-      if (parent !== null) {
-        if (!canEditTask(viewer, parent.scope)) throw new GuardError("forbidden", "You need to be able to edit a task to add sub-tasks to it.");
-        if (!isLive(parent.task)) throw new GuardError("forbidden", "Only a live task can have sub-tasks: send it on first.");
-        if (parent.task.parentTaskId !== null) throw new GuardError("forbidden", "That task is a sub-task itself: add to its parent instead (one level only).");
-      }
-      const placement = parent !== null ? { projectId: parent.task.projectId, goalId: parent.task.goalId } : await resolvePlacement(tx, viewer.orgId, data);
-      const chain = parent !== null ? null : await chainForPlacement(tx, viewer, placement);
-      // A worker's task under a sign-off rule starts local; a stakeholder's goes to the chain straight away.
-      const local = chain !== null && isWorker(viewer);
-      const proposal = chain !== null && !local;
-      const [created] = await tx
-        .insert(tasks)
-        .values({
-          orgId: viewer.orgId,
-          projectId: placement.projectId,
-          goalId: placement.goalId,
-          parentTaskId: parent?.task.id ?? null,
-          sourceCommentId: source?.comment.id ?? null,
-          title,
-          description: data.description || null,
-          createdBy: viewer.userId,
-          priority: data.priority,
-          dueDate: data.dueDate || null,
-          dueTime: data.dueTime || null,
-          recurrence: data.recurrence,
-          policyChecklist: createPolicyChecklist(data.policyItems),
-          proposalStatus: local ? "local" : proposal ? "pending" : null,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .returning({ id: tasks.id });
-      if (data.recurrence !== null) await tx.update(tasks).set({ seriesId: created.id }).where(eq(tasks.id, created.id));
-      // New work under an achieved goal makes it active again (lib/dal/goal-achievement.ts); local work waits until it is live.
-      const reopened = placement.goalId !== null && !local ? await reopenGoalForNewWork(tx, viewer, placement.goalId, now) : null;
-      await applyAssignment(tx, created.id, viewer.userId, [], assignment, now);
-      await attachTaskPolicies(tx, viewer.orgId, created.id, data.policyIds, viewer.userId, now);
-      const drafts: ActivityDraft[] = [{ kind: "created", after: { title, proposal, local, ...(source !== null ? { fromCommentId: source.comment.id, fromTaskId: source.commented.task.id } : {}) } }];
-      if (parent !== null) {
-        drafts.push({ kind: "attached", after: { parentId: parent.task.id, parentTitle: parent.task.title } });
-        await tx.update(tasks).set({ updatedAt: now }).where(eq(tasks.id, parent.task.id));
-      }
-      // The comment's task changed too: its comment now waits for a task.
-      if (source !== null && source.commented.task.id !== parent?.task.id) await tx.update(tasks).set({ updatedAt: now }).where(eq(tasks.id, source.commented.task.id));
-      // Assigning work to yourself alone is not news worth a history line.
-      const justMe = sameIds(assignment, [viewer.userId]);
-      if (!justMe && assignment.length > 0) drafts.push({ kind: "assigned", after: await snapshotAssignment(tx, assignment) });
-      await recordActivity(tx, { orgId: viewer.orgId, taskId: created.id, actorId: viewer.userId }, drafts, now);
-      // The parent's history says so too, once the sub-task is live (a local task or a proposal is nobody else's news yet).
-      if (parent !== null && !local && !proposal) await recordOnParent(tx, viewer, parent.task.id, "added", { id: created.id, title }, now);
-      if (chain === null) notices.push(...assignedNotice(viewer, { id: created.id, title, nextAction: data.nextAction || null }, assignment, true));
-      else if (proposal) notices.push(...(await startChain(tx, viewer, { id: created.id, title }, chain, now)));
-      if (data.nextAction) await tx.update(tasks).set({ nextAction: data.nextAction }).where(eq(tasks.id, created.id));
-      return { id: created.id, title, proposal, local, reopened, fromComment: source !== null };
-    });
+    const outcome = await db.transaction((tx) => insertTask(tx, viewer, data, title, notices));
     log.info("tasks.created", { orgId: viewer.orgId, taskId: outcome.id, proposal: outcome.proposal, local: outcome.local, fromComment: outcome.fromComment, by: viewer.userId });
     await dispatch(notices);
     refresh();
@@ -983,7 +1012,12 @@ export async function setPolicyChecklistItem(input: z.input<typeof policyCheckSc
 
 // A comment may be images alone (2026-12-14): the text is required only when nothing is attached.
 const commentSchema = z
-  .object({ taskId: id, body: optionalText(LIMITS.comment), mentionIds: idList, linkIds: idList, attachmentIds: z.array(id).max(LIMITS.attachmentsPerComment, `A comment can carry ${LIMITS.attachmentsPerComment} images at most.`).default([]) })
+  .object({
+    taskId: id, body: optionalText(LIMITS.comment), mentionIds: idList, linkIds: idList,
+    attachmentIds: z.array(id).max(LIMITS.attachmentsPerComment, `A comment can carry ${LIMITS.attachmentsPerComment} images at most.`).default([]),
+    chatReply: commentReply.optional(),
+  })
+  .refine((data) => !data.chatReply || !(data.mentionIds.length || data.linkIds.length || data.attachmentIds.length), "Chat replies are text only.")
   .refine((data) => data.body.trim() !== "" || data.attachmentIds.length > 0, { message: "Write a comment first.", path: ["body"] });
 
 /**
@@ -993,13 +1027,15 @@ const commentSchema = z
  */
 export async function addComment(input: z.input<typeof commentSchema>): Promise<ActionResult> {
   return runAction("tasks.comment", commentSchema, input, async (data) => {
-    const viewer = await requireViewer();
+    const viewer = data.chatReply ? await chatViewer(data.chatReply) : await requireViewer();
     const now = new Date();
     const notices = await db.transaction(async (tx) => {
       const locked = await lockTask(tx, viewer.orgId, data.taskId);
       if (locked === null) throw new GuardError("not_found");
       const { task, assignment, scope } = locked;
       if (!canUpdateProgress(viewer, scope)) throw new GuardError("forbidden");
+      const peer = data.chatReply ? await commentReplyTarget(tx, viewer, task.id, data.chatReply) : undefined;
+      if (peer === null) return []; // Already posted by this send.
       const mentions = await validateAssignment(tx, viewer.orgId, data.mentionIds, "Everyone tagged must be a member of this workspace.");
       const linkRows =
         data.linkIds.length === 0
@@ -1016,10 +1052,11 @@ export async function addComment(input: z.input<typeof commentSchema>): Promise<
         .returning({ id: taskUpdates.id });
       const imageIds = [...new Set(data.attachmentIds)];
       await claimAttachments(tx, viewer, task.id, comment.id, imageIds);
+      await shareComment(tx, viewer, task.id, comment.id, peer ? [peer] : mentions, now, data.chatReply);
       await tx.update(tasks).set({ updatedAt: now }).where(eq(tasks.id, task.id));
       // Notices and the audit excerpt stay text: an image-only comment reads "(1 image)".
       const excerpt = [data.body.slice(0, 200), imagesNote(imageIds.length)].filter(Boolean).join(" ");
-      await recordActivity(tx, { orgId: viewer.orgId, taskId: task.id, actorId: viewer.userId }, [{ kind: "commented", after: { excerpt } }], now);
+      await recordActivity(tx, { orgId: viewer.orgId, taskId: task.id, actorId: viewer.userId }, [{ kind: "commented", after: { excerpt, commentId: comment.id } }], now);
       const out: Notice[] = [];
       // A comment is work starting (2026-12-14): untouched or closed work moves to the in-progress bearer.
       // Frozen work reads but doesn't move, and blocked stays blocked — a comment can't unblock it.
@@ -1135,6 +1172,7 @@ export async function assignComment(input: z.input<typeof assignCommentSchema>):
       await recordActivity(tx, { orgId: viewer.orgId, taskId: locked.task.id, actorId: viewer.userId }, [{ kind: "comment_tagged", before: { commentId: comment.id, tagged: listNames(was) }, after: { commentId: comment.id, tagged: listNames(now_) } }], now);
       // Only the newly tagged hear about it: the people already tagged were told when the comment was posted.
       const added = userIds.filter((userId) => !before.includes(userId) && userId !== viewer.userId);
+      await shareComment(tx, viewer, locked.task.id, comment.id, added, now);
       if (added.length > 0)
         notices.push({ orgId: viewer.orgId, actorId: viewer.userId, recipients: added, kind: "mentioned", title: `Tagged you in a comment on ${noticeTask(locked.task).title}`, body: comment.body.slice(0, 200), href: `${taskHref(locked.task.id)}#comment-${comment.id}` });
       return true;

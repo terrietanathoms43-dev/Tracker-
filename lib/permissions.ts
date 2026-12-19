@@ -60,6 +60,12 @@ export const isStakeholder = (viewer: Viewer) => viewer.orgRole === "stakeholder
 /** Admins, leaders and members: everyone who does work in the workspace. */
 export const isWorker = (viewer: Viewer) => !isStakeholder(viewer);
 
+/** Workspace and project rooms are for workers. A direct room also needs a current colleague. */
+export const canChat = isWorker;
+export function canChatWith(viewer: Viewer, peer: { userId: string; orgId: string; role: OrgRole }): boolean {
+  return canChat(viewer) && inOrg(viewer, peer) && peer.userId !== viewer.userId && peer.role !== "stakeholder";
+}
+
 /** A task that is work, not a proposal still waiting for (or refused) sign-off. */
 export const isLive = (task: Pick<TaskScope, "proposalStatus">) => task.proposalStatus == null || task.proposalStatus === "approved";
 

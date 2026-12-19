@@ -2,7 +2,6 @@
 
 import { cn } from "cn";
 import { ExternalLink, FolderPlus, GitMerge, Goal, Group, MoreHorizontal, NotebookPen, Send, Siren, Trash2, Ungroup, Unlink, Upload, UserPlus } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 import { sendLocalTask } from "@/actions/proposals";
@@ -43,6 +42,7 @@ import { AssigneePicker } from "./assignee-picker";
 import { AttachTaskDialog } from "./attach-task-dialog";
 import { StatusMenuItems, useChangeStatus } from "./status-menu";
 import { useTaskActions } from "./task-actions";
+import { useOpenTask } from "./task-link";
 
 // The two or three things people do from a list without opening the task (apex-ux §6): Update progress,
 // Change status, and the field edits below. A "⋯" menu with a pointer, a bottom sheet after a long press on touch.
@@ -400,7 +400,7 @@ function SheetButton({ children, onClick, disabled }: { children: ReactNode; onC
 /** The same actions as TaskMenu, as a bottom sheet with 44px targets, for touch screens. */
 export function TaskActionSheet({ task, open: sheetOpen, onOpenChange, readOnly = false }: { task: TaskListItem; open: boolean; onOpenChange: (open: boolean) => void; readOnly?: boolean }) {
   const statuses = useStatusCatalog(task.project?.id);
-  const router = useRouter();
+  const openTask = useOpenTask();
   const { openUpdate } = useTaskActions();
   const { change } = useChangeStatus(task.id);
   const { dialog, open, close } = useMenuDialog();
@@ -431,7 +431,7 @@ export function TaskActionSheet({ task, open: sheetOpen, onOpenChange, readOnly 
                 Update progress
               </SheetButton>
             )}
-            <SheetButton onClick={then(() => router.push(`/tasks/${task.id}`))}>
+            <SheetButton onClick={then(() => openTask(task.id))}>
               <ExternalLink className="size-4 text-muted-foreground" />
               Open task
             </SheetButton>

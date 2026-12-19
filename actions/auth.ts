@@ -17,14 +17,14 @@ import { safePath } from "@/lib/safe-path";
 
 function loginError(code: string, redirectTo: string): never {
   const params = new URLSearchParams({ error: code });
-  if (redirectTo !== "/home") params.set("callbackUrl", redirectTo);
+  if (redirectTo !== "/") params.set("callbackUrl", redirectTo);
   redirect(`/login?${params}`);
 }
 
 const emailSchema = z.email().max(LIMITS.email);
 
 export async function signInWithEmail(form: FormData): Promise<void> {
-  const redirectTo = safePath(form.get("redirectTo"));
+  const redirectTo = safePath(form.get("redirectTo"), "/");
   const email = emailSchema.safeParse(String(form.get("email") ?? "").trim().toLowerCase());
   if (!email.success) loginError("EmailInvalid", redirectTo);
   // Checked here for a friendly message; lib/auth.ts enforces the same rule at the API.
@@ -47,7 +47,7 @@ export async function signInWithEmail(form: FormData): Promise<void> {
 }
 
 export async function signInWithGoogle(form: FormData): Promise<void> {
-  const redirectTo = safePath(form.get("redirectTo"));
+  const redirectTo = safePath(form.get("redirectTo"), "/");
   let url: string | undefined;
   try {
     const result = await auth.api.signInSocial({

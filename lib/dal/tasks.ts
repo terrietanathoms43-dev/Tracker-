@@ -967,8 +967,10 @@ export async function workload(viewer: Viewer, project = "", since?: Date): Prom
 /** Narrows the feed: which kinds (the activity filter), and older than a cursor (paging). */
 export type ActivityOptions = {
   kinds?: readonly TaskActivityKind[];
-  /** The last entry already shown: the next page starts after it. */
-  before?: { at: string; id: string };
+  /** In a DM, show both participants' actions, except the ones already shown as a comment card in that DM. */
+  directPeer?: string;
+  /** A null id includes the entire millisecond when a chat message starts the next page. */
+  before?: { at: string; id: string | null };
 };
 
 /**
@@ -982,7 +984,21 @@ export async function recentActivity(viewer: Viewer, limit: number, since?: Date
   if (kinds.length === 0) return [];
   const where: SQL[] = [eq(taskActivity.orgId, viewer.orgId), visibility(viewer), visibleWork(viewer), inArray(taskActivity.kind, [...kinds])];
   if (since) where.push(gte(taskActivity.createdAt, since));
-  if (options.before) where.push(sql`(date_trunc('milliseconds', ${taskActivity.createdAt}), ${taskActivity.id}) < (${options.before.at}::timestamptz, ${options.before.id})`);
+  if (options.directPeer) {
+    const pair = [viewer.userId, options.directPeer];
+    where.push(inArray(taskActivity.actorId, pair), sql`(${taskActivity.kind} not in ('commented', 'comment_tagged') or not exists (
+      select 1 from chat_messages cm
+      where cm.org_id = ${taskActivity}.org_id and cm.comment_id = ${taskActivity}.after->>'commentId'
+        and cm.sender_id = ${taskActivity}.actor_id and cm.recipient_id in (${viewer.userId}, ${options.directPeer})
+        and cm.created_at = ${taskActivity}.created_at
+    ))`);
+  }
+  if (options.before) {
+    const { at, id } = options.before;
+    where.push(id === null
+      ? sql`date_trunc('milliseconds', ${taskActivity.createdAt}) <= ${at}::timestamptz`
+      : sql`(date_trunc('milliseconds', ${taskActivity.createdAt}), ${taskActivity.id}) < (${at}::timestamptz, ${id})`);
+  }
   const scoped = projectCondition(project);
   if (scoped) where.push(scoped);
   const rows = await db

@@ -40,7 +40,7 @@ import { SHOW_COMMENTS_EVENT } from "./task-history";
 // progress button gave way to the small Edit on the sidebar's Latest progress card, which opens the same area).
 
 /** The title, editable in place for people who may edit: Enter saves, Escape cancels. */
-function TitleEditor({ detail, editable }: { detail: TaskDetail; editable: boolean }) {
+export function TitleEditor({ detail, editable }: { detail: TaskDetail; editable: boolean }) {
   const statuses = useStatusCatalog(detail.project?.id);
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(detail.title);

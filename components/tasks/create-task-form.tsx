@@ -1,7 +1,7 @@
 "use client";
 
 import { ClipboardCheck, Lock, MessageSquareText } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useOpenTask } from "./task-link";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { createTask } from "@/actions/tasks";
@@ -35,7 +35,7 @@ type Errors = Record<string, string[] | undefined>;
  * project. A stakeholder's task is a proposal, and the form says so.
  */
 export function CreateTaskForm({ defaults = {}, onDone, onCancel }: { defaults?: CreateDefaults; onDone?: (id: string) => void; onCancel?: () => void }) {
-  const router = useRouter();
+  const openTask = useOpenTask();
   const { options, error: loadError } = useTaskFormOptions();
   const [title, setTitle] = useState(defaults.title ?? "");
   /** Null until the person touches the picker: "me" once the options say who that is. */
@@ -82,7 +82,7 @@ export function CreateTaskForm({ defaults = {}, onDone, onCancel }: { defaults?:
         return;
       }
       const id = result.data.id;
-      toast.success(result.message ?? "Task created.", { action: { label: "Open", onClick: () => router.push(`/tasks/${id}`) } });
+      toast.success(result.message ?? "Task created.", { action: { label: "Open", onClick: () => openTask(id) } });
       onDone?.(id);
     });
   }
@@ -169,6 +169,7 @@ export function CreateTaskForm({ defaults = {}, onDone, onCancel }: { defaults?:
               <Field id="task-project" label="Project" error={error("projectId")}>
                 <ProjectPicker
                   id="task-project"
+                  disabled={defaults.fixedProject}
                   value={projectId}
                   options={options?.projects ?? null}
                   pinned={options?.pinnedProjects ?? []}
@@ -189,7 +190,7 @@ export function CreateTaskForm({ defaults = {}, onDone, onCancel }: { defaults?:
                 <GoalPicker
                   id="task-goal"
                   value={goalId}
-                  goals={options?.goals ?? null}
+                  goals={options ? (defaults.fixedProject ? goals.filter((goal) => goal.projectId === projectId) : goals) : null}
                   projects={options?.projects ?? []}
                   projectId={projectId}
                   invalid={Boolean(error("goalId"))}

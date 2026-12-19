@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { LIMITS } from "@/lib/limits";
 import type { NavKey } from "@/lib/permissions";
 import { taskLabel } from "@/lib/tasks/closer";
+import { useOpenTask } from "./task-link";
 import { tasksHref } from "@/lib/tasks/filters";
 import type { TaskListItem } from "@/lib/tasks/types";
 import { ADD_SUB_TASK_EVENT, canAddSubTaskHere, useTaskActions } from "./task-actions";
@@ -111,6 +112,11 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
     onOpenChange(false);
     setQuery("");
   };
+  const openTask = useOpenTask();
+  const pickTask = (id: string) => {
+    close();
+    openTask(id);
+  };
   const go = (href: string) => {
     close();
     router.push(href);
@@ -148,14 +154,14 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
             {term === "" && (recent.length > 0 || latest.length > 0) ? (
               <CommandGroup heading="Recent">
                 {recent.map((task) => (
-                  <CommandItem key={`recent-${task.id}`} value={`recent-${task.id}`} onSelect={() => go(`/tasks/${task.id}`)}>
+                  <CommandItem key={`recent-${task.id}`} value={`recent-${task.id}`} onSelect={() => pickTask(task.id)}>
                     <Clock className="text-muted-foreground" />
                     <span className="truncate">{task.title}</span>
                     <span className="ml-auto text-[12px] text-muted-foreground">viewed</span>
                   </CommandItem>
                 ))}
                 {latest.map((task) => (
-                  <CommandItem key={`latest-${task.id}`} value={`latest-${task.id}`} onSelect={() => go(`/tasks/${task.id}`)}>
+                  <CommandItem key={`latest-${task.id}`} value={`latest-${task.id}`} onSelect={() => pickTask(task.id)}>
                     <StatusIcon status={statusDef(catalogOf(catalogs, task.project?.id), task.status)} />
                     <span className="truncate">{taskLabel(task)}</span>
                     <span className="ml-auto text-[12px] text-muted-foreground">updated</span>
@@ -166,7 +172,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
             {tasks.length > 0 || showAll ? (
               <CommandGroup heading="Tasks">
                 {tasks.map((task) => (
-                  <CommandItem key={task.id} value={`task-${task.id}`} onSelect={() => go(`/tasks/${task.id}`)}>
+                  <CommandItem key={task.id} value={`task-${task.id}`} onSelect={() => pickTask(task.id)}>
                     <StatusIcon status={statusDef(catalogOf(catalogs, task.project?.id), task.status)} />
                     <span className="flex min-w-0 flex-col">
                       <span className="truncate">{taskLabel(task)}</span>

@@ -10,6 +10,7 @@ export const LIMITS = {
   nextAction: 1_000,
   progressNote: 4_000,
   comment: 4_000,
+  chatMessage: 4_000,
   /** An image pasted into a comment, after the browser compresses it (2026-12-14: Raheem's 400 KB rule). */
   attachmentBytes: 400 * 1024,
   /** Images one comment may carry. */
