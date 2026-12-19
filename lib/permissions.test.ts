@@ -4,6 +4,7 @@ import type { OrgRole } from "@/lib/constants";
 import {
   canApproveTask,
   canCapture,
+  canChatWith,
   canCompleteGoal,
   canCreateTask,
   canDeleteTask,
@@ -42,6 +43,14 @@ const task = (overrides: Partial<TaskScope> = {}): TaskScope => ({
 });
 
 describe("workspace boundary", () => {
+  it("limits direct chat to two different workers in the current workspace", () => {
+    const peer = { userId: "u2", orgId: "org1", role: "member" as const };
+    expect(canChatWith(viewer("member"), peer)).toBe(true);
+    expect(canChatWith(viewer("admin", "u2"), peer)).toBe(false);
+    expect(canChatWith(viewer("leader", "u3", "other"), peer)).toBe(false);
+    expect(canChatWith(viewer("stakeholder"), peer)).toBe(false);
+    expect(canChatWith(viewer("admin"), { ...peer, role: "stakeholder" })).toBe(false);
+  });
   it("hides everything in another workspace, whatever the role", () => {
     const admin = viewer("admin", "u1", "other");
     expect(canReadTask(admin, task())).toBe(false);

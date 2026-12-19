@@ -1,6 +1,16 @@
 import { cn } from "cn";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 
+/** Compact avatar beside the person's name in chat and comment suggestions. */
+export function MentionAvatar({ label, image }: { label: string; image: string | null }) {
+  return (
+    <Avatar className="size-5" aria-hidden>
+      {image ? <AvatarImage src={image} alt="" /> : null}
+      <AvatarFallback>{label[0]}</AvatarFallback>
+    </Avatar>
+  );
+}
+
 export function initialsOf(name: string | null | undefined, email?: string | null): string {
   const source = (name ?? "").trim() || (email ?? "").split("@")[0] || "?";
   const words = source.split(/[\s._-]+/).filter(Boolean);

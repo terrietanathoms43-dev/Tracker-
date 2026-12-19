@@ -114,7 +114,7 @@ if (only("routing")) {
     // persona, the page asked for, where they must end up, what that proves
     ["public", "/", "/", "a visitor sees the landing page with Sign in"],
     ["public", HOME, "/login", "a visitor asking for the app is sent to sign in"],
-    ["leader", "/", HOME, "a signed-in leader on the landing page goes to home"],
+    ["leader", "/", "/chat", "a signed-in leader on the landing page goes to chat"],
     ["stakeholder", "/", HOME, "a signed-in stakeholder on the landing page goes to home"],
   ];
   const browsers = new Map();

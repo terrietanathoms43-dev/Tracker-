@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "cn";
-import { AudioLines, CalendarDays, ChevronDown, ChevronUp, Plus, SlidersHorizontal } from "lucide-react";
+import { ArrowUp, AudioLines, CalendarDays, ChevronDown, ChevronUp, Minus, Plus, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
@@ -19,6 +19,7 @@ import { titleCoversText, titleFromText } from "@/lib/tasks/title-from";
 import type { CreateDefaults, TaskFormOptions } from "@/lib/tasks/types";
 import { addDays } from "@/lib/time";
 import { AssigneePicker } from "./assignee-picker";
+import { DictateTask } from "./dictate-task";
 import { QUICK_ADD_ATTRIBUTE, useTaskActions } from "./task-actions";
 import { loadTaskFormOptions, useTaskFormOptions } from "./use-task-form-options";
 
@@ -108,7 +109,7 @@ function namesOf(ids: string[], options: TaskFormOptions | null): string[] {
  * The quick-add bar. Untouched, a task is yours, normal priority, no due date, in the page's project or goal.
  * Typed shortcuts win over the buttons; pressing a button takes the matching shortcut out of the text.
  */
-export function QuickAddTask({ today, defaults = {}, className }: { today: string; defaults?: CreateDefaults; className?: string }) {
+export function QuickAddTask({ today, defaults = {}, className, composer = false }: { today: string; defaults?: CreateDefaults; className?: string; composer?: boolean }) {
   const router = useRouter();
   const { openCreate } = useTaskActions();
   const { options } = useTaskFormOptions();
@@ -135,7 +136,7 @@ export function QuickAddTask({ today, defaults = {}, className }: { today: strin
   const remembered = useSyncExternalStore(subscribeOptions, readOptionsOpen, () => true);
   /** A choice made in a browser that refuses storage still applies for this page. */
   const [override, setOverride] = useState<boolean | null>(null);
-  const optionsOpen = override ?? remembered;
+  const optionsOpen = override ?? (!composer && remembered);
   const [highlight, setHighlight] = useState(0);
   /** Escape hides the suggestions until the next keystroke. */
   const [dismissed, setDismissed] = useState(false);
@@ -144,7 +145,7 @@ export function QuickAddTask({ today, defaults = {}, className }: { today: strin
 
   function toggleOptions(next: boolean) {
     setOverride(next);
-    writeOptionsOpen(next);
+    if (!composer) writeOptionsOpen(next);
   }
 
   // The box is as tall as its text, up to a point: one line when empty, then it grows, then it scrolls. A page kept
@@ -206,6 +207,10 @@ export function QuickAddTask({ today, defaults = {}, className }: { today: strin
   }
 
   function reset() {
+    if (composer) {
+      setOverride(false);
+      setProjectId(defaults.projectId ?? "");
+    }
     setText("");
     setCaret(0);
     setPriority("normal");
@@ -286,16 +291,39 @@ export function QuickAddTask({ today, defaults = {}, className }: { today: strin
   const goalChoice = goalId ? options?.goals.find((goal) => goal.id === goalId) : undefined;
   const projectChoice = projectId ? options?.projects.find((project) => project.id === projectId) : undefined;
   const local = !proposes && !subTask && (goalChoice ? (goalChoice.signOff ?? false) : (projectChoice?.signOff ?? false));
+  const showHint = !composer || error || parsed.unmatched.length || explicitAssignees || local ||
+    (!optionsOpen && (effectivePriority !== "normal" || effectiveDue || goalId || projectId !== (defaults.projectId ?? "")));
+  const shortcuts = <div role="group" aria-label="Due" className={cn("shrink-0 rounded-md border bg-background p-0.5", composer ? "hidden md:inline-flex" : "inline-flex")}>
+    <Toggle active={effectiveDue === today} label="Due today" onClick={() => {
+      setDue(effectiveDue === today ? "" : today);
+      dropTokens("due");
+    }}>Today</Toggle>
+    <Toggle active={effectiveDue === tomorrow} label="Due tomorrow" onClick={() => {
+      setDue(effectiveDue === tomorrow ? "" : tomorrow);
+      dropTokens("due");
+    }}>Tomorrow</Toggle>
+  </div>;
 
   return (
     <form
-      className={cn("mb-6 rounded-xl border bg-card p-3 shadow-xs md:p-4", className)}
+      className={cn(composer ? "flex min-w-0 flex-col gap-2" : "mb-6 rounded-xl border bg-card p-3 shadow-xs md:p-4", className)}
+      onKeyDown={(event) => {
+        if (composer && optionsOpen && event.key === "Escape" && !event.defaultPrevented) {
+          toggleOptions(false);
+          inputRef.current?.focus();
+        }
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         submit();
       }}
     >
-      <div className="relative">
+      <div className={cn("relative", composer && "order-last flex items-center gap-1 rounded-2xl border bg-card p-2 shadow-sm focus-within:border-ring sm:gap-2 md:px-3")}>
+        {composer && <button type="button" aria-label={optionsOpen ? "Hide options" : "Task options"}
+          aria-expanded={optionsOpen} aria-controls="quick-add-options" onClick={() => toggleOptions(!optionsOpen)}
+          className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary hover:bg-primary/15">
+          {optionsOpen ? <Minus className="size-5" /> : <Plus className="size-5" />}
+        </button>}
         <label htmlFor="quick-add-text" className="sr-only">
           New task: describe it
         </label>
@@ -308,15 +336,16 @@ export function QuickAddTask({ today, defaults = {}, className }: { today: strin
           maxLength={LIMITS.taskDescription}
           autoComplete="off"
           enterKeyHint="done"
-          placeholder={proposes ? "Describe a task to propose and press Enter" : "Describe a task and press Enter"}
+          placeholder={composer ? "Tag whoever you want to do this" : proposes ? "Describe a task to propose and press Enter" : "Describe a task and press Enter"}
           role="combobox"
           aria-expanded={listOpen}
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
           aria-invalid={error ? true : undefined}
-          aria-describedby="quick-add-hint"
-          className="block min-h-11 w-full resize-none bg-transparent px-1 py-2 text-lg leading-snug outline-none placeholder:text-muted-foreground md:text-xl"
+          aria-describedby={showHint ? "quick-add-hint" : undefined}
+          className={cn("block min-h-11 resize-none bg-transparent px-1 py-2 leading-snug outline-none placeholder:text-muted-foreground",
+            composer ? "min-w-0 flex-1 text-base placeholder-shown:max-md:min-h-[3.875rem] md:text-lg" : "w-full text-lg md:text-xl")}
           onChange={(event) => edit(event.target.value, event.target.selectionStart ?? event.target.value.length)}
           onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
           onBlur={() => setDismissed(true)}
@@ -341,6 +370,7 @@ export function QuickAddTask({ today, defaults = {}, className }: { today: strin
                 return;
               }
             }
+            if (composer && optionsOpen && event.key === "Escape") return;
             if (event.key === "Escape" && text !== "") {
               event.preventDefault();
               reset();
@@ -353,8 +383,19 @@ export function QuickAddTask({ today, defaults = {}, className }: { today: strin
             }
           }}
         />
+        {composer && <>
+          {shortcuts}
+          <DictateTask disabled={pending} append={(words) => {
+            if (!pending) edit([text.trimEnd(), words].filter(Boolean).join(" ").slice(0, LIMITS.taskDescription));
+            inputRef.current?.focus();
+          }} />
+          <button type="submit" disabled={pending || title === ""} aria-label={local ? "Add local task" : "Add task"}
+            className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground disabled:opacity-45">
+            <ArrowUp className="size-5" />
+          </button>
+        </>}
         {listOpen ? (
-          <ul id={listId} role="listbox" aria-label="Suggestions" className="absolute top-full left-0 z-40 mt-1 w-full max-w-sm overflow-hidden rounded-lg border bg-popover p-1 text-popover-foreground shadow-md">
+          <ul id={listId} role="listbox" aria-label="Suggestions" className={cn("absolute left-0 z-40 w-full max-w-sm overflow-hidden rounded-lg border bg-popover p-1 text-popover-foreground shadow-md", composer ? "bottom-full mb-1 max-h-[35dvh] overflow-y-auto" : "top-full mt-1")}>
             {suggestions.map((suggestion, index) => (
               <li
                 key={suggestion.insert + suggestion.label}
@@ -392,7 +433,7 @@ export function QuickAddTask({ today, defaults = {}, className }: { today: strin
       ) : null}
 
       {optionsOpen ? (
-        <div id="quick-add-options" className="mt-3 flex flex-wrap items-center gap-2">
+        <div id="quick-add-options" className={cn("flex flex-wrap items-center gap-2", composer ? "max-h-[45dvh] overflow-y-auto rounded-xl border bg-card p-3 shadow-md motion-safe:animate-in motion-safe:slide-in-from-bottom-2" : "mt-3")}>
           <div role="radiogroup" aria-label="Priority" className="inline-flex rounded-md border bg-background p-0.5">
             {PRIORITIES.map((each) => {
               const checked = effectivePriority === each.value;
@@ -418,28 +459,7 @@ export function QuickAddTask({ today, defaults = {}, className }: { today: strin
             })}
           </div>
 
-          <div role="group" aria-label="Due" className="inline-flex rounded-md border bg-background p-0.5">
-            <Toggle
-              active={effectiveDue === today}
-              label="Due today"
-              onClick={() => {
-                setDue(effectiveDue === today ? "" : today);
-                dropTokens("due");
-              }}
-            >
-              Today
-            </Toggle>
-            <Toggle
-              active={effectiveDue === tomorrow}
-              label="Due tomorrow"
-              onClick={() => {
-                setDue(effectiveDue === tomorrow ? "" : tomorrow);
-                dropTokens("due");
-              }}
-            >
-              Tomorrow
-            </Toggle>
-          </div>
+          {!composer && shortcuts}
 
           <input
             type="date"
@@ -499,13 +519,19 @@ export function QuickAddTask({ today, defaults = {}, className }: { today: strin
             assumeMe={!explicitAssignees}
             className="w-full sm:w-auto sm:min-w-44"
           />
+          {composer && <div className="flex w-full flex-wrap justify-center gap-1">
+            {options?.canCapture && <Button asChild variant="ghost"><Link href={projectId ? `/capture?project=${projectId}` : "/capture"}><AudioLines />From a meeting</Link></Button>}
+            <Button type="button" variant="ghost" className="text-primary" onClick={moreOptions}><SlidersHorizontal />More options</Button>
+          </div>}
         </div>
       ) : null}
 
-      <div className="mt-3 flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-        <p id="quick-add-hint" className="flex min-w-0 flex-1 basis-64 flex-wrap items-center gap-x-1.5 gap-y-1 text-[14px] text-muted-foreground" aria-live="polite">
+      <div className={cn("flex flex-wrap items-start justify-between gap-x-3 gap-y-2", composer ? "empty:hidden" : "mt-3")}>
+        {!!showHint && <p id="quick-add-hint" className="flex min-w-0 flex-1 basis-64 flex-wrap items-center gap-x-1.5 gap-y-1 text-[14px] text-muted-foreground" aria-live="polite">
           {error ? (
             <span className="text-destructive">{error}</span>
+          ) : composer && local ? (
+            <span data-local-hint>This task will stay local until you send it for sign-off.{!optionsOpen && folded.length ? " " + folded.join(" · ") : ""}</span>
           ) : !optionsOpen && folded.length > 0 ? (
             <span>
               Set: <span className="font-medium text-foreground">{folded.join(" · ")}</span>
@@ -541,8 +567,8 @@ export function QuickAddTask({ today, defaults = {}, className }: { today: strin
               </span>
             </>
           )}
-        </p>
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+        </p>}
+        {composer ? <CharacterCounter value={text} max={LIMITS.taskDescription} /> : <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <CharacterCounter value={text} max={LIMITS.taskDescription} />
           <Button type="button" variant="ghost" aria-expanded={optionsOpen} aria-controls="quick-add-options" onClick={() => toggleOptions(!optionsOpen)} className="text-muted-foreground">
             {optionsOpen ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
@@ -564,7 +590,7 @@ export function QuickAddTask({ today, defaults = {}, className }: { today: strin
             <Plus aria-hidden />
             {pending ? (proposes ? "Proposing…" : "Adding…") : proposes ? "Propose task" : local ? "Add local task" : "Add task"}
           </Button>
-        </div>
+        </div>}
       </div>
     </form>
   );

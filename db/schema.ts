@@ -11,6 +11,7 @@ import {
   pgEnum,
   pgTable,
   primaryKey,
+  serial,
   text,
   timestamp,
   uniqueIndex,
@@ -29,6 +30,7 @@ import {
   TASK_UPDATE_KINDS,
 } from "@/lib/constants";
 import type { ConfigurableLimit } from "@/lib/limits";
+import type { ChatTags } from "@/lib/chat-tasks";
 import type { Recurrence } from "@/lib/recurrence";
 import type { DueChangeKind, DueChangeStatus } from "@/lib/tasks/due-change";
 import type { TaskPolicyItem } from "@/lib/tasks/policy-checklist";
@@ -822,6 +824,47 @@ export const taskDueChanges = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("task_due_changes_task_idx").on(t.taskId, t.status), index("task_due_changes_org_idx").on(t.orgId, t.status)],
+);
+
+// A message belongs to the workspace, one project, or the sender and one recipient.
+// Keep the reference on a deleted task so its card can say it is unavailable.
+export const chatMessages = pgTable(
+  "chat_messages",
+  {
+    id: serial("id").primaryKey(),
+    orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    senderId: text("sender_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    recipientId: text("recipient_id").references(() => users.id, { onDelete: "cascade" }),
+    projectId: text("project_id").references(() => projects.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    taskId: text("task_id"),
+    replyToId: integer("reply_to_id"),
+    // A DM card points to the one real comment. Its body and resolution stay on the task.
+    commentId: text("comment_id").references(() => taskUpdates.id, { onDelete: "cascade" }),
+    tags: jsonb("tags").$type<ChatTags>(),
+    // A reference and a task made from this message are independent. Never modify the referenced task.
+    createdTaskId: text("created_task_id"),
+    clientId: text("client_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("chat_channel_idx").on(t.orgId, t.projectId, t.id),
+    index("chat_direct_idx").on(t.orgId, t.recipientId, t.senderId, t.id),
+    index("chat_comment_idx").on(t.commentId),
+    uniqueIndex("chat_submission_idx").on(t.orgId, t.senderId, t.clientId),
+  ],
+);
+
+// Each participant sees the other person's id as their direct conversation key.
+export const chatReads = pgTable(
+  "chat_reads",
+  {
+    orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    room: text("room").notNull(),
+    lastId: integer("last_id").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.userId, t.room] })],
 );
 
 // --- notifications ----------------------------------------------------------------

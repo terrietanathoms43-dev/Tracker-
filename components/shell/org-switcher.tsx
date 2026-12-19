@@ -26,7 +26,9 @@ function OrgTile({ name, className }: { name: string; className?: string }) {
 }
 
 /** The active workspace, and a menu to switch to another one or create one. Without any workspace it offers to create the first. */
-export function OrgSwitcher({ orgs, activeOrgId, compact = false }: { orgs: OrgOption[]; activeOrgId: string | null; compact?: boolean }) {
+export function OrgSwitcher({ orgs, activeOrgId, compact = false, heading = false }: {
+  orgs: OrgOption[]; activeOrgId: string | null; compact?: boolean; heading?: boolean;
+}) {
   const [pending, startTransition] = useTransition();
   const active = orgs.find((org) => org.orgId === activeOrgId) ?? orgs[0] ?? { orgId: "", name: "No workspace" };
 
@@ -44,10 +46,11 @@ export function OrgSwitcher({ orgs, activeOrgId, compact = false }: { orgs: OrgO
         disabled={pending}
         className={cn(
           "flex min-w-0 items-center gap-2 rounded-md text-left font-medium outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring",
-          compact ? "h-9 max-w-[60vw] px-1.5 text-base" : "h-10 w-full px-2 text-base",
+          heading ? "h-10 max-w-full px-1 text-[22px] font-semibold tracking-tight"
+            : compact ? "h-9 max-w-[60vw] px-1.5 text-base" : "h-10 w-full px-2 text-base",
         )}
       >
-        <OrgTile name={active.orgId === "" ? "?" : active.name} />
+        {!heading && <OrgTile name={active.orgId === "" ? "?" : active.name} />}
         <span className="truncate">{active.name}</span>
         <ChevronsUpDown className="ml-auto size-3.5 shrink-0 text-muted-foreground" aria-hidden />
         <span className="sr-only">Switch workspace</span>

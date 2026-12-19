@@ -1,6 +1,19 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/* Chat and Task View share the same authenticated shell, dialogs and incident strip. */
+[data-chat-mode] ~ .app-frame > aside,
+[data-chat-mode] ~ .app-frame > #sidebar-expand,
+[data-chat-mode] ~ .app-frame > div > header,
+[data-chat-mode] ~ .app-frame .task-tabs {
+  display: none;
+}
+[data-chat-mode] ~ .app-frame main,
+[data-chat-mode] ~ .app-frame main > div {
+  max-width: none;
+  padding: 0;
+}
+
 /* next-themes puts .dark on <html> */
 @custom-variant dark (&:is(.dark *));
 

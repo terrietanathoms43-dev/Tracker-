@@ -3,7 +3,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { CODE_RED_COLLAPSED_COOKIE } from "@/lib/constants";
 import { unreadCount } from "@/lib/dal/notifications";
 import { codeRedProjects, pinnedProjectIds, projectOptions } from "@/lib/dal/projects";
-import { navFor, type NavKey } from "@/lib/permissions";
+import { canChat, navFor, type NavKey } from "@/lib/permissions";
+import { ChatSync, ViewSwitch } from "@/components/chat/chat-session";
 import { scopedProject } from "@/lib/project-scope-server";
 import { getViewerContext, requireUser } from "@/lib/viewer";
 import { BottomTabs } from "./bottom-tabs";
@@ -46,7 +47,17 @@ export async function SidebarProjectScope() {
   const { viewer } = await context();
   if (viewer === null) return null;
   const [options, pinned, scope] = await Promise.all([projectOptions(viewer, { activeOnly: false }), pinnedProjectIds(viewer), scopedProject(viewer)]);
-  return <ProjectScopePicker options={options} pinned={pinned} value={scope?.id ?? ""} variant="nav" />;
+  return <>
+    {canChat(viewer) && <ViewSwitch />}
+    <ProjectScopePicker options={options} pinned={pinned} value={scope?.id ?? ""} variant="nav" />
+  </>;
+}
+
+export async function ChatSession() {
+  const { viewer } = await context();
+  return viewer && canChat(viewer)
+    ? <ChatSync key={viewer.orgId + viewer.userId} orgId={viewer.orgId} userId={viewer.userId} />
+    : null;
 }
 
 export async function SidebarMainNav() {
@@ -72,6 +83,7 @@ export async function MobileTopBar() {
     <>
       <OrgSwitcher orgs={orgs} activeOrgId={viewer?.orgId ?? null} compact />
       <div className="ml-auto flex items-center gap-1">
+        {viewer && canChat(viewer) && <ViewSwitch compact />}
         {viewer ? <ProjectScopePicker options={options} pinned={pinned} value={scope?.id ?? ""} variant="icon" /> : null}
         {viewer && viewer.orgRole !== "stakeholder" ? <SearchButton /> : null}
         {viewer ? <NotificationBell unread={unread} variant="icon" /> : null}
